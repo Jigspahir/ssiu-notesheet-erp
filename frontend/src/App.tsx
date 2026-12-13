@@ -1,6 +1,7 @@
 import { Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrandSplashOverlay } from './components/BrandSplashOverlay';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   AdminDashboardPage,
@@ -82,6 +83,7 @@ function AdminOnlyRoute({ children }: { children: ReactNode }) {
 export function App() {
   return (
     <AuthProvider>
+      <BrandSplashOverlay />
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

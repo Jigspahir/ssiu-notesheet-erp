@@ -6,6 +6,49 @@
   }
 }
 
+@keyframes brandSplashLogoIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes brandSplashTextIn {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.brand-splash-logo {
+  animation: brandSplashLogoIn 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.brand-splash-text {
+  animation: brandSplashTextIn 420ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-splash-logo,
+  .brand-splash-text {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .brand-splash-overlay {
+    transition: none !important;
+  }
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -30,6 +73,10 @@
   html,
   body {
     background: #ffffff !important;
+  }
+
+  .brand-splash-overlay {
+    display: none !important;
   }
 
   * {

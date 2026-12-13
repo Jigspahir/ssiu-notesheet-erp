@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react';
+import swarrnimSquareLogo from '../assets/swarrnim-square-logo.png';
+
+const FADE_OUT_DELAY_MS = 520;
+const UNMOUNT_DELAY_MS = 760;
+const HARD_FALLBACK_TIMEOUT_MS = 1150;
+
+export function BrandSplashOverlay() {
+  const [fadingOut, setFadingOut] = useState(false);
+  const [mounted, setMounted] = useState(true);
+
+  useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      const reducedTimer = window.setTimeout(() => {
+        setMounted(false);
+      }, 120);
+      return () => window.clearTimeout(reducedTimer);
+    }
+
+    const fadeTimer = window.setTimeout(() => {
+      setFadingOut(true);
+    }, FADE_OUT_DELAY_MS);
+
+    const unmountTimer = window.setTimeout(() => {
+      setMounted(false);
+    }, UNMOUNT_DELAY_MS);
+
+    const hardFallbackTimer = window.setTimeout(() => {
+      setFadingOut(true);
+      setMounted(false);
+    }, HARD_FALLBACK_TIMEOUT_MS);
+
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(unmountTimer);
+      window.clearTimeout(hardFallbackTimer);
+    };
+  }, []);
+
+  if (!mounted) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`brand-splash-overlay pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-50/95 backdrop-blur-xs transition-opacity duration-200 ease-out print:hidden ${
+        fadingOut ? 'opacity-0' : 'opacity-100'
+      }`}
+    >
+      <div className="flex flex-col items-center gap-3 px-4 text-center">
+        <div className="brand-splash-logo rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
+          <img
+            src={swarrnimSquareLogo}
+            alt="Swarrnim Startup & Innovation University"
+            loading="eager"
+            decoding="sync"
+            className="h-20 w-20 object-contain sm:h-24 sm:w-24"
+          />
+        </div>
+        <p className="brand-splash-text text-[11px] font-semibold tracking-[0.18em] text-slate-500 uppercase">
+          University ERP Portal
+        </p>
+      </div>
+    </div>
+  );
+}
