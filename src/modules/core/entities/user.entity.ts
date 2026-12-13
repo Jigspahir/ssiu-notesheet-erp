@@ -64,6 +64,9 @@ export class User extends BaseTenantEntity {
   @Column({ name: 'can_view_prior_history', type: 'boolean', default: false })
   canViewPriorHistory: boolean;
 
+  @Column({ name: 'can_route_direct_registrar', type: 'boolean', default: false })
+  canRouteDirectRegistrar: boolean;
+
   @Column({ name: 'employee_code', type: 'varchar', length: 50, nullable: true })
   employeeCode: string | null;
 

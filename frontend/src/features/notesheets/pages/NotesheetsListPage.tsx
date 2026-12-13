@@ -325,18 +325,41 @@ export function NotesheetsListPage() {
         header: 'Subject',
         className: 'max-w-[180px]',
         render: (row) => (
-          <div className="flex items-center gap-1.5" title={row.subject}>
-            {(row.priority === 'HIGH' || row.priority === 'URGENT') && (
-              <span
-                title={`Priority: ${row.priority}`}
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  row.priority === 'URGENT' ? 'bg-rose-500' : 'bg-amber-500'
-                }`}
-              />
+          <div className="space-y-0.5" title={row.subject}>
+            <div className="flex items-center gap-1.5">
+              {(row.priority === 'HIGH' || row.priority === 'URGENT') && (
+                <span
+                  title={`Priority: ${row.priority}`}
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    row.priority === 'URGENT' ? 'bg-rose-500' : 'bg-amber-500'
+                  }`}
+                />
+              )}
+              <span className="truncate font-semibold text-slate-900">
+                {row.subject}
+              </span>
+            </div>
+            {(row.routingMode === 'DIRECT_TO_REGISTRAR' ||
+              row.coInitiatorUser ||
+              row.targetUnit) && (
+              <div className="flex flex-wrap items-center gap-1">
+                {row.routingMode === 'DIRECT_TO_REGISTRAR' && (
+                  <span className="rounded bg-amber-50 px-1 py-0.2 text-[9.5px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                    Direct to R.O
+                  </span>
+                )}
+                {row.coInitiatorUser && (
+                  <span className="rounded bg-slate-100 px-1 py-0.2 text-[9.5px] font-medium text-slate-600">
+                    Joint
+                  </span>
+                )}
+                {row.targetUnit && (
+                  <span className="truncate text-[10px] text-slate-500">
+                    &rarr; {row.targetUnit.code}
+                  </span>
+                )}
+              </div>
             )}
-            <span className="truncate font-semibold text-slate-900">
-              {row.subject}
-            </span>
           </div>
         ),
       },

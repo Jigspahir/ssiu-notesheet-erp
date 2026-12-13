@@ -3,7 +3,12 @@ import {
   SCOPE_FIELD_NAMES,
   SUPER_ADMIN_ROLES,
 } from '../constants';
-import { AccessScope, DepartmentType } from '../enums';
+import {
+  AccessScope,
+  DepartmentType,
+  NotesheetRoutingMode,
+  RoleCode,
+} from '../enums';
 import {
   AuthenticatedRequest,
   AuthenticatedUser,
@@ -284,6 +289,61 @@ export function assertEntityInScope(
     throw new ForbiddenException(
       `${resourceLabel} does not belong to your department or office`,
     );
+  }
+}
+
+export function assertNotesheetScopeAccess(
+  scope: TenantScope,
+  record: {
+    universityId: number;
+    instituteId?: number | null;
+    departmentId?: number | null;
+    targetUnitId?: number | null;
+    initiatorUserId?: number;
+    coInitiatorUserId?: number | null;
+    routingMode?: NotesheetRoutingMode;
+    currentStepRole?: RoleCode | null;
+    institute?: { type?: DepartmentType | null } | null;
+    department?: { type?: DepartmentType | null } | null;
+  },
+  actor?: AuthenticatedUser,
+  resourceLabel = 'Notesheet',
+): void {
+  try {
+    assertEntityInScope(scope, record, resourceLabel);
+    return;
+  } catch (err) {
+    if (record.universityId !== scope.universityId) {
+      throw err;
+    }
+
+    if (
+      actor &&
+      (record.initiatorUserId === actor.userId ||
+        record.coInitiatorUserId === actor.userId)
+    ) {
+      return;
+    }
+
+    if (
+      actor &&
+      actor.role === RoleCode.RO_OFFICE &&
+      (record.routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR ||
+        record.currentStepRole === RoleCode.RO_OFFICE)
+    ) {
+      return;
+    }
+
+    if (
+      record.targetUnitId &&
+      (record.targetUnitId === scope.departmentId ||
+        record.targetUnitId === scope.instituteId ||
+        record.targetUnitId === scope.officeId)
+    ) {
+      return;
+    }
+
+    throw err;
   }
 }
 

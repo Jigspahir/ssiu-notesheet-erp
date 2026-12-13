@@ -26,6 +26,7 @@ export interface AdminDepartmentRecord {
   name: string;
   type: DepartmentType;
   isActive: boolean;
+  allowDirectRegistrar?: boolean;
 }
 
 export interface AdminUserOrgUnit {
@@ -46,6 +47,7 @@ export interface AdminUser {
   permissions: UserModulePermissions;
   assignmentEffectiveFrom: string | null;
   canViewPriorHistory: boolean;
+  canRouteDirectRegistrar: boolean;
   employeeCode: string | null;
   enrollmentNo: string | null;
   fullName: string;
@@ -177,6 +179,7 @@ export interface CreateAdminUserPayload {
   bloodGroup?: string | null;
   isActive?: boolean;
   canViewPriorHistory?: boolean;
+  canRouteDirectRegistrar?: boolean;
 }
 
 export interface UpdateAdminUserPayload {
@@ -199,6 +202,7 @@ export interface UpdateAdminUserPayload {
   bloodGroup?: string | null;
   isActive?: boolean;
   canViewPriorHistory?: boolean;
+  canRouteDirectRegistrar?: boolean;
   resetEffectiveFrom?: boolean;
   assignmentReason?: string | null;
   password?: string;
@@ -233,6 +237,7 @@ export interface CreateAdminDepartmentPayload {
   type?: DepartmentType;
   parentId?: number | null;
   isActive?: boolean;
+  allowDirectRegistrar?: boolean;
 }
 
 export interface UpdateAdminDepartmentPayload {
@@ -241,6 +246,7 @@ export interface UpdateAdminDepartmentPayload {
   type?: DepartmentType;
   parentId?: number | null;
   isActive?: boolean;
+  allowDirectRegistrar?: boolean;
 }
 
 export type ActivityReportCategory =

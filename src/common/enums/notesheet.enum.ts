@@ -67,6 +67,7 @@ export enum WorkflowAction {
   REJECT = 'REJECT',
   HOLD = 'HOLD',
   RESUBMIT = 'RESUBMIT',
+  SEND_TO_DEPARTMENT_CHAIN = 'SEND_TO_DEPARTMENT_CHAIN',
 }
 
 export enum AttachmentCategory {
@@ -94,4 +95,9 @@ export enum SequenceType {
   OUTWARD = 'OUTWARD',
   INWARD = 'INWARD',
   TICKET = 'TICKET',
+}
+
+export enum NotesheetRoutingMode {
+  STANDARD = 'STANDARD',
+  DIRECT_TO_REGISTRAR = 'DIRECT_TO_REGISTRAR',
 }

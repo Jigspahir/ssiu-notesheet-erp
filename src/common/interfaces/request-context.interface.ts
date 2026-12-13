@@ -31,6 +31,7 @@ export interface AuthenticatedUser {
   permissions: UserModulePermissions;
   assignmentEffectiveFrom?: string | null;
   canViewPriorHistory?: boolean;
+  canRouteDirectRegistrar?: boolean;
   email: string;
   fullName: string;
 }

@@ -28,7 +28,7 @@ import {
 } from '../../../common/interfaces';
 import {
   assertEntityEffectiveFrom,
-  assertEntityInScope,
+  assertNotesheetScopeAccess,
 } from '../../../common/utils';
 import { AuditService } from '../../audit-logs';
 import { UserAssignmentHistory } from '../../core/entities';
@@ -314,7 +314,7 @@ export class NotesheetAttachmentsService {
         );
       }
     } else {
-      assertEntityInScope(scope, notesheet, 'Notesheet');
+      assertNotesheetScopeAccess(scope, notesheet, actor, 'Notesheet');
       assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
     }
 
@@ -322,6 +322,7 @@ export class NotesheetAttachmentsService {
       notesheet.status === NotesheetStatus.DRAFT &&
       actor &&
       notesheet.initiatorUserId !== actor.userId &&
+      notesheet.coInitiatorUserId !== actor.userId &&
       actor.role !== RoleCode.ADMIN
     ) {
       throw new ForbiddenException(
@@ -380,7 +381,7 @@ export class NotesheetAttachmentsService {
       throw new NotFoundException(`Notesheet #${notesheetId} not found`);
     }
 
-    assertEntityInScope(scope, notesheet, 'Notesheet');
+    assertNotesheetScopeAccess(scope, notesheet, actor, 'Notesheet');
     assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
 
     if (TERMINAL_NOTESHEET_STATUSES.has(notesheet.status)) {

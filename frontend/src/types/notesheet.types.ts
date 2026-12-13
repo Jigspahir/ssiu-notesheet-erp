@@ -93,7 +93,8 @@ export type WorkflowAction =
   | 'RETURN'
   | 'REJECT'
   | 'HOLD'
-  | 'RESUBMIT';
+  | 'RESUBMIT'
+  | 'SEND_TO_DEPARTMENT_CHAIN';
 
 export type AttachmentCategory =
   | 'FUND_TRANSFER_FORM'
@@ -111,6 +112,21 @@ export type AttachmentCategory =
   | 'OTHER';
 
 export type NotesheetItemType = 'GENERAL' | 'EXPERT_TA';
+
+export type NotesheetRoutingMode = 'STANDARD' | 'DIRECT_TO_REGISTRAR';
+
+export interface CoInitiatorOption {
+  id: number;
+  fullName: string;
+  email: string;
+  designation: string | null;
+  roleCode: RoleCode | null;
+  roleName: string | null;
+  instituteId: number | null;
+  departmentId: number | null;
+  departmentCode: string | null;
+  departmentName: string | null;
+}
 
 export interface AuthenticatedUser {
   userId: number;
@@ -131,6 +147,7 @@ export interface AuthenticatedUser {
   permissions?: UserModulePermissions;
   assignmentEffectiveFrom?: string | null;
   canViewPriorHistory?: boolean;
+  canRouteDirectRegistrar?: boolean;
   email: string;
   fullName: string;
 }
@@ -152,6 +169,7 @@ export interface DepartmentOption {
   name: string;
   type: DepartmentType;
   parentId?: number | null;
+  allowDirectRegistrar?: boolean;
 }
 
 export interface NotesheetItem {
@@ -244,6 +262,17 @@ export interface Notesheet {
   institute?: DepartmentOption | null;
   departmentId: number;
   department?: DepartmentOption | null;
+  targetUnitId?: number | null;
+  targetUnit?: DepartmentOption | null;
+  coInitiatorUserId?: number | null;
+  coInitiatorUser?: {
+    id: number;
+    fullName: string;
+    email: string;
+    designation?: string | null;
+    role?: { code: RoleCode; name: string } | null;
+  } | null;
+  routingMode?: NotesheetRoutingMode;
   notesheetType: NotesheetType;
   subject: string;
   priority: NotesheetPriority;

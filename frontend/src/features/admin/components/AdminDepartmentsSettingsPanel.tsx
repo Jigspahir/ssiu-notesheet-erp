@@ -50,6 +50,7 @@ interface UnitModalState {
   type: DepartmentType;
   parentId: string;
   isActive: boolean;
+  allowDirectRegistrar: boolean;
 }
 
 const EMPTY_UNIT_FORM: UnitModalState = {
@@ -59,6 +60,7 @@ const EMPTY_UNIT_FORM: UnitModalState = {
   type: 'DEPARTMENT',
   parentId: '',
   isActive: true,
+  allowDirectRegistrar: false,
 };
 
 export function AdminDepartmentsSettingsPanel({
@@ -142,6 +144,7 @@ export function AdminDepartmentsSettingsPanel({
       type: row.type,
       parentId: row.parentId ? String(row.parentId) : '',
       isActive: row.isActive,
+      allowDirectRegistrar: Boolean(row.allowDirectRegistrar),
     });
     setModalOpen(true);
   }, []);
@@ -167,6 +170,7 @@ export function AdminDepartmentsSettingsPanel({
           type: unitForm.type,
           parentId,
           isActive: unitForm.isActive,
+          allowDirectRegistrar: unitForm.allowDirectRegistrar,
         });
         setNotice(
           `Created ${DEPARTMENT_TYPE_META[created.type].label.toLowerCase()} ${created.code} — ${created.name}.`,
@@ -178,6 +182,7 @@ export function AdminDepartmentsSettingsPanel({
           type: unitForm.type,
           parentId,
           isActive: unitForm.isActive,
+          allowDirectRegistrar: unitForm.allowDirectRegistrar,
         });
         setNotice(
           `Updated ${DEPARTMENT_TYPE_META[updated.type].label.toLowerCase()} ${updated.code} — ${updated.name}.`,
@@ -266,7 +271,14 @@ export function AdminDepartmentsSettingsPanel({
         key: 'name',
         header: 'Organizational Unit Name',
         render: (row) => (
-          <span className="font-medium text-slate-900">{row.name}</span>
+          <div>
+            <span className="font-medium text-slate-900">{row.name}</span>
+            {row.allowDirectRegistrar && (
+              <span className="ml-1.5 rounded border border-amber-200 bg-amber-50 px-1 py-0.2 text-[9.5px] font-semibold text-amber-800">
+                Direct R.O Allowed
+              </span>
+            )}
+          </div>
         ),
       },
       {
@@ -670,17 +682,42 @@ export function AdminDepartmentsSettingsPanel({
             </select>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={unitForm.isActive}
-              onChange={(e) =>
-                setUnitForm((p) => ({ ...p, isActive: e.target.checked }))
-              }
-              className="rounded border-slate-300"
-            />
-            Active in ERP selectors
-          </label>
+          <div className="space-y-2 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={unitForm.isActive}
+                onChange={(e) =>
+                  setUnitForm((p) => ({ ...p, isActive: e.target.checked }))
+                }
+                className="rounded border-slate-300"
+              />
+              Active in ERP selectors
+            </label>
+
+            <label className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/50 p-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={unitForm.allowDirectRegistrar}
+                onChange={(e) =>
+                  setUnitForm((p) => ({
+                    ...p,
+                    allowDirectRegistrar: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 rounded border-slate-300"
+              />
+              <span>
+                <strong className="font-semibold text-slate-900">
+                  Allow Direct-to-Registrar Routing
+                </strong>
+                <span className="block text-[10.5px] text-slate-600">
+                  Enable for Committees or Central Cells whose proposals may route
+                  directly to Registrar Office.
+                </span>
+              </span>
+            </label>
+          </div>
         </form>
       </Modal>
     </div>

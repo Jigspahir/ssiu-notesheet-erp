@@ -11,6 +11,7 @@ import { BaseTenantEntity } from '../../../common/entities';
 import {
   BudgetStatus,
   NotesheetPriority,
+  NotesheetRoutingMode,
   NotesheetStatus,
   NotesheetType,
   NotesheetVisibility,
@@ -67,6 +68,30 @@ export class Notesheet extends BaseTenantEntity {
   @ManyToOne(() => Department, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'department_id' })
   department: Department;
+
+  @Index()
+  @Column({ name: 'target_unit_id', type: 'int', unsigned: true, nullable: true })
+  targetUnitId: number | null;
+
+  @ManyToOne(() => Department, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'target_unit_id' })
+  targetUnit: Department | null;
+
+  @Index()
+  @Column({ name: 'co_initiator_user_id', type: 'int', unsigned: true, nullable: true })
+  coInitiatorUserId: number | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'co_initiator_user_id' })
+  coInitiatorUser: User | null;
+
+  @Column({
+    name: 'routing_mode',
+    type: 'enum',
+    enum: NotesheetRoutingMode,
+    default: NotesheetRoutingMode.STANDARD,
+  })
+  routingMode: NotesheetRoutingMode;
 
   @Column({
     name: 'notesheet_type',

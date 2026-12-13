@@ -243,6 +243,7 @@ interface UserModalState {
   phone: string;
   isActive: boolean;
   canViewPriorHistory: boolean;
+  canRouteDirectRegistrar: boolean;
   currentEffectiveFrom: string | null;
   resetEffectiveFrom: boolean;
   assignmentReason: string;
@@ -312,6 +313,7 @@ export function AdminUsersPanel({
     phone: '',
     isActive: true,
     canViewPriorHistory: false,
+    canRouteDirectRegistrar: false,
     currentEffectiveFrom: null,
     resetEffectiveFrom: true,
     assignmentReason: '',
@@ -513,6 +515,7 @@ export function AdminUsersPanel({
       phone: '',
       isActive: true,
       canViewPriorHistory: false,
+      canRouteDirectRegistrar: false,
       currentEffectiveFrom: null,
       resetEffectiveFrom: true,
       assignmentReason: '',
@@ -555,6 +558,7 @@ export function AdminUsersPanel({
       phone: target.phone ?? '',
       isActive: target.isActive,
       canViewPriorHistory: Boolean(target.canViewPriorHistory),
+      canRouteDirectRegistrar: Boolean(target.canRouteDirectRegistrar),
       currentEffectiveFrom: target.assignmentEffectiveFrom ?? target.createdAt,
       resetEffectiveFrom: false,
       assignmentReason: '',
@@ -691,6 +695,7 @@ export function AdminUsersPanel({
           phone: userForm.mobileNumber.trim() || userForm.phone.trim() || null,
           isActive: userForm.isActive,
           canViewPriorHistory: userForm.canViewPriorHistory,
+          canRouteDirectRegistrar: userForm.canRouteDirectRegistrar,
         });
         setNotice(`Created user ${created.fullName} (${created.email}).`);
       } else if (userForm.userId) {
@@ -721,6 +726,7 @@ export function AdminUsersPanel({
           phone: userForm.mobileNumber.trim() || userForm.phone.trim() || null,
           isActive: userForm.isActive,
           canViewPriorHistory: userForm.canViewPriorHistory,
+          canRouteDirectRegistrar: userForm.canRouteDirectRegistrar,
           resetEffectiveFrom: unitOrScopeChanged
             ? userForm.resetEffectiveFrom
             : userForm.resetEffectiveFrom
@@ -916,6 +922,11 @@ export function AdminUsersPanel({
               {row.canViewPriorHistory && (
                 <p className="text-[10px] font-semibold text-blue-600">
                   Prior History: Read-Only
+                </p>
+              )}
+              {row.canRouteDirectRegistrar && (
+                <p className="text-[10px] font-semibold text-amber-700">
+                  Direct to R.O: Allowed
                 </p>
               )}
             </div>
@@ -1946,6 +1957,31 @@ export function AdminUsersPanel({
               user&apos;s prior assignment period(s). No approvals, edits, or
               routing changes are allowed on prior records, and toggling this is
               recorded in audit logs.
+            </p>
+          </div>
+
+          <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/50 p-2.5">
+            <label className="flex items-start gap-2 text-xs font-semibold text-slate-800">
+              <input
+                type="checkbox"
+                checked={userForm.canRouteDirectRegistrar}
+                onChange={(e) =>
+                  setUserForm((p) => ({
+                    ...p,
+                    canRouteDirectRegistrar: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 rounded border-slate-300"
+              />
+              <span>
+                Allow Direct-to-Registrar Routing (Cross-Unit / Committee)
+              </span>
+            </label>
+            <p className="pl-5 text-[10.5px] leading-snug text-slate-600">
+              Permits initiating cross-department or committee notesheets
+              directly to Registrar Office (bypassing home HOD/HOI). Standard
+              home-department proposals still require HOD/HOI approval, and
+              changes are logged in audit logs.
             </p>
           </div>
 

@@ -23,12 +23,14 @@ import { useAuth } from '../../../context/AuthContext';
 import { Badge } from '../../../shared/components';
 import type {
   BudgetStatus,
+  CoInitiatorOption,
   DepartmentOption,
   FundTransferDetails,
   Notesheet,
   NotesheetAttachment,
   NotesheetItem,
   NotesheetPriority,
+  NotesheetRoutingMode,
   NotesheetType,
   NotesheetVisibility,
 } from '../../../types/notesheet.types';
@@ -56,6 +58,9 @@ import { NotesheetPreviewModal } from '../components/NotesheetPreviewModal';
 interface FormState {
   instituteId: string;
   departmentId: string;
+  targetUnitId: string;
+  coInitiatorUserId: string;
+  routingMode: NotesheetRoutingMode;
   notesheetType: NotesheetType;
   subject: string;
   priority: NotesheetPriority;
@@ -99,6 +104,9 @@ const INPUT_CLASS =
 const createInitialState = (defaultDepartmentId?: number | null): FormState => ({
   instituteId: '',
   departmentId: defaultDepartmentId ? String(defaultDepartmentId) : '',
+  targetUnitId: '',
+  coInitiatorUserId: '',
+  routingMode: 'STANDARD',
   notesheetType: 'ACADEMIC',
   subject: '',
   priority: 'NORMAL',
@@ -132,6 +140,7 @@ export function NotesheetFormPage() {
     createInitialState(user?.departmentId),
   );
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [coInitiators, setCoInitiators] = useState<CoInitiatorOption[]>([]);
   const [relatedOptions, setRelatedOptions] = useState<Notesheet[]>([]);
   const [editingNotesheet, setEditingNotesheet] = useState<Notesheet | null>(
     null,
@@ -157,14 +166,16 @@ export function NotesheetFormPage() {
   useEffect(() => {
     let active = true;
     const loadReferenceData = async () => {
-      const [depts, listRes] = await Promise.all([
+      const [depts, coInitList, listRes] = await Promise.all([
         notesheetsApi.listDepartments(),
+        notesheetsApi.listCoInitiators(),
         notesheetsApi
           .list({ limit: 50 })
           .catch(() => ({ data: [] as Notesheet[] })),
       ]);
       if (!active) return;
       setDepartments(depts);
+      setCoInitiators(coInitList);
       setRelatedOptions(listRes.data.filter((n) => String(n.id) !== id));
 
       if (!isEditMode && depts.length > 0) {
@@ -201,6 +212,11 @@ export function NotesheetFormPage() {
         setForm({
           instituteId: ns.instituteId ? String(ns.instituteId) : '',
           departmentId: String(ns.departmentId),
+          targetUnitId: ns.targetUnitId ? String(ns.targetUnitId) : '',
+          coInitiatorUserId: ns.coInitiatorUserId
+            ? String(ns.coInitiatorUserId)
+            : '',
+          routingMode: ns.routingMode ?? 'STANDARD',
           notesheetType: ns.notesheetType,
           subject: ns.subject,
           priority: ns.priority,
@@ -263,6 +279,27 @@ export function NotesheetFormPage() {
     () => departments.find((d) => String(d.id) === form.departmentId) ?? null,
     [departments, form.departmentId],
   );
+  const selectedTargetUnit = useMemo(
+    () => departments.find((d) => String(d.id) === form.targetUnitId) ?? null,
+    [departments, form.targetUnitId],
+  );
+  const canUseDirectToRegistrar = useMemo(() => {
+    if (!selectedTargetUnit) return false;
+    const isCrossUnitOrCommittee =
+      String(selectedTargetUnit.id) !== form.departmentId ||
+      Boolean(selectedTargetUnit.allowDirectRegistrar);
+    if (!isCrossUnitOrCommittee) return false;
+    return Boolean(
+      user?.role === 'ADMIN' ||
+        user?.canRouteDirectRegistrar ||
+        selectedTargetUnit.allowDirectRegistrar,
+    );
+  }, [
+    form.departmentId,
+    selectedTargetUnit,
+    user?.canRouteDirectRegistrar,
+    user?.role,
+  ]);
 
   const activeTemplate = useMemo(
     () => getNotesheetTemplateConfig(form.notesheetType),
@@ -439,6 +476,14 @@ export function NotesheetFormPage() {
     return {
       instituteId: form.instituteId ? Number(form.instituteId) : null,
       departmentId: form.departmentId ? Number(form.departmentId) : undefined,
+      targetUnitId: form.targetUnitId ? Number(form.targetUnitId) : null,
+      coInitiatorUserId: form.coInitiatorUserId
+        ? Number(form.coInitiatorUserId)
+        : null,
+      routingMode:
+        canUseDirectToRegistrar && form.targetUnitId
+          ? form.routingMode
+          : 'STANDARD',
       notesheetType: form.notesheetType,
       subject: form.subject.trim(),
       priority: form.priority,
@@ -809,6 +854,173 @@ export function NotesheetFormPage() {
             </div>
           </div>
         )}
+
+        {/* Cross-Department / Committee / Joint Initiation & Routing */}
+        <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11.5px] font-bold text-slate-800">
+                Cross-Department / Committee / Joint Initiation (Optional)
+              </p>
+              <p className="text-[10.5px] text-slate-500">
+                Select another target unit or committee and an optional
+                co-initiator when proposing joint or cross-unit notesheets.
+              </p>
+            </div>
+            {form.targetUnitId && form.routingMode === 'DIRECT_TO_REGISTRAR' && (
+              <Badge tone="amber" size="xs" rounded="md">
+                Direct to Registrar Office
+              </Badge>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <label className={LABEL_CLASS}>
+                Target / Committee / Other Unit (Optional)
+              </label>
+              <select
+                value={form.targetUnitId}
+                onChange={(e) => {
+                  const nextTarget = e.target.value;
+                  const nextUnit =
+                    departments.find((d) => String(d.id) === nextTarget) ?? null;
+                  const nextAllowed = Boolean(
+                    nextUnit &&
+                      (String(nextUnit.id) !== form.departmentId ||
+                        nextUnit.allowDirectRegistrar) &&
+                      (user?.role === 'ADMIN' ||
+                        user?.canRouteDirectRegistrar ||
+                        nextUnit.allowDirectRegistrar),
+                  );
+                  setForm((p) => ({
+                    ...p,
+                    targetUnitId: nextTarget,
+                    routingMode: nextAllowed ? p.routingMode : 'STANDARD',
+                  }));
+                }}
+                className={INPUT_CLASS}
+              >
+                <option value="">None — Single Department Proposal</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    [{d.type}] {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className={LABEL_CLASS}>
+                Co-Initiator / Joint Proposer (Optional)
+              </label>
+              <select
+                value={form.coInitiatorUserId}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, coInitiatorUserId: e.target.value }))
+                }
+                className={INPUT_CLASS}
+              >
+                <option value="">None (Solo Initiator)</option>
+                {coInitiators.map((ci) => (
+                  <option key={ci.id} value={ci.id}>
+                    {ci.fullName} ({ci.roleCode ?? 'STAFF'}
+                    {ci.departmentCode ? ` · ${ci.departmentCode}` : ''})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {form.targetUnitId && (
+            <div className="mt-2.5 border-t border-slate-200/80 pt-2.5">
+              <label className={LABEL_CLASS}>Approval Routing Option</label>
+              {canUseDirectToRegistrar ? (
+                <>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label
+                      className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-xs transition ${
+                        form.routingMode === 'STANDARD'
+                          ? 'border-blue-300 bg-blue-50/70 text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="routingMode"
+                        value="STANDARD"
+                        checked={form.routingMode === 'STANDARD'}
+                        onChange={() =>
+                          setForm((p) => ({ ...p, routingMode: 'STANDARD' }))
+                        }
+                        className="mt-0.5 accent-blue-600"
+                      />
+                      <div>
+                        <span className="block font-semibold">
+                          Standard Approval Flow
+                        </span>
+                        <span className="block text-[10.5px] text-slate-500">
+                          Routes via home HOD &rarr; HOI &rarr; Registrar Office
+                          &rarr; Vice President.
+                        </span>
+                      </div>
+                    </label>
+
+                    <label
+                      className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-xs transition ${
+                        form.routingMode === 'DIRECT_TO_REGISTRAR'
+                          ? 'border-amber-300 bg-amber-50/80 text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="routingMode"
+                        value="DIRECT_TO_REGISTRAR"
+                        checked={form.routingMode === 'DIRECT_TO_REGISTRAR'}
+                        onChange={() =>
+                          setForm((p) => ({
+                            ...p,
+                            routingMode: 'DIRECT_TO_REGISTRAR',
+                          }))
+                        }
+                        className="mt-0.5 accent-amber-600"
+                      />
+                      <div>
+                        <span className="block font-semibold">
+                          Direct to Registrar Office (Skip Home Department
+                          Approval)
+                        </span>
+                        <span className="block text-[10.5px] text-slate-500">
+                          Bypasses home HOD / HOI stages and routes straight to
+                          Registrar Office for inward &amp; VP sanction.
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                  {form.routingMode === 'DIRECT_TO_REGISTRAR' && (
+                    <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                      Notice: Home HOD / HOI approval steps will be bypassed and
+                      this direct routing will be permanently recorded in audit
+                      history. Registrar Office retains the option to send it
+                      back to the Department Chain (HOD/HOI) if required.
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+                  <strong className="font-semibold text-slate-800">
+                    Standard Approval Flow (Locked):
+                  </strong>{' '}
+                  Home HOD &rarr; HOI &rarr; Registrar Office &rarr; Vice
+                  President. (Direct-to-Registrar routing requires Admin
+                  permission on your account or an authorized Committee / Central
+                  Unit.)
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Section 2: Proposal & Sanction Details */}

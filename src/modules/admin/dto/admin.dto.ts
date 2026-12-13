@@ -196,6 +196,10 @@ export class CreateAdminUserDto {
   @IsOptional()
   @IsBoolean()
   canViewPriorHistory?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  canRouteDirectRegistrar?: boolean;
 }
 
 export class UpdateAdminUserDto {
@@ -309,6 +313,10 @@ export class UpdateAdminUserDto {
 
   @IsOptional()
   @IsBoolean()
+  canRouteDirectRegistrar?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   resetEffectiveFrom?: boolean;
 
   @IsOptional()
@@ -375,6 +383,10 @@ export class CreateAdminDepartmentDto {
   @IsOptional()
   @IsBoolean()
   canViewPriorHistory?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowDirectRegistrar?: boolean;
 }
 
 export class UpdateAdminDepartmentDto {
@@ -410,6 +422,10 @@ export class UpdateAdminDepartmentDto {
   @IsOptional()
   @IsBoolean()
   canViewPriorHistory?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowDirectRegistrar?: boolean;
 }
 
 export class ListAdminAuditLogsQueryDto {

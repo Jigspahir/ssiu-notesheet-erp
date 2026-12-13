@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { Brackets, DataSource, EntityManager, Repository } from 'typeorm';
 import {
   ACTIVE_REVIEW_STATUSES,
   EDITABLE_NOTESHEET_STATUSES,
@@ -20,6 +20,7 @@ import {
   NotesheetAction,
   NotesheetItemType,
   NotesheetPriority,
+  NotesheetRoutingMode,
   NotesheetStatus,
   NotesheetType,
   NotesheetVisibility,
@@ -35,6 +36,7 @@ import {
 import {
   assertEntityEffectiveFrom,
   assertEntityInScope,
+  assertNotesheetScopeAccess,
   buildScopedFilter,
   escapeLikePattern,
   resolveTenantScope,
@@ -44,6 +46,7 @@ import { NotificationsService } from '../../notifications';
 import {
   Department,
   University,
+  User,
   UserAssignmentHistory,
 } from '../../core/entities';
 import {
@@ -209,6 +212,28 @@ export class NotesheetsService {
       scope.universityId,
     );
 
+    const targetUnit = dto.targetUnitId
+      ? await this.loadDepartmentInUniversity(
+          dto.targetUnitId,
+          scope.universityId,
+          'Target / Committee Unit',
+        )
+      : null;
+
+    const routingMode =
+      dto.routingMode ?? NotesheetRoutingMode.STANDARD;
+    if (routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR) {
+      this.assertCanUseDirectToRegistrar(actor, department.id, targetUnit);
+    }
+
+    const coInitiator = dto.coInitiatorUserId
+      ? await this.loadActiveCoInitiator(
+          dto.coInitiatorUserId,
+          actor.userId,
+          scope.universityId,
+        )
+      : null;
+
     if (dto.relatedNotesheetId) {
       await this.assertRelatedNotesheetExists(dto.relatedNotesheetId, scope);
     }
@@ -249,7 +274,7 @@ export class NotesheetsService {
         verificationCode = outwardNumber;
         submittedAt = new Date();
         status = NotesheetStatus.SUBMITTED;
-        currentStepRole = getInitialSubmissionTarget(actor.role);
+        currentStepRole = getInitialSubmissionTarget(actor.role, routingMode);
         assertCanRouteToVicePresident(actor.role, currentStepRole);
       }
 
@@ -261,6 +286,9 @@ export class NotesheetsService {
           version: 1,
           instituteId: institute?.id ?? null,
           departmentId: department.id,
+          targetUnitId: targetUnit?.id ?? null,
+          coInitiatorUserId: coInitiator?.id ?? null,
+          routingMode,
           notesheetType: dto.notesheetType ?? NotesheetType.ACADEMIC,
           subject: dto.subject.trim(),
           priority: dto.priority ?? NotesheetPriority.NORMAL,
@@ -351,7 +379,10 @@ export class NotesheetsService {
           fromRole: actor.role,
           toRole: currentStepRole,
           version: 1,
-          remarks: `Submitted officially with outward number ${outwardNumber}`,
+          remarks:
+            routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR
+              ? `Direct to Registrar Office routing (skipped home department approval)${targetUnit ? ` · Target Unit: [${targetUnit.code}] ${targetUnit.name}` : ''} · Outward: ${outwardNumber}`
+              : `Submitted officially with outward number ${outwardNumber}`,
           actedBy: actor.userId,
         });
       }
@@ -369,6 +400,9 @@ export class NotesheetsService {
             status,
             currentStepRole,
             departmentId: department.id,
+            targetUnitId: targetUnit?.id ?? null,
+            coInitiatorUserId: coInitiator?.id ?? null,
+            routingMode,
             subject: notesheet.subject,
             version: 1,
             actorRole: actor.role,
@@ -382,7 +416,19 @@ export class NotesheetsService {
       return notesheet.id;
     });
 
-    const created = await this.findOne(createdId, scope);
+    const created = await this.findOne(createdId, scope, actor);
+
+    if (created.coInitiatorUserId) {
+      await this.notificationsService.notifyUsers({
+        universityId: created.universityId,
+        userIds: [created.coInitiatorUserId],
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_ASSIGNED',
+        title: `Joint Notesheet Created (${created.outwardNumber ?? `#${created.id}`})`,
+        message: `${created.initiatorUser?.fullName ?? actor.email} added you as Co-Initiator on "${created.subject}".`,
+        targetUrl: `/notesheets/${created.id}`,
+      });
+    }
 
     if (dto.submitImmediately && created.currentStepRole) {
       await this.notificationsService.notifyNotesheetStepRecipients({
@@ -392,7 +438,10 @@ export class NotesheetsService {
         instituteId: created.instituteId,
         excludeUserId: actor.userId,
         type: 'NOTESHEET_ASSIGNED',
-        title: `New Notesheet For Review (${created.outwardNumber ?? `#${created.id}`})`,
+        title:
+          created.routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR
+            ? `Direct-to-Registrar Notesheet (${created.outwardNumber ?? `#${created.id}`})`
+            : `New Notesheet For Review (${created.outwardNumber ?? `#${created.id}`})`,
         message: `${created.initiatorUser?.fullName ?? actor.email} submitted "${created.subject}".`,
         targetUrl: `/notesheets/${created.id}`,
       });
@@ -450,7 +499,9 @@ export class NotesheetsService {
       .createQueryBuilder('notesheet')
       .leftJoinAndSelect('notesheet.institute', 'institute')
       .leftJoinAndSelect('notesheet.department', 'department')
+      .leftJoinAndSelect('notesheet.targetUnit', 'targetUnit')
       .leftJoinAndSelect('notesheet.initiatorUser', 'initiatorUser')
+      .leftJoinAndSelect('notesheet.coInitiatorUser', 'coInitiatorUser')
       .where('notesheet.universityId = :universityId', {
         universityId: scope.universityId,
       });
@@ -465,29 +516,69 @@ export class NotesheetsService {
       }
     } else {
       const scopedFilter = buildScopedFilter(scope, query.departmentId);
+      const actorUnitIds = Array.from(
+        new Set(
+          [scope.departmentId, scope.instituteId, scope.officeId].filter(
+            (v): v is number => typeof v === 'number' && v > 0,
+          ),
+        ),
+      );
+      const isRoOfficeUser = actor.role === RoleCode.RO_OFFICE;
 
-      if (scope.accessScope === AccessScope.ALL_ACADEMIC && !scope.isSuperAdmin) {
-        qb.andWhere(
-          '(department.type IN (:...academicUnitTypes) OR institute.type IN (:...academicUnitTypes))',
-          {
-            academicUnitTypes: [
-              DepartmentType.INSTITUTE,
-              DepartmentType.DEPARTMENT,
-            ],
-          },
-        );
-      }
+      qb.andWhere(
+        new Brackets((scopeQb) => {
+          scopeQb.where(
+            new Brackets((stdQb) => {
+              stdQb.where('1 = 1');
+              if (
+                scope.accessScope === AccessScope.ALL_ACADEMIC &&
+                !scope.isSuperAdmin
+              ) {
+                stdQb.andWhere(
+                  '(department.type IN (:...academicUnitTypes) OR institute.type IN (:...academicUnitTypes))',
+                  {
+                    academicUnitTypes: [
+                      DepartmentType.INSTITUTE,
+                      DepartmentType.DEPARTMENT,
+                    ],
+                  },
+                );
+              }
+              if (scopedFilter.instituteId && !scopedFilter.departmentId) {
+                stdQb.andWhere(
+                  '(notesheet.instituteId = :scopeInstituteId OR notesheet.departmentId = :scopeInstituteId)',
+                  { scopeInstituteId: scopedFilter.instituteId },
+                );
+              } else if (scopedFilter.departmentId) {
+                stdQb.andWhere('notesheet.departmentId = :departmentId', {
+                  departmentId: scopedFilter.departmentId,
+                });
+              }
+            }),
+          );
 
-      if (scopedFilter.instituteId && !scopedFilter.departmentId) {
-        qb.andWhere(
-          '(notesheet.instituteId = :scopeInstituteId OR notesheet.departmentId = :scopeInstituteId)',
-          { scopeInstituteId: scopedFilter.instituteId },
-        );
-      } else if (scopedFilter.departmentId) {
-        qb.andWhere('notesheet.departmentId = :departmentId', {
-          departmentId: scopedFilter.departmentId,
-        });
-      }
+          scopeQb.orWhere(
+            '(notesheet.initiatorUserId = :crossActorUserId OR notesheet.coInitiatorUserId = :crossActorUserId)',
+            { crossActorUserId: actor.userId },
+          );
+
+          if (actorUnitIds.length > 0 && !query.departmentId) {
+            scopeQb.orWhere('notesheet.targetUnitId IN (:...actorUnitIds)', {
+              actorUnitIds,
+            });
+          }
+
+          if (isRoOfficeUser) {
+            scopeQb.orWhere(
+              '(notesheet.routingMode = :directRoMode OR notesheet.currentStepRole = :roStepRole)',
+              {
+                directRoMode: NotesheetRoutingMode.DIRECT_TO_REGISTRAR,
+                roStepRole: RoleCode.RO_OFFICE,
+              },
+            );
+          }
+        }),
+      );
 
       if (!scope.isSuperAdmin && scope.assignmentEffectiveFrom) {
         qb.andWhere(
@@ -505,7 +596,7 @@ export class NotesheetsService {
 
     if (actor.role !== RoleCode.ADMIN) {
       qb.andWhere(
-        '(notesheet.status != :draftStatus OR notesheet.initiatorUserId = :actorUserId)',
+        '(notesheet.status != :draftStatus OR notesheet.initiatorUserId = :actorUserId OR notesheet.coInitiatorUserId = :actorUserId)',
         {
           draftStatus: NotesheetStatus.DRAFT,
           actorUserId: actor.userId,
@@ -595,7 +686,9 @@ export class NotesheetsService {
         university: true,
         institute: true,
         department: true,
+        targetUnit: true,
         initiatorUser: { role: true },
+        coInitiatorUser: { role: true },
         relatedNotesheet: true,
         items: true,
         attachments: { uploadedByUser: true },
@@ -631,7 +724,7 @@ export class NotesheetsService {
         );
       }
     } else {
-      assertEntityInScope(scope, notesheet, 'Notesheet');
+      assertNotesheetScopeAccess(scope, notesheet, actor, 'Notesheet');
       assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
     }
 
@@ -639,6 +732,7 @@ export class NotesheetsService {
       notesheet.status === NotesheetStatus.DRAFT &&
       actor &&
       notesheet.initiatorUserId !== actor.userId &&
+      notesheet.coInitiatorUserId !== actor.userId &&
       actor.role !== RoleCode.ADMIN
     ) {
       throw new ForbiddenException(
@@ -690,12 +784,13 @@ export class NotesheetsService {
     if (actor) {
       try {
         const actorScope = resolveTenantScope(actor);
-        assertEntityInScope(actorScope, notesheet, 'Notesheet');
+        assertNotesheetScopeAccess(actorScope, notesheet, actor, 'Notesheet');
         assertEntityEffectiveFrom(actorScope, notesheet, 'Notesheet');
         isAuthorizedTenantMember = true;
       } catch {
         isAuthorizedTenantMember =
-          notesheet.initiatorUserId === actor.userId &&
+          (notesheet.initiatorUserId === actor.userId ||
+            notesheet.coInitiatorUserId === actor.userId) &&
           actor.universityId === notesheet.universityId;
       }
     }
@@ -896,7 +991,12 @@ export class NotesheetsService {
     meta?: RequestMeta,
   ): Promise<Notesheet> {
     await this.dataSource.transaction(async (manager) => {
-      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+      const notesheet = await this.lockAndVerifyNotesheet(
+        manager,
+        id,
+        scope,
+        actor,
+      );
 
       if (!EDITABLE_NOTESHEET_STATUSES.has(notesheet.status)) {
         throw new BadRequestException(
@@ -963,6 +1063,47 @@ export class NotesheetsService {
       }
 
       notesheet.departmentId = targetDepartmentId;
+      if (dto.targetUnitId !== undefined) {
+        if (dto.targetUnitId === null) {
+          notesheet.targetUnitId = null;
+        } else {
+          await this.loadDepartmentInUniversity(
+            dto.targetUnitId,
+            scope.universityId,
+            'Target / Committee Unit',
+          );
+          notesheet.targetUnitId = dto.targetUnitId;
+        }
+      }
+      if (dto.coInitiatorUserId !== undefined) {
+        if (dto.coInitiatorUserId === null) {
+          notesheet.coInitiatorUserId = null;
+        } else {
+          await this.loadActiveCoInitiator(
+            dto.coInitiatorUserId,
+            actor.userId,
+            scope.universityId,
+          );
+          notesheet.coInitiatorUserId = dto.coInitiatorUserId;
+        }
+      }
+      if (dto.routingMode !== undefined) {
+        notesheet.routingMode = dto.routingMode;
+      }
+      if (notesheet.routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR) {
+        const effectiveTargetUnit = notesheet.targetUnitId
+          ? await this.loadDepartmentInUniversity(
+              notesheet.targetUnitId,
+              scope.universityId,
+              'Target / Committee Unit',
+            )
+          : null;
+        this.assertCanUseDirectToRegistrar(
+          actor,
+          notesheet.departmentId,
+          effectiveTargetUnit,
+        );
+      }
       if (dto.notesheetType !== undefined) notesheet.notesheetType = dto.notesheetType;
       if (dto.subject !== undefined) notesheet.subject = dto.subject.trim();
       if (dto.priority !== undefined) notesheet.priority = dto.priority;
@@ -1093,7 +1234,7 @@ export class NotesheetsService {
       );
     });
 
-    return this.findOne(id, scope);
+    return this.findOne(id, scope, actor);
   }
 
   async submitDraft(
@@ -1103,7 +1244,12 @@ export class NotesheetsService {
     meta?: RequestMeta,
   ): Promise<Notesheet> {
     await this.dataSource.transaction(async (manager) => {
-      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+      const notesheet = await this.lockAndVerifyNotesheet(
+        manager,
+        id,
+        scope,
+        actor,
+      );
 
       if (notesheet.status !== NotesheetStatus.DRAFT) {
         throw new BadRequestException(
@@ -1130,13 +1276,32 @@ export class NotesheetsService {
           actor.userId,
         ));
 
-      const nextStepRole = getInitialSubmissionTarget(actor.role);
+      if (notesheet.routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR) {
+        const effectiveTargetUnit = notesheet.targetUnitId
+          ? await this.loadDepartmentInUniversity(
+              notesheet.targetUnitId,
+              notesheet.universityId,
+              'Target / Committee Unit',
+            )
+          : null;
+        this.assertCanUseDirectToRegistrar(
+          actor,
+          notesheet.departmentId,
+          effectiveTargetUnit,
+        );
+      }
+
+      const nextStepRole = getInitialSubmissionTarget(
+        actor.role,
+        notesheet.routingMode,
+      );
       assertCanRouteToVicePresident(actor.role, nextStepRole);
       const oldValues = {
         status: notesheet.status,
         outwardNumber: notesheet.outwardNumber,
         inwardNumber: notesheet.inwardNumber,
         currentStepRole: notesheet.currentStepRole,
+        routingMode: notesheet.routingMode,
       };
 
       notesheet.outwardNumber = outwardNumber;
@@ -1170,7 +1335,10 @@ export class NotesheetsService {
         fromRole: actor.role,
         toRole: nextStepRole,
         version: notesheet.version,
-        remarks: `Submitted officially with outward number ${outwardNumber}`,
+        remarks:
+          notesheet.routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR
+            ? `Direct to Registrar Office routing (skipped home department approval) · Outward: ${outwardNumber}`
+            : `Submitted officially with outward number ${outwardNumber}`,
         actedBy: actor.userId,
       });
 
@@ -1186,6 +1354,9 @@ export class NotesheetsService {
             status: notesheet.status,
             outwardNumber: notesheet.outwardNumber,
             currentStepRole: notesheet.currentStepRole,
+            routingMode: notesheet.routingMode,
+            targetUnitId: notesheet.targetUnitId,
+            coInitiatorUserId: notesheet.coInitiatorUserId,
             version: notesheet.version,
             actorRole: actor.role,
           },
@@ -1196,7 +1367,19 @@ export class NotesheetsService {
       );
     });
 
-    const submitted = await this.findOne(id, scope);
+    const submitted = await this.findOne(id, scope, actor);
+
+    if (submitted.coInitiatorUserId) {
+      await this.notificationsService.notifyUsers({
+        universityId: submitted.universityId,
+        userIds: [submitted.coInitiatorUserId],
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_FORWARDED',
+        title: `Joint Notesheet Submitted (${submitted.outwardNumber ?? `#${submitted.id}`})`,
+        message: `${submitted.initiatorUser?.fullName ?? actor.email} submitted "${submitted.subject}" to ${submitted.currentStepRole ?? 'review'}.`,
+        targetUrl: `/notesheets/${submitted.id}`,
+      });
+    }
 
     if (submitted.currentStepRole) {
       await this.notificationsService.notifyNotesheetStepRecipients({
@@ -1206,7 +1389,10 @@ export class NotesheetsService {
         instituteId: submitted.instituteId,
         excludeUserId: actor.userId,
         type: 'NOTESHEET_ASSIGNED',
-        title: `Notesheet Routed For Review (${submitted.outwardNumber ?? `#${submitted.id}`})`,
+        title:
+          submitted.routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR
+            ? `Direct-to-Registrar Notesheet (${submitted.outwardNumber ?? `#${submitted.id}`})`
+            : `Notesheet Routed For Review (${submitted.outwardNumber ?? `#${submitted.id}`})`,
         message: `${submitted.initiatorUser?.fullName ?? actor.email} submitted "${submitted.subject}".`,
         targetUrl: `/notesheets/${submitted.id}`,
       });
@@ -1253,7 +1439,12 @@ export class NotesheetsService {
     };
 
     await this.dataSource.transaction(async (manager) => {
-      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+      const notesheet = await this.lockAndVerifyNotesheet(
+        manager,
+        id,
+        scope,
+        actor,
+      );
       const plan = resolveWorkflowTransition(notesheet, actor, dto);
       transitionMeta = {
         nextStepRole: plan.nextStepRole,
@@ -1325,6 +1516,9 @@ export class NotesheetsService {
       notesheet.status = plan.nextStatus;
       notesheet.currentStepRole = plan.nextStepRole;
       notesheet.version = effectiveVersion;
+      if (dto.action === WorkflowAction.SEND_TO_DEPARTMENT_CHAIN) {
+        notesheet.routingMode = NotesheetRoutingMode.STANDARD;
+      }
 
       if (plan.isFinalApproval) {
         notesheet.completedAt = new Date();
@@ -1383,11 +1577,15 @@ export class NotesheetsService {
     const refLabel = updated.outwardNumber ?? `#${updated.id}`;
     const targetUrl = `/notesheets/${updated.id}`;
     const remarkNote = transitionMeta.remarks ? ` (${transitionMeta.remarks})` : '';
+    const proposerIds = [
+      updated.initiatorUserId,
+      ...(updated.coInitiatorUserId ? [updated.coInitiatorUserId] : []),
+    ];
 
     if (dto.action === WorkflowAction.RETURN) {
       await this.notificationsService.notifyUsers({
         universityId: updated.universityId,
-        userIds: [updated.initiatorUserId],
+        userIds: proposerIds,
         excludeUserId: actor.userId,
         type: 'NOTESHEET_RETURNED',
         title: `Query / Returned (${refLabel})`,
@@ -1413,7 +1611,7 @@ export class NotesheetsService {
     } else if (dto.action === WorkflowAction.HOLD) {
       await this.notificationsService.notifyUsers({
         universityId: updated.universityId,
-        userIds: [updated.initiatorUserId],
+        userIds: proposerIds,
         excludeUserId: actor.userId,
         type: 'NOTESHEET_HOLD',
         title: `Notesheet Placed On Hold (${refLabel})`,
@@ -1423,7 +1621,7 @@ export class NotesheetsService {
     } else if (dto.action === WorkflowAction.REJECT) {
       await this.notificationsService.notifyUsers({
         universityId: updated.universityId,
-        userIds: [updated.initiatorUserId],
+        userIds: proposerIds,
         excludeUserId: actor.userId,
         type: 'NOTESHEET_REJECTED',
         title: `Notesheet Rejected (${refLabel})`,
@@ -1452,26 +1650,24 @@ export class NotesheetsService {
     ) {
       await this.notificationsService.notifyUsers({
         universityId: updated.universityId,
-        userIds: [updated.initiatorUserId],
+        userIds: proposerIds,
         excludeUserId: actor.userId,
         type: 'NOTESHEET_APPROVED',
         title: `Notesheet Sanctioned & Approved (${refLabel})`,
         message: `"${updated.subject}" received final approval from Vice President${updated.sanctionedAmount ? ` (Rs. ${Number(updated.sanctionedAmount).toLocaleString('en-IN')})` : ''}.`,
         targetUrl,
       });
-      if (updated.currentStepRole) {
-        await this.notificationsService.notifyNotesheetStepRecipients({
-          universityId: updated.universityId,
-          targetRole: updated.currentStepRole,
-          departmentId: updated.departmentId,
-          instituteId: updated.instituteId,
-          excludeUserId: actor.userId,
-          type: 'NOTESHEET_ASSIGNED',
-          title: `Sanctioned Notesheet Routed to R.O Office (${refLabel})`,
-          message: `"${updated.subject}" is approved and routed to R.O Office for follow-up.`,
-          targetUrl,
-        });
-      }
+      await this.notificationsService.notifyNotesheetStepRecipients({
+        universityId: updated.universityId,
+        targetRole: RoleCode.RO_OFFICE,
+        departmentId: updated.departmentId,
+        instituteId: updated.instituteId,
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_ASSIGNED',
+        title: `Sanctioned Notesheet Routed to R.O Office (${refLabel})`,
+        message: `"${updated.subject}" is approved and routed to R.O Office for follow-up.`,
+        targetUrl,
+      });
     } else {
       if (updated.currentStepRole) {
         await this.notificationsService.notifyNotesheetStepRecipients({
@@ -1488,7 +1684,7 @@ export class NotesheetsService {
       }
       await this.notificationsService.notifyUsers({
         universityId: updated.universityId,
-        userIds: [updated.initiatorUserId],
+        userIds: proposerIds,
         excludeUserId: actor.userId,
         type: 'NOTESHEET_FORWARDED',
         title: `Notesheet Forwarded (${refLabel})`,
@@ -1507,7 +1703,12 @@ export class NotesheetsService {
     meta?: RequestMeta,
   ): Promise<{ deleted: true; id: number }> {
     await this.dataSource.transaction(async (manager) => {
-      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+      const notesheet = await this.lockAndVerifyNotesheet(
+        manager,
+        id,
+        scope,
+        actor,
+      );
 
       if (notesheet.status !== NotesheetStatus.DRAFT) {
         throw new BadRequestException(
@@ -1580,7 +1781,12 @@ export class NotesheetsService {
     }
 
     await this.dataSource.transaction(async (manager) => {
-      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+      const notesheet = await this.lockAndVerifyNotesheet(
+        manager,
+        id,
+        scope,
+        actor,
+      );
 
       if (notesheet.status === NotesheetStatus.DRAFT) {
         throw new BadRequestException(
@@ -1848,10 +2054,58 @@ export class NotesheetsService {
     return { builtItems, computedTotal: breakdown.grandTotal };
   }
 
+  private assertCanUseDirectToRegistrar(
+    actor: AuthenticatedUser,
+    homeDepartmentId: number,
+    targetUnit: Department | null,
+  ): void {
+    const hasPermission =
+      actor.role === RoleCode.ADMIN ||
+      actor.canRouteDirectRegistrar === true ||
+      Boolean(targetUnit?.allowDirectRegistrar);
+    if (!hasPermission) {
+      throw new ForbiddenException(
+        'Direct to Registrar Office routing requires explicit Direct-to-Registrar permission or an authorized Committee / Central Unit',
+      );
+    }
+
+    const isCrossUnitOrCommittee = Boolean(
+      targetUnit &&
+        (targetUnit.id !== homeDepartmentId || targetUnit.allowDirectRegistrar),
+    );
+    if (!isCrossUnitOrCommittee) {
+      throw new ForbiddenException(
+        'Standard home-department proposals require HOD/HOI review and cannot bypass to Registrar Office',
+      );
+    }
+  }
+
+  private async loadActiveCoInitiator(
+    userId: number,
+    actorUserId: number,
+    universityId: number,
+  ): Promise<User> {
+    if (userId === actorUserId) {
+      throw new BadRequestException(
+        'Co-Initiator must be a different user than the primary initiator',
+      );
+    }
+    const user = await this.dataSource.getRepository(User).findOne({
+      where: { id: userId, universityId, isActive: true },
+    });
+    if (!user) {
+      throw new NotFoundException(
+        `Co-Initiator user #${userId} was not found or is inactive in your university`,
+      );
+    }
+    return user;
+  }
+
   private async lockAndVerifyNotesheet(
     manager: EntityManager,
     id: number,
     scope: TenantScope,
+    actor?: AuthenticatedUser,
   ): Promise<Notesheet> {
     const notesheet = await manager
       .getRepository(Notesheet)
@@ -1871,10 +2125,10 @@ export class NotesheetsService {
     if (withContext) {
       notesheet.institute = withContext.institute;
       notesheet.department = withContext.department;
-      assertEntityInScope(scope, withContext, 'Notesheet');
+      assertNotesheetScopeAccess(scope, withContext, actor, 'Notesheet');
       assertEntityEffectiveFrom(scope, withContext, 'Notesheet');
     } else {
-      assertEntityInScope(scope, notesheet, 'Notesheet');
+      assertNotesheetScopeAccess(scope, notesheet, actor, 'Notesheet');
       assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
     }
     return notesheet;

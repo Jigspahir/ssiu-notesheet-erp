@@ -186,6 +186,7 @@ export interface AdminSafeUser {
   permissions: UserModulePermissions;
   assignmentEffectiveFrom: Date | null;
   canViewPriorHistory: boolean;
+  canRouteDirectRegistrar: boolean;
   employeeCode: string | null;
   enrollmentNo: string | null;
   fullName: string;
@@ -274,6 +275,7 @@ export class AdminService {
       permissions: normalizeUserPermissions(user.permissions, roleCode),
       assignmentEffectiveFrom: user.assignmentEffectiveFrom ?? user.createdAt ?? null,
       canViewPriorHistory: Boolean(user.canViewPriorHistory),
+      canRouteDirectRegistrar: Boolean(user.canRouteDirectRegistrar),
       employeeCode: user.employeeCode,
       enrollmentNo: user.enrollmentNo,
       fullName: user.fullName,
@@ -500,6 +502,7 @@ export class AdminService {
           permissions,
           assignmentEffectiveFrom: now,
           canViewPriorHistory: dto.canViewPriorHistory ?? false,
+          canRouteDirectRegistrar: dto.canRouteDirectRegistrar ?? false,
           employeeCode,
           enrollmentNo: dto.enrollmentNo?.trim() || null,
           fullName: dto.fullName.trim(),
@@ -563,6 +566,7 @@ export class AdminService {
             permissions: saved.permissions,
             assignmentEffectiveFrom: saved.assignmentEffectiveFrom,
             canViewPriorHistory: saved.canViewPriorHistory,
+            canRouteDirectRegistrar: saved.canRouteDirectRegistrar,
             isActive: saved.isActive,
           },
           ipAddress: meta?.ipAddress ?? null,
@@ -747,6 +751,7 @@ export class AdminService {
         permissions: user.permissions,
         assignmentEffectiveFrom: user.assignmentEffectiveFrom,
         canViewPriorHistory: Boolean(user.canViewPriorHistory),
+        canRouteDirectRegistrar: Boolean(user.canRouteDirectRegistrar),
         designation: user.designation,
         mobileNumber: user.mobileNumber ?? user.phone ?? null,
         enrollmentNo: user.enrollmentNo,
@@ -809,6 +814,9 @@ export class AdminService {
       if (dto.canViewPriorHistory !== undefined) {
         user.canViewPriorHistory = dto.canViewPriorHistory;
       }
+      if (dto.canRouteDirectRegistrar !== undefined) {
+        user.canRouteDirectRegistrar = dto.canRouteDirectRegistrar;
+      }
       if (dto.password) {
         user.passwordHash = await bcrypt.hash(dto.password, 10);
       }
@@ -848,6 +856,10 @@ export class AdminService {
       const priorHistoryChanged =
         dto.canViewPriorHistory !== undefined &&
         Boolean(dto.canViewPriorHistory) !== Boolean(oldValues.canViewPriorHistory);
+      const directRegistrarChanged =
+        dto.canRouteDirectRegistrar !== undefined &&
+        Boolean(dto.canRouteDirectRegistrar) !==
+          Boolean(oldValues.canRouteDirectRegistrar);
       const permissionsChanged =
         JSON.stringify(oldPermissions ?? {}) !==
         JSON.stringify(user.permissions ?? {});
@@ -870,6 +882,13 @@ export class AdminService {
           user.canViewPriorHistory
             ? 'Prior Assignment History (Read-Only) enabled'
             : 'Prior Assignment History (Read-Only) disabled',
+        );
+      }
+      if (directRegistrarChanged) {
+        notifyAssignmentChanges.push(
+          user.canRouteDirectRegistrar
+            ? 'Direct-to-Registrar routing permission enabled'
+            : 'Direct-to-Registrar routing permission disabled',
         );
       }
       if (!assignmentChanged && permissionsChanged) {
@@ -900,6 +919,7 @@ export class AdminService {
             permissions: user.permissions,
             assignmentEffectiveFrom: user.assignmentEffectiveFrom,
             canViewPriorHistory: Boolean(user.canViewPriorHistory),
+            canRouteDirectRegistrar: Boolean(user.canRouteDirectRegistrar),
             designation: user.designation,
             mobileNumber: user.mobileNumber,
             enrollmentNo: user.enrollmentNo,
@@ -1028,6 +1048,7 @@ export class AdminService {
           type: dto.type ?? DepartmentType.DEPARTMENT,
           parentId: dto.parentId ?? null,
           isActive: dto.isActive ?? true,
+          allowDirectRegistrar: dto.allowDirectRegistrar ?? false,
         }),
       );
 
@@ -1044,6 +1065,7 @@ export class AdminService {
             type: saved.type,
             parentId: saved.parentId,
             isActive: saved.isActive,
+            allowDirectRegistrar: saved.allowDirectRegistrar,
           },
           ipAddress: meta?.ipAddress ?? null,
           userAgent: meta?.userAgent ?? null,
@@ -1107,6 +1129,7 @@ export class AdminService {
         type: dept.type,
         parentId: dept.parentId,
         isActive: dept.isActive,
+        allowDirectRegistrar: Boolean(dept.allowDirectRegistrar),
       };
 
       dept.code = nextCode;
@@ -1114,6 +1137,9 @@ export class AdminService {
       if (dto.type !== undefined) dept.type = dto.type;
       if (dto.parentId !== undefined) dept.parentId = dto.parentId;
       if (dto.isActive !== undefined) dept.isActive = dto.isActive;
+      if (dto.allowDirectRegistrar !== undefined) {
+        dept.allowDirectRegistrar = dto.allowDirectRegistrar;
+      }
 
       const saved = await deptRepo.save(dept);
 
@@ -1131,6 +1157,7 @@ export class AdminService {
             type: saved.type,
             parentId: saved.parentId,
             isActive: saved.isActive,
+            allowDirectRegistrar: Boolean(saved.allowDirectRegistrar),
           },
           ipAddress: meta?.ipAddress ?? null,
           userAgent: meta?.userAgent ?? null,
@@ -1781,9 +1808,16 @@ export class AdminService {
       });
     }
     if (query.assignedToUserId) {
-      qb.andWhere('req.assignedToUserId = :assignedToUserId', {
-        assignedToUserId: query.assignedToUserId,
-      });
+      qb.andWhere(
+        '(req.assignedToUserId = :assignedToUserId OR (req.assignedToUserId IS NULL AND req.reviewedBy = :assignedToUserId AND req.status IN (:...terminalStatuses)))',
+        {
+          assignedToUserId: query.assignedToUserId,
+          terminalStatuses: [
+            ProfileChangeRequestStatus.RESOLVED,
+            ProfileChangeRequestStatus.REJECTED,
+          ],
+        },
+      );
     }
     if (query.fromDate) {
       const from = new Date(query.fromDate);
@@ -1872,6 +1906,10 @@ export class AdminService {
           req.resolvedAt = req.resolvedAt ?? now;
           req.reviewedBy = actor.userId;
           req.reviewedAt = now;
+          if (!req.assignedToUserId && dto.assignedToUserId === undefined) {
+            req.assignedToUserId = actor.userId;
+            req.assignedAt = req.assignedAt ?? now;
+          }
         } else {
           req.resolvedAt = null;
           req.reviewedBy =
@@ -1880,6 +1918,14 @@ export class AdminService {
               : actor.userId;
           req.reviewedAt =
             dto.status === ProfileChangeRequestStatus.OPEN ? null : now;
+          if (
+            dto.status === ProfileChangeRequestStatus.IN_PROGRESS &&
+            !req.assignedToUserId &&
+            dto.assignedToUserId === undefined
+          ) {
+            req.assignedToUserId = actor.userId;
+            req.assignedAt = req.assignedAt ?? now;
+          }
         }
       }
 
@@ -2069,7 +2115,15 @@ export class AdminService {
       }
       categoryTotals.set(rawCategory, catEntry);
 
-      if (!t.assignedToUserId) {
+      const isActiveTicket =
+        t.status === ProfileChangeRequestStatus.OPEN ||
+        t.status === ProfileChangeRequestStatus.IN_PROGRESS;
+      const effectiveHandlerId =
+        t.assignedToUserId ?? (!isActiveTicket ? t.reviewedBy : null);
+      const effectiveHandlerUser =
+        t.assignedToUser ?? (!isActiveTicket ? t.reviewedByUser : null);
+
+      if (isActiveTicket && !effectiveHandlerId) {
         unassignedTickets += 1;
       }
 
@@ -2089,13 +2143,13 @@ export class AdminService {
         overallResCount += 1;
       }
 
-      const key: number | 'UNASSIGNED' = t.assignedToUserId ?? 'UNASSIGNED';
+      const key: number | 'UNASSIGNED' = effectiveHandlerId ?? 'UNASSIGNED';
       let bucket = memberBuckets.get(key);
       if (!bucket) {
         bucket = {
-          assigneeUserId: t.assignedToUserId ?? null,
-          fullName: t.assignedToUser?.fullName ?? 'Unassigned Queue',
-          email: t.assignedToUser?.email ?? null,
+          assigneeUserId: effectiveHandlerId ?? null,
+          fullName: effectiveHandlerUser?.fullName ?? 'Unassigned Active Queue',
+          email: effectiveHandlerUser?.email ?? null,
           roleCode: null,
           totalAssigned: 0,
           openCount: 0,

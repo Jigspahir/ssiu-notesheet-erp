@@ -21,6 +21,7 @@ import {
 import {
   BudgetStatus,
   NotesheetPriority,
+  NotesheetRoutingMode,
   NotesheetType,
   NotesheetVisibility,
 } from '../../../common/enums';
@@ -88,6 +89,34 @@ export class CreateNotesheetDto {
   @IsInt()
   @Min(1)
   departmentId?: number;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null || value === undefined ? null : Number(value),
+  )
+  @ValidateIf(
+    (o: CreateNotesheetDto) =>
+      o.targetUnitId !== undefined && o.targetUnitId !== null,
+  )
+  @IsInt()
+  @Min(1)
+  targetUnitId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null || value === undefined ? null : Number(value),
+  )
+  @ValidateIf(
+    (o: CreateNotesheetDto) =>
+      o.coInitiatorUserId !== undefined && o.coInitiatorUserId !== null,
+  )
+  @IsInt()
+  @Min(1)
+  coInitiatorUserId?: number | null;
+
+  @IsOptional()
+  @IsEnum(NotesheetRoutingMode)
+  routingMode?: NotesheetRoutingMode;
 
   @IsOptional()
   @IsEnum(NotesheetType)

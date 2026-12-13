@@ -40,4 +40,7 @@ export class Department extends BaseTenantEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
+
+  @Column({ name: 'allow_direct_registrar', type: 'boolean', default: false })
+  allowDirectRegistrar: boolean;
 }

@@ -105,6 +105,14 @@ const ACTION_CONFIG: Record<
     helperText:
       'Increments document version (e.g. v1 → v2) while preserving the original Outward Number.',
   },
+  SEND_TO_DEPARTMENT_CHAIN: {
+    title: 'Send to Department Chain (HOD/HOI)',
+    buttonLabel: 'Send to Department Chain',
+    buttonClass: 'bg-indigo-600 hover:bg-indigo-700 text-white',
+    requiresRemarks: true,
+    helperText:
+      'Converts this Direct-to-Registrar notesheet into Standard Flow and routes it to the Department Head (HOD) for departmental review.',
+  },
 };
 
 type RevisionTab = 'details' | 'financial' | 'enclosures';

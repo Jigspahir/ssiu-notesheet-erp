@@ -6,6 +6,7 @@ import {
 } from '../../../common/constants';
 import {
   NotesheetAction,
+  NotesheetRoutingMode,
   NotesheetStatus,
   RoleCode,
   WorkflowAction,
@@ -47,7 +48,20 @@ export function getChainIndex(role: RoleCode): number {
   return NOTESHEET_WORKFLOW_ORDER.indexOf(role);
 }
 
-export function getInitialSubmissionTarget(initiatorRole: RoleCode): RoleCode {
+export function getInitialSubmissionTarget(
+  initiatorRole: RoleCode,
+  routingMode: NotesheetRoutingMode = NotesheetRoutingMode.STANDARD,
+): RoleCode {
+  if (routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR) {
+    if (initiatorRole === RoleCode.VICE_PRESIDENT) {
+      return RoleCode.VICE_PRESIDENT;
+    }
+    if (initiatorRole === RoleCode.RO_OFFICE) {
+      return RoleCode.VICE_PRESIDENT;
+    }
+    return RoleCode.RO_OFFICE;
+  }
+
   if (initiatorRole === RoleCode.ADMIN) {
     return RoleCode.HOD;
   }
@@ -78,7 +92,16 @@ export function getNextStepRole(currentRole: RoleCode): RoleCode | null {
   return NOTESHEET_WORKFLOW_ORDER[index + 1];
 }
 
-export function getPreviousStepRole(currentRole: RoleCode): RoleCode {
+export function getPreviousStepRole(
+  currentRole: RoleCode,
+  routingMode: NotesheetRoutingMode = NotesheetRoutingMode.STANDARD,
+): RoleCode {
+  if (
+    routingMode === NotesheetRoutingMode.DIRECT_TO_REGISTRAR &&
+    currentRole === RoleCode.RO_OFFICE
+  ) {
+    return RoleCode.FACULTY;
+  }
   const index = getChainIndex(currentRole);
   if (index <= 0) {
     return NOTESHEET_WORKFLOW_ORDER[0];
@@ -204,7 +227,10 @@ export function resolveWorkflowTransition(
       );
     }
 
-    const nextStep = getInitialSubmissionTarget(actor.role);
+    const nextStep = getInitialSubmissionTarget(
+      actor.role,
+      notesheet.routingMode,
+    );
     if (dto.targetRole !== undefined && dto.targetRole !== nextStep) {
       throw new ForbiddenException(
         `Routing policy violation: Notesheets must proceed sequentially to '${nextStep}' and cannot skip stages`,
@@ -269,7 +295,10 @@ export function resolveWorkflowTransition(
 
     case WorkflowAction.RETURN: {
       const mandatoryRemarks = requireRemarks(dto.remarks, dto.action);
-      const previousStep = getPreviousStepRole(currentRole);
+      const previousStep = getPreviousStepRole(
+        currentRole,
+        notesheet.routingMode,
+      );
       return {
         nextStatus: NotesheetStatus.CHANGES_REQUESTED,
         nextStepRole: previousStep,
@@ -285,7 +314,10 @@ export function resolveWorkflowTransition(
 
     case WorkflowAction.REJECT: {
       const mandatoryRemarks = requireRemarks(dto.remarks, dto.action);
-      const previousStep = getPreviousStepRole(currentRole);
+      const previousStep = getPreviousStepRole(
+        currentRole,
+        notesheet.routingMode,
+      );
       return {
         nextStatus: NotesheetStatus.REJECTED,
         nextStepRole: previousStep,
@@ -327,6 +359,26 @@ export function resolveWorkflowTransition(
         requiresInwardNumber: false,
         isFinalApproval: false,
         remarks: trimmedRemarks,
+      };
+    }
+
+    case WorkflowAction.SEND_TO_DEPARTMENT_CHAIN: {
+      if (actor.role !== RoleCode.RO_OFFICE) {
+        throw new ForbiddenException(
+          'Only Registrar Office (RO_OFFICE) can send a notesheet back to the Department Chain (HOD/HOI)',
+        );
+      }
+      const mandatoryRemarks = requireRemarks(dto.remarks, dto.action);
+      return {
+        nextStatus: NotesheetStatus.IN_REVIEW,
+        nextStepRole: RoleCode.HOD,
+        fromRole: actor.role,
+        toRole: RoleCode.HOD,
+        historyAction: NotesheetAction.FORWARDED,
+        nextVersion: notesheet.version,
+        requiresInwardNumber: false,
+        isFinalApproval: false,
+        remarks: `Sent to Department Chain (HOD/HOI): ${mandatoryRemarks}`,
       };
     }
 

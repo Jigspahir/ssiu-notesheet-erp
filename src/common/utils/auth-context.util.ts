@@ -42,6 +42,7 @@ export function toAuthenticatedUser(user: User): AuthenticatedUser {
       ? user.assignmentEffectiveFrom.toISOString()
       : null,
     canViewPriorHistory: Boolean(user.canViewPriorHistory),
+    canRouteDirectRegistrar: Boolean(user.canRouteDirectRegistrar),
     email: user.email,
     fullName: user.fullName,
   };

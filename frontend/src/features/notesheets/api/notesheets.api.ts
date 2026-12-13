@@ -8,6 +8,7 @@ import {
 import type {
   AttachmentCategory,
   BudgetStatus,
+  CoInitiatorOption,
   DepartmentOption,
   FundTransferDetails,
   Notesheet,
@@ -15,6 +16,7 @@ import type {
   NotesheetItem,
   NotesheetItemType,
   NotesheetPriority,
+  NotesheetRoutingMode,
   NotesheetStatus,
   NotesheetType,
   NotesheetVerificationSummary,
@@ -39,6 +41,9 @@ export interface ListNotesheetsParams {
 export interface UpsertNotesheetPayload {
   instituteId?: number | null;
   departmentId?: number;
+  targetUnitId?: number | null;
+  coInitiatorUserId?: number | null;
+  routingMode?: NotesheetRoutingMode;
   notesheetType: NotesheetType;
   subject: string;
   priority: NotesheetPriority;
@@ -270,6 +275,17 @@ export const notesheetsApi = {
       // Fallback to seeded defaults when /departments endpoint is not exposed yet.
     }
     return [...FALLBACK_DEPARTMENTS];
+  },
+
+  async listCoInitiators(): Promise<CoInitiatorOption[]> {
+    try {
+      const result = await apiRequest<CoInitiatorOption[]>(
+        '/departments/co-initiators',
+      );
+      return Array.isArray(result) ? result : [];
+    } catch {
+      return [];
+    }
   },
 };
 

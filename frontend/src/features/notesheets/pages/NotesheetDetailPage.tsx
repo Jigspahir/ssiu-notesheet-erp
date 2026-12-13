@@ -67,6 +67,7 @@ const REMARKS_REQUIRED_ACTIONS = new Set<WorkflowAction>([
   'RETURN',
   'REJECT',
   'HOLD',
+  'SEND_TO_DEPARTMENT_CHAIN',
 ]);
 
 export function NotesheetDetailPage() {
@@ -571,6 +572,11 @@ export function NotesheetDetailPage() {
               <h1 className="text-[15.5px] leading-snug font-bold text-slate-900">
                 {notesheet.subject}
               </h1>
+              {notesheet.routingMode === 'DIRECT_TO_REGISTRAR' && (
+                <Badge tone="amber" size="xs" rounded="md">
+                  Direct to Registrar Office
+                </Badge>
+              )}
               {(notesheet.status === 'APPROVED' ||
                 notesheet.status === 'COMPLETED') && (
                 <Badge tone="emerald" size="xs" rounded="md">
@@ -668,6 +674,11 @@ export function NotesheetDetailPage() {
                 ? ` (${notesheet.initiatorUser.designation})`
                 : ''}
             </strong>
+            {notesheet.coInitiatorUser && (
+              <span className="mt-0.5 block truncate text-[10.5px] text-slate-500">
+                Co-Initiator: {notesheet.coInitiatorUser.fullName}
+              </span>
+            )}
           </div>
 
           <div className="bg-white px-3 py-2">
@@ -677,6 +688,12 @@ export function NotesheetDetailPage() {
             <strong className="mt-0.5 block truncate text-slate-900">
               {notesheet.department?.name ?? `Dept #${notesheet.departmentId}`}
             </strong>
+            {notesheet.targetUnit && (
+              <span className="mt-0.5 block truncate text-[10.5px] text-amber-700">
+                Target Unit: [{notesheet.targetUnit.code}]{' '}
+                {notesheet.targetUnit.name}
+              </span>
+            )}
           </div>
 
           <div className="bg-white px-3 py-2">
@@ -1278,6 +1295,12 @@ export function NotesheetDetailPage() {
                             <Badge tone={meta.tone} size="xs" rounded="md">
                               {meta.label}
                             </Badge>
+                            {entry.action === 'SUBMITTED' &&
+                              notesheet.routingMode === 'DIRECT_TO_REGISTRAR' && (
+                                <Badge tone="amber" size="xs" rounded="md">
+                                  Direct to Registrar Office
+                                </Badge>
+                              )}
                             {hasRevisionDiff && entry.changeSummary && (
                               <Badge tone="amber" size="xs" rounded="md">
                                 Revised v{entry.changeSummary.previousVersion} &rarr; v
@@ -1569,6 +1592,23 @@ export function NotesheetDetailPage() {
                         <XCircle className="h-3.5 w-3.5" />
                         Reject (1 Step)
                       </button>
+
+                      {user?.role === 'RO_OFFICE' &&
+                        notesheet.routingMode === 'DIRECT_TO_REGISTRAR' && (
+                          <button
+                            type="button"
+                            disabled={actingAction !== null}
+                            onClick={() =>
+                              handleWorkflowAction('SEND_TO_DEPARTMENT_CHAIN')
+                            }
+                            className="col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-[11.5px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            {actingAction === 'SEND_TO_DEPARTMENT_CHAIN'
+                              ? 'Sending to HOD/HOI...'
+                              : 'Send to Department Chain (HOD/HOI)'}
+                          </button>
+                        )}
                     </div>
                   )}
                 </div>
