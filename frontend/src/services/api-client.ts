@@ -1,4 +1,22 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
+function resolveApiBaseUrl(): string {
+  const raw = (
+    (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
+    (import.meta.env.VITE_API_URL as string | undefined) ??
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)
+  )?.trim();
+  if (raw) {
+    return raw.replace(/\/+$/, '');
+  }
+  if (import.meta.env.DEV) {
+    return '/api';
+  }
+  const msg =
+    'Configuration error: VITE_API_BASE_URL is missing in the production build. Set VITE_API_BASE_URL in Vercel Environment Variables and redeploy without build cache.';
+  console.error(`[api-client] ${msg}`);
+  return '';
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 export const TOKEN_STORAGE_KEY = 'erp_access_token';
 
 type UnauthorizedListener = () => void;
@@ -84,10 +102,16 @@ interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined | null>;
 }
 
-function buildUrl(
+export function buildApiUrl(
   path: string,
   query?: Record<string, string | number | boolean | undefined | null>,
 ): string {
+  if (!API_BASE_URL) {
+    throw new ApiError(
+      'API base URL is not configured (VITE_API_BASE_URL missing in production build).',
+      0,
+    );
+  }
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const full = `${API_BASE_URL}${normalizedPath}`;
   if (!query) return full;
@@ -117,7 +141,7 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const response = await fetch(buildUrl(path, options.query), {
+  const response = await fetch(buildApiUrl(path, options.query), {
     method: options.method ?? 'GET',
     headers,
     body: isFormData

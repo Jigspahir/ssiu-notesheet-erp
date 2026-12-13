@@ -1,6 +1,7 @@
 import { FALLBACK_DEPARTMENTS } from '../../../constants/notesheet.constants';
 import {
   apiRequest,
+  buildApiUrl,
   getStoredToken,
   notifyUnauthorizedSession,
 } from '../../../services/api-client';
@@ -263,10 +264,8 @@ async function triggerAuthorizedDownload(
   openInNewTab: boolean,
   errorPrefix: string,
 ): Promise<void> {
-  const baseUrl =
-    (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
   const token = getStoredToken();
-  const response = await fetch(`${baseUrl}${endpointPath}`, {
+  const response = await fetch(buildApiUrl(endpointPath), {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
