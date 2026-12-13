@@ -63,6 +63,7 @@ const INPUT_CLASS =
 
 const ACCESS_SCOPE_TONES: Record<AccessScope, BadgeTone> = {
   ALL_UNIVERSITY: 'indigo',
+  ALL_ACADEMIC: 'purple',
   INSTITUTE: 'blue',
   DEPARTMENT: 'emerald',
   OFFICE_BRANCH: 'amber',
@@ -70,6 +71,7 @@ const ACCESS_SCOPE_TONES: Record<AccessScope, BadgeTone> = {
 
 const ACCESS_SCOPES: AccessScope[] = [
   'ALL_UNIVERSITY',
+  'ALL_ACADEMIC',
   'INSTITUTE',
   'DEPARTMENT',
   'OFFICE_BRANCH',
@@ -227,6 +229,17 @@ interface UserModalState {
   designation: string;
   phone: string;
   isActive: boolean;
+  canViewPriorHistory: boolean;
+  currentEffectiveFrom: string | null;
+  resetEffectiveFrom: boolean;
+  assignmentReason: string;
+  initialAssignment?: {
+    roleId: string;
+    instituteId: string;
+    departmentId: string;
+    officeId: string;
+    accessScope: AccessScope;
+  };
 }
 
 export function AdminUsersPanel({
@@ -279,6 +292,10 @@ export function AdminUsersPanel({
     designation: '',
     phone: '',
     isActive: true,
+    canViewPriorHistory: false,
+    currentEffectiveFrom: null,
+    resetEffectiveFrom: true,
+    assignmentReason: '',
   });
 
   // Reset password modal state
@@ -407,12 +424,22 @@ export function AdminUsersPanel({
       designation: '',
       phone: '',
       isActive: true,
+      canViewPriorHistory: false,
+      currentEffectiveFrom: null,
+      resetEffectiveFrom: true,
+      assignmentReason: '',
     });
     setModalOpen(true);
   };
 
   const openEditModal = useCallback((target: AdminUser) => {
     const roleCode = target.role?.code ?? 'FACULTY';
+    const initRoleId = String(target.roleId);
+    const initInstId = target.instituteId ? String(target.instituteId) : '';
+    const initDeptId = target.departmentId ? String(target.departmentId) : '';
+    const initOfficeId = target.officeId ? String(target.officeId) : '';
+    const initScope =
+      target.accessScope ?? getDefaultAccessScopeForRole(roleCode);
     setFormError(null);
     setUserForm({
       mode: 'edit',
@@ -421,12 +448,11 @@ export function AdminUsersPanel({
       email: target.email,
       password: '',
       passwordMode: 'manual',
-      roleId: String(target.roleId),
-      instituteId: target.instituteId ? String(target.instituteId) : '',
-      departmentId: target.departmentId ? String(target.departmentId) : '',
-      officeId: target.officeId ? String(target.officeId) : '',
-      accessScope:
-        target.accessScope ?? getDefaultAccessScopeForRole(roleCode),
+      roleId: initRoleId,
+      instituteId: initInstId,
+      departmentId: initDeptId,
+      officeId: initOfficeId,
+      accessScope: initScope,
       permissions: clonePermissions(
         target.permissions ?? getDefaultPermissionsForRole(roleCode),
       ),
@@ -434,6 +460,17 @@ export function AdminUsersPanel({
       designation: target.designation ?? '',
       phone: target.phone ?? '',
       isActive: target.isActive,
+      canViewPriorHistory: Boolean(target.canViewPriorHistory),
+      currentEffectiveFrom: target.assignmentEffectiveFrom ?? target.createdAt,
+      resetEffectiveFrom: false,
+      assignmentReason: '',
+      initialAssignment: {
+        roleId: initRoleId,
+        instituteId: initInstId,
+        departmentId: initDeptId,
+        officeId: initOfficeId,
+        accessScope: initScope,
+      },
     });
     setModalOpen(true);
   }, []);
@@ -553,9 +590,17 @@ export function AdminUsersPanel({
           designation: userForm.designation.trim() || null,
           phone: userForm.phone.trim() || null,
           isActive: userForm.isActive,
+          canViewPriorHistory: userForm.canViewPriorHistory,
         });
         setNotice(`Created user ${created.fullName} (${created.email}).`);
       } else if (userForm.userId) {
+        const unitOrScopeChanged = Boolean(
+          userForm.initialAssignment &&
+            (userForm.instituteId !== userForm.initialAssignment.instituteId ||
+              userForm.departmentId !== userForm.initialAssignment.departmentId ||
+              userForm.officeId !== userForm.initialAssignment.officeId ||
+              userForm.accessScope !== userForm.initialAssignment.accessScope),
+        );
         const updated = await adminApi.updateUser(userForm.userId, {
           fullName: userForm.fullName.trim(),
           email: userForm.email.trim(),
@@ -569,6 +614,13 @@ export function AdminUsersPanel({
           designation: userForm.designation.trim() || null,
           phone: userForm.phone.trim() || null,
           isActive: userForm.isActive,
+          canViewPriorHistory: userForm.canViewPriorHistory,
+          resetEffectiveFrom: unitOrScopeChanged
+            ? userForm.resetEffectiveFrom
+            : userForm.resetEffectiveFrom
+              ? true
+              : undefined,
+          assignmentReason: userForm.assignmentReason.trim() || null,
         });
         setNotice(`Updated user ${updated.fullName} (${updated.email}).`);
       }
@@ -747,6 +799,19 @@ export function AdminUsersPanel({
               <p className="text-[10px] text-slate-500">
                 {permCount}/9 permissions
               </p>
+              {row.assignmentEffectiveFrom && (
+                <p
+                  className="text-[10px] text-slate-400"
+                  title={`Data visibility effective from ${formatDateTime(row.assignmentEffectiveFrom)}`}
+                >
+                  Eff: {formatDateTime(row.assignmentEffectiveFrom)}
+                </p>
+              )}
+              {row.canViewPriorHistory && (
+                <p className="text-[10px] font-semibold text-blue-600">
+                  Prior History: Read-Only
+                </p>
+              )}
             </div>
           );
         },
@@ -1085,9 +1150,21 @@ export function AdminUsersPanel({
                 </label>
                 <select
                   value={userForm.instituteId}
-                  onChange={(e) =>
-                    setUserForm((p) => ({ ...p, instituteId: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setUserForm((p) => {
+                      const changed = Boolean(
+                        p.mode === 'edit' &&
+                          p.initialAssignment &&
+                          nextVal !== p.initialAssignment.instituteId,
+                      );
+                      return {
+                        ...p,
+                        instituteId: nextVal,
+                        resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
+                      };
+                    });
+                  }}
                   className={INPUT_CLASS}
                 >
                   <option value="">None</option>
@@ -1105,9 +1182,21 @@ export function AdminUsersPanel({
                 </label>
                 <select
                   value={userForm.departmentId}
-                  onChange={(e) =>
-                    setUserForm((p) => ({ ...p, departmentId: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setUserForm((p) => {
+                      const changed = Boolean(
+                        p.mode === 'edit' &&
+                          p.initialAssignment &&
+                          nextVal !== p.initialAssignment.departmentId,
+                      );
+                      return {
+                        ...p,
+                        departmentId: nextVal,
+                        resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
+                      };
+                    });
+                  }}
                   className={INPUT_CLASS}
                 >
                   <option value="">None</option>
@@ -1125,9 +1214,21 @@ export function AdminUsersPanel({
                 </label>
                 <select
                   value={userForm.officeId}
-                  onChange={(e) =>
-                    setUserForm((p) => ({ ...p, officeId: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setUserForm((p) => {
+                      const changed = Boolean(
+                        p.mode === 'edit' &&
+                          p.initialAssignment &&
+                          nextVal !== p.initialAssignment.officeId,
+                      );
+                      return {
+                        ...p,
+                        officeId: nextVal,
+                        resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
+                      };
+                    });
+                  }}
                   className={INPUT_CLASS}
                 >
                   <option value="">None</option>
@@ -1219,12 +1320,21 @@ export function AdminUsersPanel({
                 </label>
                 <select
                   value={userForm.accessScope}
-                  onChange={(e) =>
-                    setUserForm((p) => ({
-                      ...p,
-                      accessScope: e.target.value as AccessScope,
-                    }))
-                  }
+                  onChange={(e) => {
+                    const nextScope = e.target.value as AccessScope;
+                    setUserForm((p) => {
+                      const changed = Boolean(
+                        p.mode === 'edit' &&
+                          p.initialAssignment &&
+                          nextScope !== p.initialAssignment.accessScope,
+                      );
+                      return {
+                        ...p,
+                        accessScope: nextScope,
+                        resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
+                      };
+                    });
+                  }}
                   className={INPUT_CLASS}
                 >
                   {ACCESS_SCOPES.map((sc) => (
@@ -1385,6 +1495,79 @@ export function AdminUsersPanel({
                 </div>
               </div>
             </div>
+          </div>
+
+          {userForm.mode === 'edit' && (
+            <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-amber-900 uppercase">
+                  Assignment Visibility &amp; Transfer Cutoff
+                </span>
+                <span className="font-mono text-[10.5px] font-semibold text-amber-800">
+                  Effective From:{' '}
+                  {userForm.currentEffectiveFrom
+                    ? formatDateTime(userForm.currentEffectiveFrom)
+                    : 'Not Set'}
+                </span>
+              </div>
+              <label className="flex items-start gap-2 text-[11px] font-medium text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={userForm.resetEffectiveFrom}
+                  onChange={(e) =>
+                    setUserForm((p) => ({
+                      ...p,
+                      resetEffectiveFrom: e.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 rounded border-slate-300"
+                />
+                <span>
+                  Reset data visibility from reassignment time (hide prior unit
+                  records for this user; preserved in Admin &amp; DB)
+                </span>
+              </label>
+              <div>
+                <input
+                  type="text"
+                  maxLength={255}
+                  value={userForm.assignmentReason}
+                  onChange={(e) =>
+                    setUserForm((p) => ({
+                      ...p,
+                      assignmentReason: e.target.value,
+                    }))
+                  }
+                  placeholder="Optional transfer / reassignment note (logged in assignment history)"
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+            <label className="flex items-start gap-2 text-xs font-semibold text-slate-800">
+              <input
+                type="checkbox"
+                checked={userForm.canViewPriorHistory}
+                onChange={(e) =>
+                  setUserForm((p) => ({
+                    ...p,
+                    canViewPriorHistory: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 rounded border-slate-300"
+              />
+              <span>
+                Allow Read-Only Access to Prior Assignment History
+              </span>
+            </label>
+            <p className="pl-5 text-[10.5px] leading-snug text-slate-500">
+              Grants read-only visibility strictly to notesheets from this
+              user&apos;s prior assignment period(s). No approvals, edits, or
+              routing changes are allowed on prior records, and toggling this is
+              recorded in audit logs.
+            </p>
           </div>
 
           <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">

@@ -30,6 +30,7 @@ export interface ListNotesheetsParams {
   priority?: NotesheetPriority;
   departmentId?: number;
   inboxOnly?: boolean;
+  scope?: 'active' | 'prior';
   search?: string;
   page?: number;
   limit?: number;
@@ -114,8 +115,10 @@ export const notesheetsApi = {
     });
   },
 
-  getById(id: number): Promise<Notesheet> {
-    return apiRequest<Notesheet>(`/notesheets/${id}`);
+  getById(id: number, scope?: 'active' | 'prior'): Promise<Notesheet> {
+    return apiRequest<Notesheet>(`/notesheets/${id}`, {
+      query: scope === 'prior' ? { scope: 'prior' } : undefined,
+    });
   },
 
   create(payload: UpsertNotesheetPayload): Promise<Notesheet> {
@@ -213,18 +216,28 @@ export const notesheetsApi = {
     });
   },
 
-  async downloadPdf(id: number, filename: string): Promise<void> {
+  async downloadPdf(
+    id: number,
+    filename: string,
+    scope?: 'active' | 'prior',
+  ): Promise<void> {
+    const query = scope === 'prior' ? '?scope=prior' : '';
     await triggerAuthorizedDownload(
-      `/notesheets/${id}/pdf`,
+      `/notesheets/${id}/pdf${query}`,
       filename,
       false,
       'Failed to export PDF',
     );
   },
 
-  async downloadCombinedPdf(id: number, filename: string): Promise<void> {
+  async downloadCombinedPdf(
+    id: number,
+    filename: string,
+    scope?: 'active' | 'prior',
+  ): Promise<void> {
+    const query = scope === 'prior' ? '?scope=prior' : '';
     await triggerAuthorizedDownload(
-      `/notesheets/${id}/combined-pdf`,
+      `/notesheets/${id}/combined-pdf${query}`,
       filename,
       false,
       'Failed to export combined PDF',
@@ -236,9 +249,11 @@ export const notesheetsApi = {
     attachmentId: number,
     filename: string,
     openInNewTab = true,
+    scope?: 'active' | 'prior',
   ): Promise<void> {
+    const query = scope === 'prior' ? '?scope=prior' : '';
     await triggerAuthorizedDownload(
-      `/notesheets/${notesheetId}/attachments/${attachmentId}/download`,
+      `/notesheets/${notesheetId}/attachments/${attachmentId}/download${query}`,
       filename,
       openInNewTab,
       'Failed to load enclosure file',

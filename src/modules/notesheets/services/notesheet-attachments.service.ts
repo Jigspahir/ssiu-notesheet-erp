@@ -26,11 +26,19 @@ import {
   RequestMeta,
   TenantScope,
 } from '../../../common/interfaces';
-import { assertEntityInScope } from '../../../common/utils';
+import {
+  assertEntityEffectiveFrom,
+  assertEntityInScope,
+} from '../../../common/utils';
 import { AuditService } from '../../audit-logs';
+import { UserAssignmentHistory } from '../../core/entities';
 import { CreateLinkAttachmentDto, UploadAttachmentsMetaDto } from '../dto';
 import { Notesheet, NotesheetAttachment } from '../entities';
 import { validateAttachmentFile } from '../helpers/attachment-validation.helper';
+import {
+  matchesPriorWindow,
+  resolvePriorAssignmentWindows,
+} from '../helpers/prior-history.helper';
 
 @Injectable()
 export class NotesheetAttachmentsService {
@@ -39,6 +47,8 @@ export class NotesheetAttachmentsService {
     private readonly notesheetRepository: Repository<Notesheet>,
     @InjectRepository(NotesheetAttachment)
     private readonly attachmentRepository: Repository<NotesheetAttachment>,
+    @InjectRepository(UserAssignmentHistory)
+    private readonly assignmentHistoryRepository: Repository<UserAssignmentHistory>,
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
     private readonly auditService: AuditService,
@@ -262,6 +272,7 @@ export class NotesheetAttachmentsService {
     attachmentId: number,
     scope: TenantScope,
     actor?: AuthenticatedUser,
+    viewScope?: 'active' | 'prior',
   ): Promise<{
     attachment: NotesheetAttachment;
     buffer: Buffer;
@@ -269,11 +280,43 @@ export class NotesheetAttachmentsService {
   }> {
     const notesheet = await this.notesheetRepository.findOne({
       where: { id: notesheetId },
+      relations: { institute: true, department: true, history: true },
     });
     if (!notesheet) {
       throw new NotFoundException(`Notesheet #${notesheetId} not found`);
     }
-    assertEntityInScope(scope, notesheet, 'Notesheet');
+
+    if (viewScope === 'prior') {
+      if (
+        !actor ||
+        (actor.role !== RoleCode.ADMIN && !actor.canViewPriorHistory)
+      ) {
+        throw new ForbiddenException(
+          'Read-only access to prior assignment history is not enabled for your account',
+        );
+      }
+      if (notesheet.universityId !== scope.universityId) {
+        throw new ForbiddenException(
+          'Notesheet does not belong to your university',
+        );
+      }
+      const historyRows = await this.assignmentHistoryRepository.find({
+        where: { universityId: scope.universityId, userId: actor.userId },
+        order: { effectiveFrom: 'ASC', id: 'ASC' },
+      });
+      const priorWindows = resolvePriorAssignmentWindows(
+        historyRows,
+        scope.assignmentEffectiveFrom ?? null,
+      );
+      if (!priorWindows.some((w) => matchesPriorWindow(notesheet, w))) {
+        throw new ForbiddenException(
+          'Attachment does not fall within your authorized prior assignment history',
+        );
+      }
+    } else {
+      assertEntityInScope(scope, notesheet, 'Notesheet');
+      assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
+    }
 
     if (
       notesheet.status === NotesheetStatus.DRAFT &&
@@ -331,12 +374,14 @@ export class NotesheetAttachmentsService {
   ): Promise<Notesheet> {
     const notesheet = await this.notesheetRepository.findOne({
       where: { id: notesheetId },
+      relations: { institute: true, department: true, history: true },
     });
     if (!notesheet) {
       throw new NotFoundException(`Notesheet #${notesheetId} not found`);
     }
 
     assertEntityInScope(scope, notesheet, 'Notesheet');
+    assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
 
     if (TERMINAL_NOTESHEET_STATUSES.has(notesheet.status)) {
       throw new BadRequestException(

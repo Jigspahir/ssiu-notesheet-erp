@@ -3,7 +3,7 @@ import {
   SCOPE_FIELD_NAMES,
   SUPER_ADMIN_ROLES,
 } from '../constants';
-import { AccessScope } from '../enums';
+import { AccessScope, DepartmentType } from '../enums';
 import {
   AuthenticatedRequest,
   AuthenticatedUser,
@@ -63,12 +63,21 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
       officeId: null,
       isUniversityWide: true,
       isSuperAdmin: true,
+      assignmentEffectiveFrom: null,
     };
   }
 
   if (!user.universityId || user.universityId <= 0) {
     throw new ForbiddenException('User is not assigned to a valid university');
   }
+
+  const parsedEffectiveFrom = user.assignmentEffectiveFrom
+    ? new Date(user.assignmentEffectiveFrom)
+    : null;
+  const assignmentEffectiveFrom =
+    parsedEffectiveFrom && !Number.isNaN(parsedEffectiveFrom.getTime())
+      ? parsedEffectiveFrom
+      : null;
 
   const effectiveScope =
     user.accessScope ?? getDefaultAccessScopeForRole(user.role);
@@ -82,6 +91,20 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
       officeId: user.officeId ?? null,
       isUniversityWide: true,
       isSuperAdmin: false,
+      assignmentEffectiveFrom,
+    };
+  }
+
+  if (effectiveScope === AccessScope.ALL_ACADEMIC) {
+    return {
+      universityId: user.universityId,
+      accessScope: AccessScope.ALL_ACADEMIC,
+      instituteId: user.instituteId ?? null,
+      departmentId: user.departmentId ?? null,
+      officeId: user.officeId ?? null,
+      isUniversityWide: false,
+      isSuperAdmin: false,
+      assignmentEffectiveFrom,
     };
   }
 
@@ -101,6 +124,7 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
       officeId: user.officeId ?? null,
       isUniversityWide: false,
       isSuperAdmin: false,
+      assignmentEffectiveFrom,
     };
   }
 
@@ -120,6 +144,7 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
       officeId: resolvedOfficeId,
       isUniversityWide: false,
       isSuperAdmin: false,
+      assignmentEffectiveFrom,
     };
   }
 
@@ -138,6 +163,7 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
     officeId: user.officeId ?? null,
     isUniversityWide: false,
     isSuperAdmin: false,
+    assignmentEffectiveFrom,
   };
 }
 
@@ -178,7 +204,8 @@ export function enforceRequestScope(
 
   if (
     !baseScope.isUniversityWide &&
-    baseScope.accessScope !== AccessScope.INSTITUTE
+    baseScope.accessScope !== AccessScope.INSTITUTE &&
+    baseScope.accessScope !== AccessScope.ALL_ACADEMIC
   ) {
     for (const suppliedDepartmentId of suppliedDepartmentIds) {
       if (suppliedDepartmentId !== baseScope.departmentId) {
@@ -193,12 +220,19 @@ export function enforceRequestScope(
   return baseScope;
 }
 
+const ACADEMIC_UNIT_TYPES: ReadonlySet<DepartmentType> = new Set([
+  DepartmentType.INSTITUTE,
+  DepartmentType.DEPARTMENT,
+]);
+
 export function assertEntityInScope(
   scope: TenantScope,
   record: {
     universityId: number;
     instituteId?: number | null;
     departmentId?: number | null;
+    institute?: { type?: DepartmentType | null } | null;
+    department?: { type?: DepartmentType | null } | null;
   },
   resourceLabel = 'Record',
 ): void {
@@ -213,6 +247,20 @@ export function assertEntityInScope(
   }
 
   if (scope.isUniversityWide) {
+    return;
+  }
+
+  if (scope.accessScope === AccessScope.ALL_ACADEMIC) {
+    const deptType = record.department?.type ?? null;
+    const instType = record.institute?.type ?? null;
+    const isAcademic =
+      (deptType !== null && ACADEMIC_UNIT_TYPES.has(deptType)) ||
+      (instType !== null && ACADEMIC_UNIT_TYPES.has(instType));
+    if (!isAcademic) {
+      throw new ForbiddenException(
+        `${resourceLabel} belongs to a non-academic administrative unit outside your academic supervision scope`,
+      );
+    }
     return;
   }
 
@@ -239,6 +287,38 @@ export function assertEntityInScope(
   }
 }
 
+export function assertEntityEffectiveFrom(
+  scope: TenantScope,
+  record: {
+    createdAt: Date;
+    submittedAt?: Date | null;
+    history?: Array<{ actedAt: Date }> | null;
+  },
+  resourceLabel = 'Record',
+): void {
+  if (scope.isSuperAdmin || !scope.assignmentEffectiveFrom) {
+    return;
+  }
+
+  const effTime = scope.assignmentEffectiveFrom.getTime();
+  if (record.createdAt && record.createdAt.getTime() >= effTime) {
+    return;
+  }
+  if (record.submittedAt && record.submittedAt.getTime() >= effTime) {
+    return;
+  }
+  if (
+    Array.isArray(record.history) &&
+    record.history.some((h) => h.actedAt && h.actedAt.getTime() >= effTime)
+  ) {
+    return;
+  }
+
+  throw new ForbiddenException(
+    `${resourceLabel} was created and routed prior to your current assignment effective timestamp`,
+  );
+}
+
 export function buildScopedFilter(
   scope: TenantScope,
   requestedDepartmentId?: number | null,
@@ -251,7 +331,11 @@ export function buildScopedFilter(
     universityId: scope.universityId,
   };
 
-  if (scope.isUniversityWide || scope.isSuperAdmin) {
+  if (
+    scope.isUniversityWide ||
+    scope.isSuperAdmin ||
+    scope.accessScope === AccessScope.ALL_ACADEMIC
+  ) {
     if (requestedDepartmentId && requestedDepartmentId > 0) {
       filter.departmentId = requestedDepartmentId;
     }

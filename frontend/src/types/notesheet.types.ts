@@ -4,12 +4,14 @@ export type RoleCode =
   | 'HOD'
   | 'HOI'
   | 'RO_OFFICE'
-  | 'VICE_PRESIDENT';
+  | 'VICE_PRESIDENT'
+  | 'ACADEMIC_HEAD';
 
 export type DepartmentType = 'INSTITUTE' | 'DEPARTMENT' | 'OFFICE' | 'BRANCH';
 
 export type AccessScope =
   | 'ALL_UNIVERSITY'
+  | 'ALL_ACADEMIC'
   | 'INSTITUTE'
   | 'DEPARTMENT'
   | 'OFFICE_BRANCH';
@@ -127,6 +129,8 @@ export interface AuthenticatedUser {
   officeName?: string | null;
   accessScope?: AccessScope;
   permissions?: UserModulePermissions;
+  assignmentEffectiveFrom?: string | null;
+  canViewPriorHistory?: boolean;
   email: string;
   fullName: string;
 }
@@ -139,6 +143,7 @@ export interface TenantScope {
   officeId?: number | null;
   isUniversityWide: boolean;
   isSuperAdmin: boolean;
+  assignmentEffectiveFrom?: string | null;
 }
 
 export interface DepartmentOption {

@@ -29,6 +29,8 @@ export interface AuthenticatedUser {
   officeName?: string | null;
   accessScope: AccessScope;
   permissions: UserModulePermissions;
+  assignmentEffectiveFrom?: string | null;
+  canViewPriorHistory?: boolean;
   email: string;
   fullName: string;
 }
@@ -41,6 +43,7 @@ export interface TenantScope {
   officeId?: number | null;
   isUniversityWide: boolean;
   isSuperAdmin: boolean;
+  assignmentEffectiveFrom?: Date | null;
 }
 
 export interface AuthenticatedRequest extends Request {

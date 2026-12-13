@@ -50,6 +50,8 @@ const ROLE_DASHBOARD_SUBTITLES: Record<RoleCode, string> = {
     'Assign official R.O Inward numbers, audit university-wide submissions, and oversee post-sanction follow-ups.',
   VICE_PRESIDENT:
     'Review R.O-verified proposals across all departments and grant final executive sanction.',
+  ACADEMIC_HEAD:
+    'Supervise academic institutes and departments, track notesheets, and review academic activity.',
   ADMIN:
     'Monitor university-wide notesheet workflows, departmental queues, and document verification activity.',
 };
@@ -60,6 +62,7 @@ const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
   HOI: 'Awaiting HOI endorsement',
   RO_OFFICE: 'Awaiting R.O inward & forwarding',
   VICE_PRESIDENT: 'Ready for final VP sanction',
+  ACADEMIC_HEAD: 'Academic oversight queue',
   ADMIN: 'Assigned to admin queue',
 };
 
@@ -124,7 +127,9 @@ export function NotesheetDashboardPage() {
   const [previewMode, setPreviewMode] = useState<PreviewMode>('pending');
 
   const role: RoleCode = user?.role ?? 'FACULTY';
-  const canCreateNotesheet = Boolean(user);
+  const canCreateNotesheet =
+    Boolean(user) &&
+    (user?.role === 'ADMIN' || user?.permissions?.notesheets?.create !== false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -177,7 +182,9 @@ export function NotesheetDashboardPage() {
     const univ = user.universityCode || formatUniversityLabel(user);
     const dept = scope?.isUniversityWide
       ? 'All Departments'
-      : formatDepartmentLabel(user);
+      : user.accessScope === 'ALL_ACADEMIC'
+        ? 'All Academic Institutes & Departments'
+        : formatDepartmentLabel(user);
     return `${univ} · ${dept}`;
   }, [scope?.isUniversityWide, user]);
 

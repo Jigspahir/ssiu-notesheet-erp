@@ -5,4 +5,5 @@ export enum RoleCode {
   HOI = 'HOI',
   RO_OFFICE = 'RO_OFFICE',
   VICE_PRESIDENT = 'VICE_PRESIDENT',
+  ACADEMIC_HEAD = 'ACADEMIC_HEAD',
 }

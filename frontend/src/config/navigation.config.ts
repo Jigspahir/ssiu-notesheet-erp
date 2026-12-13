@@ -33,6 +33,7 @@ export const ROLE_PORTAL_LABELS: Record<RoleCode, string> = {
   HOI: 'HOI PORTAL',
   RO_OFFICE: 'R.O OFFICE PORTAL',
   VICE_PRESIDENT: 'VICE PRESIDENT PORTAL',
+  ACADEMIC_HEAD: 'ACADEMIC HEAD PORTAL',
 };
 
 // Centralized sidebar configuration. Future ERP modules can append sections/items here.

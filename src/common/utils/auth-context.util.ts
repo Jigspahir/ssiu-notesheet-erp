@@ -38,6 +38,10 @@ export function toAuthenticatedUser(user: User): AuthenticatedUser {
     officeName: user.office?.name ?? null,
     accessScope: user.accessScope ?? getDefaultAccessScopeForRole(user.role.code),
     permissions: normalizeUserPermissions(user.permissions, user.role.code),
+    assignmentEffectiveFrom: user.assignmentEffectiveFrom
+      ? user.assignmentEffectiveFrom.toISOString()
+      : null,
+    canViewPriorHistory: Boolean(user.canViewPriorHistory),
     email: user.email,
     fullName: user.fullName,
   };

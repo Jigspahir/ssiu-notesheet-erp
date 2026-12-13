@@ -44,6 +44,8 @@ export interface AdminUser {
   officeId: number | null;
   accessScope: AccessScope;
   permissions: UserModulePermissions;
+  assignmentEffectiveFrom: string | null;
+  canViewPriorHistory: boolean;
   employeeCode: string | null;
   fullName: string;
   email: string;
@@ -162,6 +164,7 @@ export interface CreateAdminUserPayload {
   designation?: string | null;
   phone?: string | null;
   isActive?: boolean;
+  canViewPriorHistory?: boolean;
 }
 
 export interface UpdateAdminUserPayload {
@@ -177,7 +180,33 @@ export interface UpdateAdminUserPayload {
   designation?: string | null;
   phone?: string | null;
   isActive?: boolean;
+  canViewPriorHistory?: boolean;
+  resetEffectiveFrom?: boolean;
+  assignmentReason?: string | null;
   password?: string;
+}
+
+export interface AdminUserAssignmentHistoryRecord {
+  id: number;
+  userId: number;
+  oldRoleCode: RoleCode | null;
+  newRoleCode: RoleCode | null;
+  oldAccessScope: AccessScope | null;
+  newAccessScope: AccessScope | null;
+  oldInstituteId: number | null;
+  newInstituteId: number | null;
+  oldDepartmentId: number | null;
+  newDepartmentId: number | null;
+  oldOfficeId: number | null;
+  newOfficeId: number | null;
+  effectiveFrom: string;
+  reason: string | null;
+  createdAt: string;
+  changedByUser?: {
+    id: number;
+    fullName: string;
+    email: string;
+  } | null;
 }
 
 export interface CreateAdminDepartmentPayload {
@@ -307,6 +336,14 @@ export const adminApi = {
       method: 'PATCH',
       body: payload,
     });
+  },
+
+  listUserAssignmentHistory(
+    id: number,
+  ): Promise<AdminUserAssignmentHistoryRecord[]> {
+    return apiRequest<AdminUserAssignmentHistoryRecord[]>(
+      `/admin/users/${id}/assignment-history`,
+    );
   },
 
   listRoles(): Promise<AdminRoleOption[]> {

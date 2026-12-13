@@ -1,7 +1,7 @@
 import { ArrowLeft, Download, Loader2, Printer } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import swarrnimSquareLogo from '../../../assets/swarrnim-square-logo.png';
 import {
   ATTACHMENT_CATEGORY_OPTIONS,
@@ -119,6 +119,8 @@ function formatPrintRemarkText(text: string): string {
 
 export function NotesheetPrintPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const isPriorHistoryView = searchParams.get('scope') === 'prior';
   const [notesheet, setNotesheet] = useState<Notesheet | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [printedAt, setPrintedAt] = useState<string>(() =>
@@ -135,7 +137,7 @@ export function NotesheetPrintPage() {
     let active = true;
     setLoading(true);
     notesheetsApi
-      .getById(Number(id))
+      .getById(Number(id), isPriorHistoryView ? 'prior' : undefined)
       .then(async (data) => {
         if (!active) return;
         setNotesheet(data);
@@ -162,7 +164,7 @@ export function NotesheetPrintPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, isPriorHistoryView]);
 
   const approvalSummary = useMemo(
     () => (notesheet ? buildApprovalBlocksFromNotesheet(notesheet) : null),
@@ -176,10 +178,11 @@ export function NotesheetPrintPage() {
       const safeName = `${notesheet.outwardNumber ?? `notesheet-${notesheet.id}`}-v${notesheet.version}${
         combined ? '-combined' : ''
       }.pdf`;
+      const scopeParam = isPriorHistoryView ? 'prior' : undefined;
       if (combined) {
-        await notesheetsApi.downloadCombinedPdf(notesheet.id, safeName);
+        await notesheetsApi.downloadCombinedPdf(notesheet.id, safeName, scopeParam);
       } else {
-        await notesheetsApi.downloadPdf(notesheet.id, safeName);
+        await notesheetsApi.downloadPdf(notesheet.id, safeName, scopeParam);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'PDF download failed');
@@ -241,7 +244,7 @@ export function NotesheetPrintPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs print:hidden">
         <div className="flex flex-wrap items-center gap-3">
           <Link
-            to={`/notesheets/${notesheet.id}`}
+            to={`/notesheets/${notesheet.id}${isPriorHistoryView ? '?scope=prior' : ''}`}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

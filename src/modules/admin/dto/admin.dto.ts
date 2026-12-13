@@ -149,6 +149,10 @@ export class CreateAdminUserDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  canViewPriorHistory?: boolean;
 }
 
 export class UpdateAdminUserDto {
@@ -218,6 +222,20 @@ export class UpdateAdminUserDto {
   isActive?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  canViewPriorHistory?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  resetEffectiveFrom?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(255)
+  assignmentReason?: string | null;
+
+  @IsOptional()
   @IsString()
   @MinLength(8, { message: 'New password must be at least 8 characters' })
   @MaxLength(128)
@@ -271,6 +289,10 @@ export class CreateAdminDepartmentDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  canViewPriorHistory?: boolean;
 }
 
 export class UpdateAdminDepartmentDto {
@@ -302,6 +324,10 @@ export class UpdateAdminDepartmentDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  canViewPriorHistory?: boolean;
 }
 
 export class ListAdminAuditLogsQueryDto {

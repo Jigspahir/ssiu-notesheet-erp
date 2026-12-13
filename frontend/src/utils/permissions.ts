@@ -14,6 +14,11 @@ export const ACCESS_SCOPE_LABELS: Record<
     shortLabel: 'All University',
     description: 'Access across all institutes, departments, offices & branches',
   },
+  ALL_ACADEMIC: {
+    label: 'All Academic Institutes',
+    shortLabel: 'All Academic',
+    description: 'Access across all active academic institutes and departments',
+  },
   INSTITUTE: {
     label: 'Specific Institute',
     shortLabel: 'Institute',
@@ -47,6 +52,8 @@ export function getDefaultAccessScopeForRole(role: RoleCode): AccessScope {
     case 'RO_OFFICE':
     case 'VICE_PRESIDENT':
       return 'ALL_UNIVERSITY';
+    case 'ACADEMIC_HEAD':
+      return 'ALL_ACADEMIC';
     case 'HOI':
       return 'INSTITUTE';
     case 'HOD':
@@ -69,6 +76,14 @@ export function getDefaultPermissionsForRole(role: RoleCode): UserModulePermissi
     case 'VICE_PRESIDENT':
       return {
         notesheets: { view: true, create: true, approve: true, export: true },
+        reports: { view: true, export: true },
+        users: { manage: false },
+        audit: { view: false },
+        organization: { setup: false },
+      };
+    case 'ACADEMIC_HEAD':
+      return {
+        notesheets: { view: true, create: false, approve: false, export: true },
         reports: { view: true, export: true },
         users: { manage: false },
         audit: { view: false },

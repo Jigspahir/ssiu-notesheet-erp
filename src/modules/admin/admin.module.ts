@@ -6,6 +6,7 @@ import {
   Role,
   University,
   User,
+  UserAssignmentHistory,
 } from '../core/entities';
 import { Notesheet, NotesheetHistory } from '../notesheets/entities';
 import { AdminController } from './admin.controller';
@@ -15,6 +16,7 @@ import { AdminService } from './admin.service';
   imports: [
     TypeOrmModule.forFeature([
       User,
+      UserAssignmentHistory,
       Role,
       Department,
       University,

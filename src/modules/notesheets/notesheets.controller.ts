@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -54,6 +55,7 @@ import {
   RoleCode.HOI,
   RoleCode.RO_OFFICE,
   RoleCode.VICE_PRESIDENT,
+  RoleCode.ACADEMIC_HEAD,
   RoleCode.ADMIN,
 )
 export class NotesheetsController {
@@ -88,6 +90,7 @@ export class NotesheetsController {
     RoleCode.HOI,
     RoleCode.RO_OFFICE,
     RoleCode.VICE_PRESIDENT,
+    RoleCode.ACADEMIC_HEAD,
     RoleCode.ADMIN,
   )
   create(
@@ -116,21 +119,36 @@ export class NotesheetsController {
   @Get(':id')
   findOne(
     @Param('id', ParseIntPipe) id: number,
+    @Query('scope') viewScope: 'active' | 'prior' | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @CurrentTenantScope() scope: TenantScope,
   ): Promise<Notesheet> {
-    return this.notesheetsService.findOne(id, scope, user);
+    return this.notesheetsService.findOne(id, scope, user, viewScope);
   }
 
   @Get(':id/pdf')
   async exportPdf(
     @Param('id', ParseIntPipe) id: number,
     @Query('combined') combined: string | undefined,
+    @Query('scope') viewScope: 'active' | 'prior' | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @CurrentTenantScope() scope: TenantScope,
     @Res() res: Response,
   ): Promise<void> {
-    const notesheet = await this.notesheetsService.findOne(id, scope, user);
+    if (
+      user.role !== RoleCode.ADMIN &&
+      user.permissions?.notesheets?.export === false
+    ) {
+      throw new ForbiddenException(
+        'Your account does not have permission to export notesheet PDFs',
+      );
+    }
+    const notesheet = await this.notesheetsService.findOne(
+      id,
+      scope,
+      user,
+      viewScope,
+    );
     const isCombined = combined === 'true' || combined === '1';
     const pdfBuffer = isCombined
       ? await this.pdfService.generateCombinedPdfBuffer(notesheet)
@@ -146,11 +164,25 @@ export class NotesheetsController {
   @Get(':id/combined-pdf')
   async exportCombinedPdf(
     @Param('id', ParseIntPipe) id: number,
+    @Query('scope') viewScope: 'active' | 'prior' | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @CurrentTenantScope() scope: TenantScope,
     @Res() res: Response,
   ): Promise<void> {
-    const notesheet = await this.notesheetsService.findOne(id, scope, user);
+    if (
+      user.role !== RoleCode.ADMIN &&
+      user.permissions?.notesheets?.export === false
+    ) {
+      throw new ForbiddenException(
+        'Your account does not have permission to export combined PDFs',
+      );
+    }
+    const notesheet = await this.notesheetsService.findOne(
+      id,
+      scope,
+      user,
+      viewScope,
+    );
     const pdfBuffer = await this.pdfService.generateCombinedPdfBuffer(notesheet);
     this.sendPdfResponse(res, notesheet, pdfBuffer, '-combined');
   }
@@ -302,6 +334,7 @@ export class NotesheetsController {
   async downloadAttachment(
     @Param('id', ParseIntPipe) id: number,
     @Param('attachmentId', ParseIntPipe) attachmentId: number,
+    @Query('scope') viewScope: 'active' | 'prior' | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @CurrentTenantScope() scope: TenantScope,
     @Res() res: Response,
@@ -312,6 +345,7 @@ export class NotesheetsController {
         attachmentId,
         scope,
         user,
+        viewScope,
       );
     const safeName = sanitizeFileName(attachment.fileName || attachment.title);
     const allowInlinePreview =

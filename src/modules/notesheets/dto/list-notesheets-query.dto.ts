@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -38,6 +39,10 @@ export class ListNotesheetsQueryDto {
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   inboxOnly?: boolean;
+
+  @IsOptional()
+  @IsIn(['active', 'prior'])
+  scope?: 'active' | 'prior';
 
   @IsOptional()
   @IsString()

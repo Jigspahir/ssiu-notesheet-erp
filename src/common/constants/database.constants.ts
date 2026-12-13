@@ -14,6 +14,7 @@ export const TABLE_NAMES = {
   NOTESHEET_ATTACHMENTS: 'notesheet_attachments',
   NOTESHEET_HISTORY: 'notesheet_history',
   DOCUMENT_SEQUENCES: 'document_sequences',
+  USER_ASSIGNMENT_HISTORY: 'user_assignment_history',
 } as const;
 
 export const DECIMAL_PRECISION = {
@@ -79,6 +80,14 @@ export const ROLE_DEFINITIONS: readonly RoleMetadata[] = [
     name: 'Vice President',
     description: 'Executive authority for final sanction and approval',
     hierarchyLevel: 5,
+    isSystem: true,
+  },
+  {
+    code: RoleCode.ACADEMIC_HEAD,
+    name: 'Academic Head',
+    description:
+      'Academic supervision across all active academic institutes and departments',
+    hierarchyLevel: 6,
     isSystem: true,
   },
 ] as const;

@@ -83,6 +83,7 @@ const STAGE_TITLES: Record<Exclude<RoleCode, 'ADMIN'>, string> = {
   HOI: 'Principal / Head of Institute (HOI)',
   RO_OFFICE: 'Registrar Office (R.O) Endorsement',
   VICE_PRESIDENT: 'Vice President (Final Sanction)',
+  ACADEMIC_HEAD: 'Academic Head (Supervision)',
 };
 
 const SIGNED_ACTIONS = new Set<NotesheetAction>([

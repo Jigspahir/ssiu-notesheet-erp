@@ -5,6 +5,7 @@ import { Role } from './role.entity';
 import { Semester } from './semester.entity';
 import { Subject } from './subject.entity';
 import { University } from './university.entity';
+import { UserAssignmentHistory } from './user-assignment-history.entity';
 import { User } from './user.entity';
 
 export {
@@ -16,6 +17,7 @@ export {
   Subject,
   University,
   User,
+  UserAssignmentHistory,
 };
 
 export const CORE_ENTITIES = [
@@ -26,5 +28,6 @@ export const CORE_ENTITIES = [
   Semester,
   Subject,
   User,
+  UserAssignmentHistory,
   AuditLog,
 ] as const;

@@ -35,6 +35,7 @@ import {
   Role,
   University,
   User,
+  UserAssignmentHistory,
 } from '../core/entities';
 import { Notesheet, NotesheetHistory } from '../notesheets/entities';
 import { formatChangeSummaryReadable } from '../notesheets/helpers/notesheet-approval.helper';
@@ -137,6 +138,8 @@ export interface AdminSafeUser {
   officeId: number | null;
   accessScope: AccessScope;
   permissions: UserModulePermissions;
+  assignmentEffectiveFrom: Date | null;
+  canViewPriorHistory: boolean;
   employeeCode: string | null;
   fullName: string;
   email: string;
@@ -173,6 +176,8 @@ export class AdminService {
     private readonly dataSource: DataSource,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    @InjectRepository(UserAssignmentHistory)
+    private readonly assignmentHistoryRepository: Repository<UserAssignmentHistory>,
     @InjectRepository(Role)
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(Department)
@@ -212,6 +217,8 @@ export class AdminService {
       officeId: user.officeId ?? null,
       accessScope: user.accessScope ?? getDefaultAccessScopeForRole(roleCode),
       permissions: normalizeUserPermissions(user.permissions, roleCode),
+      assignmentEffectiveFrom: user.assignmentEffectiveFrom ?? user.createdAt ?? null,
+      canViewPriorHistory: Boolean(user.canViewPriorHistory),
       employeeCode: user.employeeCode,
       fullName: user.fullName,
       email: user.email,
@@ -417,6 +424,7 @@ export class AdminService {
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
+    const now = new Date();
 
     const createdId = await this.dataSource.transaction(async (manager) => {
       const userRepo = manager.getRepository(User);
@@ -429,6 +437,8 @@ export class AdminService {
           officeId: office?.id ?? null,
           accessScope,
           permissions,
+          assignmentEffectiveFrom: now,
+          canViewPriorHistory: dto.canViewPriorHistory ?? false,
           employeeCode,
           fullName: dto.fullName.trim(),
           email,
@@ -436,6 +446,30 @@ export class AdminService {
           designation: dto.designation?.trim() || null,
           phone: dto.phone?.trim() || null,
           isActive: dto.isActive ?? true,
+        }),
+      );
+
+      await manager.getRepository(UserAssignmentHistory).save(
+        manager.getRepository(UserAssignmentHistory).create({
+          universityId: scope.universityId,
+          userId: saved.id,
+          changedBy: actor.userId,
+          oldRoleId: null,
+          newRoleId: saved.roleId,
+          oldRoleCode: null,
+          newRoleCode: role.code,
+          oldAccessScope: null,
+          newAccessScope: saved.accessScope,
+          oldInstituteId: null,
+          newInstituteId: saved.instituteId,
+          oldDepartmentId: null,
+          newDepartmentId: saved.departmentId,
+          oldOfficeId: null,
+          newOfficeId: saved.officeId,
+          oldPermissions: null,
+          newPermissions: saved.permissions,
+          effectiveFrom: now,
+          reason: 'Initial account assignment',
         }),
       );
 
@@ -460,6 +494,8 @@ export class AdminService {
             officeCode: office?.code ?? null,
             accessScope: saved.accessScope,
             permissions: saved.permissions,
+            assignmentEffectiveFrom: saved.assignmentEffectiveFrom,
+            canViewPriorHistory: saved.canViewPriorHistory,
             isActive: saved.isActive,
           },
           ipAddress: meta?.ipAddress ?? null,
@@ -609,6 +645,23 @@ export class AdminService {
           officeId: nextOfficeId,
         });
 
+      const previousEffectiveScope =
+        user.accessScope ?? getDefaultAccessScopeForRole(user.role.code);
+      const unitOrScopeChanged =
+        (nextInstitute?.id ?? null) !== user.instituteId ||
+        (nextDepartment?.id ?? null) !== user.departmentId ||
+        (nextOffice?.id ?? null) !== user.officeId ||
+        nextAccessScope !== previousEffectiveScope;
+      const assignmentChanged = roleChanged || unitOrScopeChanged;
+
+      const now = new Date();
+      const shouldResetEffective =
+        dto.resetEffectiveFrom === true ||
+        (dto.resetEffectiveFrom !== false && unitOrScopeChanged);
+      const nextEffectiveFrom = shouldResetEffective
+        ? now
+        : user.assignmentEffectiveFrom ?? user.createdAt ?? now;
+
       const oldValues: Record<string, unknown> = {
         fullName: user.fullName,
         email: user.email,
@@ -621,11 +674,20 @@ export class AdminService {
         departmentCode: user.department?.code ?? null,
         officeId: user.officeId,
         officeCode: user.office?.code ?? null,
-        accessScope: user.accessScope ?? getDefaultAccessScopeForRole(user.role.code),
+        accessScope: previousEffectiveScope,
         permissions: user.permissions,
+        assignmentEffectiveFrom: user.assignmentEffectiveFrom,
+        canViewPriorHistory: Boolean(user.canViewPriorHistory),
         designation: user.designation,
         isActive: user.isActive,
       };
+
+      const oldRoleId = user.roleId;
+      const oldRoleCode = user.role?.code ?? null;
+      const oldInstituteId = user.instituteId;
+      const oldDepartmentId = user.departmentId;
+      const oldOfficeId = user.officeId;
+      const oldPermissions = user.permissions;
 
       user.email = nextEmail;
       user.employeeCode = nextEmployeeCode;
@@ -640,6 +702,7 @@ export class AdminService {
       user.office = nextOffice;
       user.accessScope = nextAccessScope;
       user.permissions = nextPermissions;
+      user.assignmentEffectiveFrom = nextEffectiveFrom;
 
       if (dto.designation !== undefined) {
         user.designation = dto.designation?.trim() || null;
@@ -650,11 +713,44 @@ export class AdminService {
       if (dto.isActive !== undefined) {
         user.isActive = dto.isActive;
       }
+      if (dto.canViewPriorHistory !== undefined) {
+        user.canViewPriorHistory = dto.canViewPriorHistory;
+      }
       if (dto.password) {
         user.passwordHash = await bcrypt.hash(dto.password, 10);
       }
 
       await userRepo.save(user);
+
+      if (assignmentChanged || shouldResetEffective) {
+        await manager.getRepository(UserAssignmentHistory).save(
+          manager.getRepository(UserAssignmentHistory).create({
+            universityId: scope.universityId,
+            userId: user.id,
+            changedBy: actor.userId,
+            oldRoleId,
+            newRoleId: user.roleId,
+            oldRoleCode,
+            newRoleCode: nextRole?.code ?? null,
+            oldAccessScope: previousEffectiveScope,
+            newAccessScope: user.accessScope,
+            oldInstituteId,
+            newInstituteId: user.instituteId,
+            oldDepartmentId,
+            newDepartmentId: user.departmentId,
+            oldOfficeId,
+            newOfficeId: user.officeId,
+            oldPermissions,
+            newPermissions: user.permissions,
+            effectiveFrom: nextEffectiveFrom,
+            reason:
+              dto.assignmentReason?.trim() ||
+              (shouldResetEffective
+                ? 'Unit / scope reassignment'
+                : 'Role / access update'),
+          }),
+        );
+      }
 
       await this.auditService.log(
         {
@@ -678,6 +774,8 @@ export class AdminService {
             officeCode: nextOffice?.code ?? null,
             accessScope: user.accessScope,
             permissions: user.permissions,
+            assignmentEffectiveFrom: user.assignmentEffectiveFrom,
+            canViewPriorHistory: Boolean(user.canViewPriorHistory),
             designation: user.designation,
             isActive: user.isActive,
             passwordReset: Boolean(dto.password),
@@ -697,6 +795,26 @@ export class AdminService {
       throw new NotFoundException(`User #${id} not found`);
     }
     return this.toSafeUser(updated);
+  }
+
+  async listUserAssignmentHistory(
+    userId: number,
+    scope: TenantScope,
+  ): Promise<UserAssignmentHistory[]> {
+    const exists = await this.userRepository.findOne({
+      where: { id: userId, universityId: scope.universityId },
+      select: ['id'],
+    });
+    if (!exists) {
+      throw new NotFoundException(`User #${userId} not found`);
+    }
+
+    return this.assignmentHistoryRepository.find({
+      where: { universityId: scope.universityId, userId },
+      relations: { changedByUser: true },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      take: 25,
+    });
   }
 
   async listRoles(scope: TenantScope): Promise<Role[]> {

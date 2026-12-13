@@ -14,7 +14,7 @@ import { CurrentTenantScope, CurrentUser, Roles } from '../../common/decorators'
 import { RoleCode } from '../../common/enums';
 import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
 import { extractRequestMeta } from '../../common/utils';
-import { Department, Role } from '../core/entities';
+import { Department, Role, UserAssignmentHistory } from '../core/entities';
 import {
   AdminActivityReportResult,
   AdminOverviewResult,
@@ -84,6 +84,14 @@ export class AdminController {
       scope,
       extractRequestMeta(req),
     );
+  }
+
+  @Get('users/:id/assignment-history')
+  listUserAssignmentHistory(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<UserAssignmentHistory[]> {
+    return this.adminService.listUserAssignmentHistory(id, scope);
   }
 
   @Get('roles')

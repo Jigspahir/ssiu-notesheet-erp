@@ -28,6 +28,8 @@ export function getDefaultAccessScopeForRole(role: RoleCode): AccessScope {
     case RoleCode.RO_OFFICE:
     case RoleCode.VICE_PRESIDENT:
       return AccessScope.ALL_UNIVERSITY;
+    case RoleCode.ACADEMIC_HEAD:
+      return AccessScope.ALL_ACADEMIC;
     case RoleCode.HOI:
       return AccessScope.INSTITUTE;
     case RoleCode.HOD:
@@ -50,6 +52,14 @@ export function getDefaultPermissionsForRole(role: RoleCode): UserModulePermissi
     case RoleCode.VICE_PRESIDENT:
       return {
         notesheets: { view: true, create: true, approve: true, export: true },
+        reports: { view: true, export: true },
+        users: { manage: false },
+        audit: { view: false },
+        organization: { setup: false },
+      };
+    case RoleCode.ACADEMIC_HEAD:
+      return {
+        notesheets: { view: true, create: false, approve: false, export: true },
         reports: { view: true, export: true },
         users: { manage: false },
         audit: { view: false },

@@ -4,8 +4,10 @@ import {
   Eye,
   FilePlus2,
   FileSpreadsheet,
+  History,
   Inbox,
   Layers,
+  Lock,
   Printer,
   Search,
   Trash2,
@@ -43,9 +45,9 @@ import { getNotesheetRoutingStatus } from '../../../utils/routing-status';
 import { notesheetsApi } from '../api/notesheets.api';
 import { WorkflowActionModal } from '../components/WorkflowActionModal';
 
-type QueueTab = 'inbox' | 'all' | 'drafts' | 'completed';
+type QueueTab = 'inbox' | 'all' | 'drafts' | 'completed' | 'prior';
 
-const QUEUE_TABS: Array<{ key: QueueTab; label: string }> = [
+const BASE_QUEUE_TABS: Array<{ key: QueueTab; label: string }> = [
   { key: 'inbox', label: 'Action Required' },
   { key: 'all', label: 'All Notesheets' },
   { key: 'drafts', label: 'Drafts' },
@@ -54,7 +56,7 @@ const QUEUE_TABS: Array<{ key: QueueTab; label: string }> = [
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 
-function parseQueueTab(value: string | null): QueueTab {
+function parseQueueTab(value: string | null, canViewPriorHistory = false): QueueTab {
   if (
     value === 'inbox' ||
     value === 'all' ||
@@ -62,6 +64,9 @@ function parseQueueTab(value: string | null): QueueTab {
     value === 'completed'
   ) {
     return value;
+  }
+  if (value === 'prior' && canViewPriorHistory) {
+    return 'prior';
   }
   return 'inbox';
 }
@@ -109,7 +114,8 @@ export function NotesheetsListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, scope } = useAuth();
 
-  const urlTab = parseQueueTab(searchParams.get('tab'));
+  const canViewPriorHistory = Boolean(user?.canViewPriorHistory);
+  const urlTab = parseQueueTab(searchParams.get('tab'), canViewPriorHistory);
   const urlStatus = parseStatusFilter(searchParams.get('status'));
 
   const [tab, setTab] = useState<QueueTab>(urlTab);
@@ -139,8 +145,13 @@ export function NotesheetsListPage() {
   const [approveTarget, setApproveTarget] = useState<Notesheet | null>(null);
 
   const canFilterDepartments = Boolean(
-    scope?.isUniversityWide || scope?.isSuperAdmin,
+    scope?.isUniversityWide ||
+      scope?.isSuperAdmin ||
+      scope?.accessScope === 'ALL_ACADEMIC' ||
+      scope?.accessScope === 'INSTITUTE',
   );
+  const canCreateNotesheet =
+    user?.role === 'ADMIN' || user?.permissions?.notesheets?.create !== false;
 
   useEffect(() => {
     notesheetsApi.listDepartments().then(setDepartments).catch(() => {});
@@ -150,6 +161,7 @@ export function NotesheetsListPage() {
     setLoading(true);
     setError(null);
     try {
+      const isPriorTab = tab === 'prior' && canViewPriorHistory;
       const effectiveStatus =
         tab === 'drafts'
           ? 'DRAFT'
@@ -159,6 +171,7 @@ export function NotesheetsListPage() {
 
       const res = await notesheetsApi.list({
         inboxOnly: tab === 'inbox' ? true : undefined,
+        scope: isPriorTab ? 'prior' : undefined,
         status: effectiveStatus,
         priority: priorityFilter || undefined,
         departmentId:
@@ -179,6 +192,7 @@ export function NotesheetsListPage() {
       setLoading(false);
     }
   }, [
+    canViewPriorHistory,
     tab,
     statusFilter,
     priorityFilter,
@@ -423,6 +437,7 @@ export function NotesheetsListPage() {
         align: 'right',
         sticky: 'right',
         render: (row) => {
+          const isPriorTab = tab === 'prior';
           const isTerminal =
             row.status === 'APPROVED' ||
             row.status === 'COMPLETED' ||
@@ -434,21 +449,31 @@ export function NotesheetsListPage() {
             Boolean(user?.role) && row.currentStepRole === user?.role;
 
           const canReviewerAct =
+            !isPriorTab &&
             !isTerminal &&
             row.status !== 'DRAFT' &&
             isCurrentOwner &&
             !(isReturned && isInitiator);
           const canEdit =
+            !isPriorTab &&
             isInitiator &&
             (row.status === 'DRAFT' || (isReturned && isCurrentOwner));
           const canDelete =
-            row.status === 'DRAFT' && (isInitiator || user?.role === 'ADMIN');
+            !isPriorTab &&
+            row.status === 'DRAFT' &&
+            (isInitiator || user?.role === 'ADMIN');
+          const scopeQuery = isPriorTab ? '?scope=prior' : '';
 
           return (
             <div className="flex items-center justify-end gap-0.5">
+              {isPriorTab && (
+                <Badge tone="slate" size="xs" rounded="md">
+                  Read-Only
+                </Badge>
+              )}
               <TooltipButton
-                tooltip="View Details"
-                onClick={() => navigate(`/notesheets/${row.id}`)}
+                tooltip={isPriorTab ? 'View Details (Read-Only)' : 'View Details'}
+                onClick={() => navigate(`/notesheets/${row.id}${scopeQuery}`)}
               >
                 <Eye className="h-3.5 w-3.5 text-blue-600" />
               </TooltipButton>
@@ -479,7 +504,7 @@ export function NotesheetsListPage() {
 
               <TooltipButton
                 tooltip="Print / Export PDF"
-                onClick={() => navigate(`/notesheets/${row.id}/print`)}
+                onClick={() => navigate(`/notesheets/${row.id}/print${scopeQuery}`)}
               >
                 <Printer className="h-3.5 w-3.5 text-slate-600" />
               </TooltipButton>
@@ -497,7 +522,7 @@ export function NotesheetsListPage() {
         },
       },
     ],
-    [navigate, page, pageSize, user?.role, user?.userId],
+    [navigate, page, pageSize, tab, user?.role, user?.userId],
   );
 
   return (
@@ -509,26 +534,36 @@ export function NotesheetsListPage() {
           </h1>
           <p className="text-xs text-slate-500">
             Role: <strong>{user ? ROLE_LABELS[user.role] : '—'}</strong> &bull;{' '}
-            {canFilterDepartments
+            {scope?.isUniversityWide || scope?.isSuperAdmin
               ? 'University-wide scope (all departments)'
-              : user
-                ? `Scoped to ${formatDepartmentLabel(user)}`
-                : 'Scoped to Department'}
+              : user?.accessScope === 'ALL_ACADEMIC'
+                ? 'All Academic Institutes & Departments'
+                : user
+                  ? `Scoped to ${formatDepartmentLabel(user)}`
+                  : 'Scoped to Department'}
           </p>
         </div>
 
-        <Link
-          to="/notesheets/new"
-          className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700"
-        >
-          <FilePlus2 className="h-3.5 w-3.5" />
-          Create Notesheet
-        </Link>
+        {canCreateNotesheet && (
+          <Link
+            to="/notesheets/new"
+            className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700"
+          >
+            <FilePlus2 className="h-3.5 w-3.5" />
+            Create Notesheet
+          </Link>
+        )}
       </div>
 
       {/* Queue Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
-        {QUEUE_TABS.map((t) => {
+        {(canViewPriorHistory
+          ? [
+              ...BASE_QUEUE_TABS,
+              { key: 'prior' as QueueTab, label: 'Prior History (Read-Only)' },
+            ]
+          : BASE_QUEUE_TABS
+        ).map((t) => {
           const isActive = tab === t.key;
           return (
             <button
@@ -537,18 +572,37 @@ export function NotesheetsListPage() {
               onClick={() => handleTabChange(t.key)}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                 isActive
-                  ? 'bg-blue-600 text-white shadow-2xs'
+                  ? t.key === 'prior'
+                    ? 'bg-slate-800 text-white shadow-2xs'
+                    : 'bg-blue-600 text-white shadow-2xs'
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
               }`}
             >
               {t.key === 'inbox' && <Inbox className="h-3.5 w-3.5" />}
               {t.key === 'all' && <Layers className="h-3.5 w-3.5" />}
               {t.key === 'completed' && <CheckCircle2 className="h-3.5 w-3.5" />}
+              {t.key === 'prior' && <History className="h-3.5 w-3.5" />}
               {t.label}
             </button>
           );
         })}
       </div>
+
+      {tab === 'prior' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          <div className="flex items-center gap-2">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-slate-600" />
+            <span>
+              <strong>Prior Assignment History (Read-Only):</strong> Displaying
+              notesheets strictly from your previous unit assignment period(s).
+              Workflow approvals, edits, and routing actions are disabled.
+            </span>
+          </div>
+          <Badge tone="slate" size="xs" rounded="md">
+            Read-Only
+          </Badge>
+        </div>
+      )}
 
       {/* Compact Filter Bar + CSV Export */}
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-2xs">

@@ -58,6 +58,12 @@ export class User extends BaseTenantEntity {
   @Column({ type: 'json', nullable: true })
   permissions: UserModulePermissions | null;
 
+  @Column({ name: 'assignment_effective_from', type: 'datetime', nullable: true })
+  assignmentEffectiveFrom: Date | null;
+
+  @Column({ name: 'can_view_prior_history', type: 'boolean', default: false })
+  canViewPriorHistory: boolean;
+
   @Column({ name: 'employee_code', type: 'varchar', length: 50, nullable: true })
   employeeCode: string | null;
 

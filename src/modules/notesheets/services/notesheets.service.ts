@@ -13,6 +13,7 @@ import {
   TERMINAL_NOTESHEET_STATUSES,
 } from '../../../common/constants';
 import {
+  AccessScope,
   AuditAction,
   BudgetStatus,
   DepartmentType,
@@ -32,13 +33,18 @@ import {
   TenantScope,
 } from '../../../common/interfaces';
 import {
+  assertEntityEffectiveFrom,
   assertEntityInScope,
   buildScopedFilter,
   escapeLikePattern,
   resolveTenantScope,
 } from '../../../common/utils';
 import { AuditService } from '../../audit-logs';
-import { Department, University } from '../../core/entities';
+import {
+  Department,
+  University,
+  UserAssignmentHistory,
+} from '../../core/entities';
 import {
   CreateNotesheetDto,
   CreateNotesheetItemDto,
@@ -62,6 +68,12 @@ import {
   buildApprovalSummary,
   formatChangeSummaryReadable,
 } from '../helpers/notesheet-approval.helper';
+import {
+  applyPriorWindowsFilter,
+  matchesPriorWindow,
+  PriorAssignmentWindow,
+  resolvePriorAssignmentWindows,
+} from '../helpers/prior-history.helper';
 import {
   BuiltNotesheetItemRow,
   buildAndCalculateItems,
@@ -157,6 +169,8 @@ export class NotesheetsService {
     private readonly notesheetRepository: Repository<Notesheet>,
     @InjectRepository(Department)
     private readonly departmentRepository: Repository<Department>,
+    @InjectRepository(UserAssignmentHistory)
+    private readonly assignmentHistoryRepository: Repository<UserAssignmentHistory>,
     private readonly dataSource: DataSource,
     private readonly sequenceService: DocumentSequenceService,
     private readonly auditService: AuditService,
@@ -168,6 +182,15 @@ export class NotesheetsService {
     scope: TenantScope,
     meta?: RequestMeta,
   ): Promise<Notesheet> {
+    if (
+      actor.role !== RoleCode.ADMIN &&
+      actor.permissions?.notesheets?.create === false
+    ) {
+      throw new ForbiddenException(
+        'Your account does not have permission to create notesheets',
+      );
+    }
+
     const targetDepartmentId = this.resolveTargetDepartmentId(
       dto.departmentId,
       actor,
@@ -360,14 +383,50 @@ export class NotesheetsService {
     return this.findOne(createdId, scope);
   }
 
+  private async loadUserPriorWindows(
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+  ): Promise<PriorAssignmentWindow[]> {
+    if (actor.role !== RoleCode.ADMIN && !actor.canViewPriorHistory) {
+      throw new ForbiddenException(
+        'Read-only access to prior assignment history is not enabled for your account',
+      );
+    }
+
+    const historyRows = await this.assignmentHistoryRepository.find({
+      where: { universityId: scope.universityId, userId: actor.userId },
+      order: { effectiveFrom: 'ASC', id: 'ASC' },
+    });
+
+    return resolvePriorAssignmentWindows(
+      historyRows,
+      scope.assignmentEffectiveFrom ?? null,
+    );
+  }
+
   async findAll(
     query: ListNotesheetsQueryDto,
     actor: AuthenticatedUser,
     scope: TenantScope,
   ): Promise<PaginatedNotesheetsResult> {
+    if (
+      actor.role !== RoleCode.ADMIN &&
+      actor.permissions?.notesheets?.view === false
+    ) {
+      throw new ForbiddenException(
+        'Your account does not have permission to view notesheets',
+      );
+    }
+
+    const isPriorMode = query.scope === 'prior';
+    if (isPriorMode && query.inboxOnly) {
+      throw new BadRequestException(
+        'Action Required filter is not permitted on read-only prior history',
+      );
+    }
+
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
-    const scopedFilter = buildScopedFilter(scope, query.departmentId);
 
     const qb = this.notesheetRepository
       .createQueryBuilder('notesheet')
@@ -375,18 +434,55 @@ export class NotesheetsService {
       .leftJoinAndSelect('notesheet.department', 'department')
       .leftJoinAndSelect('notesheet.initiatorUser', 'initiatorUser')
       .where('notesheet.universityId = :universityId', {
-        universityId: scopedFilter.universityId,
+        universityId: scope.universityId,
       });
 
-    if (scopedFilter.instituteId && !scopedFilter.departmentId) {
-      qb.andWhere(
-        '(notesheet.instituteId = :scopeInstituteId OR notesheet.departmentId = :scopeInstituteId)',
-        { scopeInstituteId: scopedFilter.instituteId },
-      );
-    } else if (scopedFilter.departmentId) {
-      qb.andWhere('notesheet.departmentId = :departmentId', {
-        departmentId: scopedFilter.departmentId,
-      });
+    if (isPriorMode) {
+      const priorWindows = await this.loadUserPriorWindows(actor, scope);
+      applyPriorWindowsFilter(qb, priorWindows);
+      if (query.departmentId && query.departmentId > 0) {
+        qb.andWhere('notesheet.departmentId = :departmentId', {
+          departmentId: query.departmentId,
+        });
+      }
+    } else {
+      const scopedFilter = buildScopedFilter(scope, query.departmentId);
+
+      if (scope.accessScope === AccessScope.ALL_ACADEMIC && !scope.isSuperAdmin) {
+        qb.andWhere(
+          '(department.type IN (:...academicUnitTypes) OR institute.type IN (:...academicUnitTypes))',
+          {
+            academicUnitTypes: [
+              DepartmentType.INSTITUTE,
+              DepartmentType.DEPARTMENT,
+            ],
+          },
+        );
+      }
+
+      if (scopedFilter.instituteId && !scopedFilter.departmentId) {
+        qb.andWhere(
+          '(notesheet.instituteId = :scopeInstituteId OR notesheet.departmentId = :scopeInstituteId)',
+          { scopeInstituteId: scopedFilter.instituteId },
+        );
+      } else if (scopedFilter.departmentId) {
+        qb.andWhere('notesheet.departmentId = :departmentId', {
+          departmentId: scopedFilter.departmentId,
+        });
+      }
+
+      if (!scope.isSuperAdmin && scope.assignmentEffectiveFrom) {
+        qb.andWhere(
+          `(notesheet.createdAt >= :assignmentEffectiveFrom
+            OR notesheet.submittedAt >= :assignmentEffectiveFrom
+            OR EXISTS (
+              SELECT 1 FROM \`${TABLE_NAMES.NOTESHEET_HISTORY}\` h
+              WHERE h.notesheet_id = notesheet.id
+                AND h.acted_at >= :assignmentEffectiveFrom
+            ))`,
+          { assignmentEffectiveFrom: scope.assignmentEffectiveFrom },
+        );
+      }
     }
 
     if (actor.role !== RoleCode.ADMIN) {
@@ -463,7 +559,18 @@ export class NotesheetsService {
     id: number,
     scope: TenantScope,
     actor?: AuthenticatedUser,
+    viewScope?: 'active' | 'prior',
   ): Promise<Notesheet> {
+    if (
+      actor &&
+      actor.role !== RoleCode.ADMIN &&
+      actor.permissions?.notesheets?.view === false
+    ) {
+      throw new ForbiddenException(
+        'Your account does not have permission to view notesheets',
+      );
+    }
+
     const notesheet = await this.notesheetRepository.findOne({
       where: { id },
       relations: {
@@ -487,7 +594,28 @@ export class NotesheetsService {
       throw new NotFoundException(`Notesheet #${id} not found`);
     }
 
-    assertEntityInScope(scope, notesheet, 'Notesheet');
+    if (viewScope === 'prior') {
+      if (!actor) {
+        throw new ForbiddenException('Authentication required for prior history');
+      }
+      if (notesheet.universityId !== scope.universityId) {
+        throw new ForbiddenException(
+          'Notesheet does not belong to your university',
+        );
+      }
+      const priorWindows = await this.loadUserPriorWindows(actor, scope);
+      const allowedInPrior = priorWindows.some((w) =>
+        matchesPriorWindow(notesheet, w),
+      );
+      if (!allowedInPrior) {
+        throw new ForbiddenException(
+          'Notesheet does not fall within your authorized prior assignment history',
+        );
+      }
+    } else {
+      assertEntityInScope(scope, notesheet, 'Notesheet');
+      assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
+    }
 
     if (
       notesheet.status === NotesheetStatus.DRAFT &&
@@ -544,14 +672,13 @@ export class NotesheetsService {
     if (actor) {
       try {
         const actorScope = resolveTenantScope(actor);
-        isAuthorizedTenantMember =
-          actorScope.isSuperAdmin ||
-          (actor.universityId === notesheet.universityId &&
-            (actorScope.isUniversityWide ||
-              actorScope.departmentId === notesheet.departmentId ||
-              notesheet.initiatorUserId === actor.userId));
+        assertEntityInScope(actorScope, notesheet, 'Notesheet');
+        assertEntityEffectiveFrom(actorScope, notesheet, 'Notesheet');
+        isAuthorizedTenantMember = true;
       } catch {
-        isAuthorizedTenantMember = false;
+        isAuthorizedTenantMember =
+          notesheet.initiatorUserId === actor.userId &&
+          actor.universityId === notesheet.universityId;
       }
     }
 
@@ -1062,6 +1189,16 @@ export class NotesheetsService {
     meta?: RequestMeta,
   ): Promise<Notesheet> {
     if (
+      actor.role !== RoleCode.ADMIN &&
+      dto.action !== WorkflowAction.RESUBMIT &&
+      actor.permissions?.notesheets?.approve === false
+    ) {
+      throw new ForbiddenException(
+        'Your account does not have permission to review or approve notesheets',
+      );
+    }
+
+    if (
       dto.revisions !== undefined &&
       dto.action !== WorkflowAction.APPROVE &&
       dto.action !== WorkflowAction.FORWARD
@@ -1434,8 +1571,12 @@ export class NotesheetsService {
     actor: AuthenticatedUser,
     scope: TenantScope,
   ): number {
-    if (!scope.isUniversityWide && !scope.isSuperAdmin) {
-      if (scope.accessScope === 'INSTITUTE') {
+    if (
+      !scope.isUniversityWide &&
+      !scope.isSuperAdmin &&
+      scope.accessScope !== AccessScope.ALL_ACADEMIC
+    ) {
+      if (scope.accessScope === AccessScope.INSTITUTE) {
         const resolvedInstDept =
           requestedDepartmentId ?? scope.departmentId ?? scope.instituteId;
         if (resolvedInstDept && resolvedInstDept > 0) {
@@ -1556,7 +1697,19 @@ export class NotesheetsService {
       throw new NotFoundException(`Notesheet #${id} not found`);
     }
 
-    assertEntityInScope(scope, notesheet, 'Notesheet');
+    const withContext = await manager.getRepository(Notesheet).findOne({
+      where: { id: notesheet.id },
+      relations: { institute: true, department: true, history: true },
+    });
+    if (withContext) {
+      notesheet.institute = withContext.institute;
+      notesheet.department = withContext.department;
+      assertEntityInScope(scope, withContext, 'Notesheet');
+      assertEntityEffectiveFrom(scope, withContext, 'Notesheet');
+    } else {
+      assertEntityInScope(scope, notesheet, 'Notesheet');
+      assertEntityEffectiveFrom(scope, notesheet, 'Notesheet');
+    }
     return notesheet;
   }
 

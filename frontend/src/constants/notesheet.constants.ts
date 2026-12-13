@@ -20,6 +20,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   HOI: 'Principal / Head of Institute (HOI)',
   RO_OFFICE: 'Registrar Office (R.O)',
   VICE_PRESIDENT: 'Vice President (Final Sanction)',
+  ACADEMIC_HEAD: 'Academic Head (Supervision)',
 };
 
 export const WORKFLOW_CHAIN: readonly RoleCode[] = [

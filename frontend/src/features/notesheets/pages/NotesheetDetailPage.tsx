@@ -20,7 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { NOTESHEET_TYPE_LABELS } from '../../../config/notesheet-templates.config';
 import {
   ATTACHMENT_CATEGORY_OPTIONS,
@@ -71,8 +71,10 @@ const REMARKS_REQUIRED_ACTIONS = new Set<WorkflowAction>([
 
 export function NotesheetDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const isPriorHistoryView = searchParams.get('scope') === 'prior';
 
   const [notesheet, setNotesheet] = useState<Notesheet | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,7 +94,10 @@ export function NotesheetDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await notesheetsApi.getById(Number(id));
+      const data = await notesheetsApi.getById(
+        Number(id),
+        isPriorHistoryView ? 'prior' : undefined,
+      );
       setNotesheet(data);
       setSanctionedAmount(data.requestedAmount ?? '');
     } catch (err) {
@@ -102,7 +107,7 @@ export function NotesheetDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, isPriorHistoryView]);
 
   useEffect(() => {
     void fetchDetail();
@@ -179,7 +184,11 @@ export function NotesheetDetailPage() {
     const name = `${notesheet.outwardNumber ?? `notesheet-${notesheet.id}`}-v${notesheet.version}-combined.pdf`;
     setExportingCombined(true);
     try {
-      await notesheetsApi.downloadCombinedPdf(notesheet.id, name);
+      await notesheetsApi.downloadCombinedPdf(
+        notesheet.id,
+        name,
+        isPriorHistoryView ? 'prior' : undefined,
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Combined PDF export failed',
@@ -398,7 +407,13 @@ export function NotesheetDetailPage() {
               onClick={() => {
                 if (!notesheet) return;
                 void notesheetsApi
-                  .downloadAttachment(notesheet.id, row.id, row.fileName, true)
+                  .downloadAttachment(
+                    notesheet.id,
+                    row.id,
+                    row.fileName,
+                    true,
+                    isPriorHistoryView ? 'prior' : undefined,
+                  )
                   .catch((err) =>
                     setError(
                       err instanceof Error
@@ -413,7 +428,7 @@ export function NotesheetDetailPage() {
           ),
       },
     ],
-    [getCategoryLabel, notesheet],
+    [getCategoryLabel, isPriorHistoryView, notesheet],
   );
 
   if (loading) {
@@ -454,18 +469,34 @@ export function NotesheetDetailPage() {
     notesheet.status === 'CHANGES_REQUESTED' || notesheet.status === 'REJECTED';
 
   const canCreatorResubmit =
-    isReturnedState && isInitiator && isCurrentStepOwner;
+    !isPriorHistoryView && isReturnedState && isInitiator && isCurrentStepOwner;
   const canReviewerAct =
+    !isPriorHistoryView &&
     !isTerminal &&
     notesheet.status !== 'DRAFT' &&
     isCurrentStepOwner &&
     !canCreatorResubmit;
-  const canEditDraft = notesheet.status === 'DRAFT' && isInitiator;
-  const hasActionPanel = canEditDraft || canCreatorResubmit || canReviewerAct;
+  const canEditDraft =
+    !isPriorHistoryView && notesheet.status === 'DRAFT' && isInitiator;
+  const hasActionPanel =
+    !isPriorHistoryView && (canEditDraft || canCreatorResubmit || canReviewerAct);
   const verifyReady = Boolean(notesheet.verificationCode || notesheet.outwardNumber);
 
   return (
     <div className="space-y-4">
+      {isPriorHistoryView && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-700">
+          <span>
+            <strong>Prior Assignment History (Read-Only):</strong> You are
+            viewing this record strictly in read-only mode from a previous
+            assignment period. Approvals, edits, and routing actions are
+            disabled.
+          </span>
+          <Badge tone="slate" size="xs" rounded="md">
+            Read-Only
+          </Badge>
+        </div>
+      )}
       {/* Top Compact Summary Header */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="space-y-2.5 border-b border-slate-200/80 pb-3">
@@ -481,8 +512,10 @@ export function NotesheetDetailPage() {
 
             <div className="flex max-w-full flex-wrap items-center gap-2 lg:justify-end">
               <Link
-                to="/notesheets"
-                title="Back to Registry"
+                to={isPriorHistoryView ? '/notesheets?tab=prior' : '/notesheets'}
+                title={
+                  isPriorHistoryView ? 'Back to Prior History' : 'Back to Registry'
+                }
                 aria-label="Back to Registry"
                 className="inline-flex h-7.5 w-7.5 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
               >
@@ -510,7 +543,7 @@ export function NotesheetDetailPage() {
               )}
 
               <Link
-                to={`/notesheets/${notesheet.id}/print`}
+                to={`/notesheets/${notesheet.id}/print${isPriorHistoryView ? '?scope=prior' : ''}`}
                 title="Print View"
                 aria-label="Print View"
                 className="inline-flex h-7.5 w-7.5 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
