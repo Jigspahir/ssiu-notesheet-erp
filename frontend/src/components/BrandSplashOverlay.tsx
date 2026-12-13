@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import swarrnimSquareLogo from '../assets/swarrnim-square-logo.png';
 
-const FADE_OUT_DELAY_MS = 520;
-const UNMOUNT_DELAY_MS = 760;
-const HARD_FALLBACK_TIMEOUT_MS = 1150;
+const FADE_OUT_DELAY_MS = 620;
+const UNMOUNT_DELAY_MS = 840;
+const HARD_FALLBACK_TIMEOUT_MS = 1280;
 
 export function BrandSplashOverlay() {
   const [fadingOut, setFadingOut] = useState(false);
@@ -49,18 +49,22 @@ export function BrandSplashOverlay() {
   return (
     <div
       aria-hidden="true"
-      className={`brand-splash-overlay pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-50/95 backdrop-blur-xs transition-opacity duration-200 ease-out print:hidden ${
-        fadingOut ? 'opacity-0' : 'opacity-100'
+      className={`brand-splash-overlay fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-50/95 backdrop-blur-xs transition-opacity duration-200 ease-out print:hidden ${
+        fadingOut ? 'pointer-events-none opacity-0' : 'pointer-events-none opacity-100'
       }`}
     >
       <div className="flex flex-col items-center gap-3 px-4 text-center">
-        <div className="brand-splash-logo rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
+        <div className="brand-splash-logo relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
           <img
             src={swarrnimSquareLogo}
             alt="Swarrnim Startup & Innovation University"
             loading="eager"
             decoding="sync"
             className="h-20 w-20 object-contain sm:h-24 sm:w-24"
+          />
+          <span
+            aria-hidden="true"
+            className="brand-splash-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/80 to-transparent"
           />
         </div>
         <p className="brand-splash-text text-[11px] font-semibold tracking-[0.18em] text-slate-500 uppercase">

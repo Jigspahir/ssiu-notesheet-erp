@@ -9,18 +9,7 @@
 @keyframes brandSplashLogoIn {
   0% {
     opacity: 0;
-    transform: scale(0.92);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes brandSplashTextIn {
-  0% {
-    opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(10px);
   }
   100% {
     opacity: 1;
@@ -28,12 +17,44 @@
   }
 }
 
+@keyframes brandSplashTextIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes brandSplashShimmer {
+  0% {
+    opacity: 0;
+    transform: translateX(-130%) skewX(-18deg);
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(160%) skewX(-18deg);
+  }
+}
+
 .brand-splash-logo {
-  animation: brandSplashLogoIn 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: brandSplashLogoIn 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .brand-splash-text {
-  animation: brandSplashTextIn 420ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+  animation: brandSplashTextIn 360ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+}
+
+.brand-splash-shimmer {
+  animation: brandSplashShimmer 380ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -42,6 +63,11 @@
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
+  }
+
+  .brand-splash-shimmer {
+    display: none !important;
+    animation: none !important;
   }
 
   .brand-splash-overlay {
