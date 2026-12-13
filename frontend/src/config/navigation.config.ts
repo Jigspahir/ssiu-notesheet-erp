@@ -1,0 +1,65 @@
+import {
+  FilePenLine,
+  LayoutDashboard,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react';
+import type { RoleCode } from '../types/notesheet.types';
+
+export interface NavItem {
+  id: string;
+  label: string;
+  to: string;
+  end?: boolean;
+  icon: LucideIcon;
+  keywords?: readonly string[];
+  allowedRoles?: readonly RoleCode[];
+}
+
+export interface NavSection {
+  id: string;
+  title?: string;
+  items: readonly NavItem[];
+}
+
+export const ROLE_PORTAL_LABELS: Record<RoleCode, string> = {
+  ADMIN: 'ADMIN PORTAL',
+  FACULTY: 'FACULTY PORTAL',
+  HOD: 'HOD PORTAL',
+  HOI: 'HOI PORTAL',
+  RO_OFFICE: 'R.O OFFICE PORTAL',
+  VICE_PRESIDENT: 'VICE PRESIDENT PORTAL',
+};
+
+// Centralized sidebar configuration. Future ERP modules can append sections/items here.
+export const SIDEBAR_SECTIONS: readonly NavSection[] = [
+  {
+    id: 'notesheet-module',
+    title: 'NOTESHEET',
+    items: [
+      {
+        id: 'dashboard',
+        label: 'Dashboard',
+        to: '/dashboard',
+        end: true,
+        icon: LayoutDashboard,
+        keywords: ['dashboard', 'home', 'overview', 'summary', 'kpi'],
+      },
+      {
+        id: 'notesheet-queue',
+        label: 'Notesheets',
+        to: '/notesheets',
+        end: true,
+        icon: FilePenLine,
+        keywords: ['notesheets', 'inbox', 'queue', 'registry', 'approvals'],
+      },
+      {
+        id: 'notesheet-verify',
+        label: 'Verify Document',
+        to: '/verify',
+        icon: ShieldCheck,
+        keywords: ['verify', 'qr', 'verification', 'authenticity'],
+      },
+    ],
+  },
+] as const;

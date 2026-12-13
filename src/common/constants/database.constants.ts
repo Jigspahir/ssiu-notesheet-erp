@@ -1,0 +1,84 @@
+import { RoleCode } from '../enums';
+
+export const TABLE_NAMES = {
+  UNIVERSITIES: 'universities',
+  ROLES: 'roles',
+  DEPARTMENTS: 'departments',
+  COURSES: 'courses',
+  SEMESTERS: 'semesters',
+  SUBJECTS: 'subjects',
+  USERS: 'users',
+  AUDIT_LOGS: 'audit_logs',
+  NOTESHEETS: 'notesheets',
+  NOTESHEET_ITEMS: 'notesheet_items',
+  NOTESHEET_ATTACHMENTS: 'notesheet_attachments',
+  NOTESHEET_HISTORY: 'notesheet_history',
+  DOCUMENT_SEQUENCES: 'document_sequences',
+} as const;
+
+export const DECIMAL_PRECISION = {
+  MONEY: { precision: 14, scale: 2 },
+  QUANTITY: { precision: 12, scale: 2 },
+  CREDITS: { precision: 4, scale: 1 },
+} as const;
+
+export const NOTESHEET_WORKFLOW_ORDER: readonly RoleCode[] = [
+  RoleCode.FACULTY,
+  RoleCode.HOD,
+  RoleCode.HOI,
+  RoleCode.RO_OFFICE,
+  RoleCode.VICE_PRESIDENT,
+] as const;
+
+export interface RoleMetadata {
+  code: RoleCode;
+  name: string;
+  description: string;
+  hierarchyLevel: number;
+  isSystem: boolean;
+}
+
+export const ROLE_DEFINITIONS: readonly RoleMetadata[] = [
+  {
+    code: RoleCode.ADMIN,
+    name: 'System Administrator',
+    description: 'Platform and university-level administrative access',
+    hierarchyLevel: 99,
+    isSystem: true,
+  },
+  {
+    code: RoleCode.FACULTY,
+    name: 'Faculty / Staff',
+    description: 'Academic faculty or staff member initiating notesheets',
+    hierarchyLevel: 1,
+    isSystem: true,
+  },
+  {
+    code: RoleCode.HOD,
+    name: 'Head of Department',
+    description: 'Departmental reviewer and first-level approving authority',
+    hierarchyLevel: 2,
+    isSystem: true,
+  },
+  {
+    code: RoleCode.HOI,
+    name: 'Principal / Head of Institute',
+    description: 'Institute-level reviewing and forwarding authority',
+    hierarchyLevel: 3,
+    isSystem: true,
+  },
+  {
+    code: RoleCode.RO_OFFICE,
+    name: 'Registrar Office',
+    description: 'Registrar / Deputy Registrar office endorsement and inward tracking',
+    hierarchyLevel: 4,
+    isSystem: true,
+  },
+  {
+    code: RoleCode.VICE_PRESIDENT,
+    name: 'Vice President',
+    description: 'Executive authority for final sanction and approval',
+    hierarchyLevel: 5,
+    isSystem: true,
+  },
+] as const;

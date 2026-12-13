@@ -1,0 +1,100 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { getJwtSecret } from '../../config/auth.config';
+import { AuthenticatedRequest, JwtPayload } from '../interfaces';
+import { isRoutePublic, toAuthenticatedUser } from '../utils';
+import { User } from '../../modules/core/entities';
+
+@Injectable()
+export class JwtAuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const isPublic = isRoutePublic(this.reflector, context);
+
+    if (isPublic) {
+      try {
+        await this.attachUserFromRequest(request);
+      } catch {
+        delete (request as Partial<AuthenticatedRequest>).user;
+      }
+      return true;
+    }
+
+    const attached = await this.attachUserFromRequest(request);
+    if (!attached) {
+      throw new UnauthorizedException('Authentication token is missing');
+    }
+
+    return true;
+  }
+
+  private async attachUserFromRequest(
+    request: AuthenticatedRequest,
+  ): Promise<boolean> {
+    const token = this.extractBearerToken(request);
+    if (!token) {
+      return false;
+    }
+
+    const payload = await this.verifyToken(token);
+    const user = await this.userRepository.findOne({
+      where: { id: payload.sub },
+      relations: { role: true, university: true, department: true },
+    });
+
+    if (
+      !user ||
+      !user.isActive ||
+      !user.role ||
+      !user.university ||
+      !user.university.isActive ||
+      payload.universityId !== user.universityId
+    ) {
+      throw new UnauthorizedException('User account is inactive or unavailable');
+    }
+
+    request.user = toAuthenticatedUser(user);
+    return true;
+  }
+
+  private extractBearerToken(request: AuthenticatedRequest): string | null {
+    const authHeader = request.headers?.authorization;
+    if (!authHeader || typeof authHeader !== 'string') {
+      return null;
+    }
+
+    const [scheme, token] = authHeader.split(' ');
+    if (!scheme || scheme.toLowerCase() !== 'bearer' || !token) {
+      return null;
+    }
+
+    return token.trim();
+  }
+
+  private async verifyToken(token: string): Promise<JwtPayload> {
+    const secret = getJwtSecret(this.configService);
+
+    try {
+      return await this.jwtService.verifyAsync<JwtPayload>(token, { secret });
+    } catch {
+      throw new UnauthorizedException('Invalid or expired authentication token');
+    }
+  }
+}

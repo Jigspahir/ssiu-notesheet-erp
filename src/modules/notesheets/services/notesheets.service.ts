@@ -1,0 +1,1561 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
+import {
+  ACTIVE_REVIEW_STATUSES,
+  EDITABLE_NOTESHEET_STATUSES,
+  TABLE_NAMES,
+  TERMINAL_NOTESHEET_STATUSES,
+} from '../../../common/constants';
+import {
+  AuditAction,
+  BudgetStatus,
+  DepartmentType,
+  NotesheetAction,
+  NotesheetItemType,
+  NotesheetPriority,
+  NotesheetStatus,
+  NotesheetType,
+  NotesheetVisibility,
+  RoleCode,
+  SequenceType,
+  WorkflowAction,
+} from '../../../common/enums';
+import {
+  AuthenticatedUser,
+  RequestMeta,
+  TenantScope,
+} from '../../../common/interfaces';
+import {
+  assertEntityInScope,
+  buildScopedFilter,
+  escapeLikePattern,
+  resolveTenantScope,
+} from '../../../common/utils';
+import { AuditService } from '../../audit-logs';
+import { Department, University } from '../../core/entities';
+import {
+  CreateNotesheetDto,
+  CreateNotesheetItemDto,
+  FundTransferDetailsDto,
+  ListNotesheetsQueryDto,
+  RecordRoInwardDto,
+  UpdateNotesheetDto,
+  WorkflowActionDto,
+} from '../dto';
+import {
+  FundTransferDetails,
+  Notesheet,
+  NotesheetHistory,
+  NotesheetItem,
+  NotesheetRevisionChangeSummary,
+} from '../entities';
+import { applyApproverRevisionsAndBuildDiff } from '../helpers/approver-revision.helper';
+import { normalizeOptionalHttpsUrl } from '../helpers/attachment-validation.helper';
+import {
+  ApprovalSignatureBlock,
+  buildApprovalSummary,
+  formatChangeSummaryReadable,
+} from '../helpers/notesheet-approval.helper';
+import {
+  BuiltNotesheetItemRow,
+  buildAndCalculateItems,
+  buildFinancialComparisonSummary,
+} from '../helpers/financial-calculation.helper';
+import {
+  assertCanRouteToVicePresident,
+  getInitialSubmissionTarget,
+  resolveWorkflowTransition,
+} from '../helpers/notesheet-workflow.helper';
+import { DocumentSequenceService } from './document-sequence.service';
+
+export interface PaginatedNotesheetsResult {
+  data: Notesheet[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export interface VerificationApprovalBlock extends ApprovalSignatureBlock {
+  revisionNote: string | null;
+}
+
+export interface VerificationFinancialSummary {
+  hasFinancialExpenditure: boolean;
+  isProtected: boolean;
+  isFinalSanctioned: boolean;
+  isLocked: boolean;
+  originalRequestedAmount: number | null;
+  hasRevisedAmount: boolean;
+  revisedAmount: number | null;
+  revisedByRole: RoleCode | null;
+  revisedVersion: number | null;
+  finalSanctionedAmount: number | null;
+  budgetStatus: BudgetStatus;
+}
+
+export interface VerificationMilestone {
+  id: number;
+  version: number;
+  action: NotesheetAction;
+  role: RoleCode | null;
+  actorName: string | null;
+  summary: string;
+  actedAt: Date;
+  isRevision: boolean;
+  isFinalSanction: boolean;
+}
+
+export interface NotesheetVerificationSummary {
+  verified: true;
+  verificationCode: string;
+  outwardNumber: string | null;
+  inwardNumber: string | null;
+  version: number;
+  status: NotesheetStatus;
+  priority: NotesheetPriority;
+  visibility: NotesheetVisibility;
+  isConfidentialProtected: boolean;
+  notesheetType: NotesheetType;
+  subject: string;
+  university: {
+    name: string;
+    shortName: string | null;
+    code: string;
+  };
+  institute: {
+    name: string;
+    code: string;
+  } | null;
+  department: {
+    name: string;
+    code: string;
+  };
+  initiator: {
+    fullName: string;
+    designation: string | null;
+  };
+  submittedAt: Date | null;
+  completedAt: Date | null;
+  financialVerification: VerificationFinancialSummary;
+  approvalSummary: VerificationApprovalBlock[];
+  milestones: VerificationMilestone[];
+}
+
+@Injectable()
+export class NotesheetsService {
+  constructor(
+    @InjectRepository(Notesheet)
+    private readonly notesheetRepository: Repository<Notesheet>,
+    @InjectRepository(Department)
+    private readonly departmentRepository: Repository<Department>,
+    private readonly dataSource: DataSource,
+    private readonly sequenceService: DocumentSequenceService,
+    private readonly auditService: AuditService,
+  ) {}
+
+  async create(
+    dto: CreateNotesheetDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<Notesheet> {
+    const targetDepartmentId = this.resolveTargetDepartmentId(
+      dto.departmentId,
+      actor,
+      scope,
+    );
+    const department = await this.loadDepartmentInUniversity(
+      targetDepartmentId,
+      scope.universityId,
+      'Department',
+    );
+    const institute = await this.resolveInstitute(
+      dto.instituteId,
+      department,
+      scope.universityId,
+    );
+
+    if (dto.relatedNotesheetId) {
+      await this.assertRelatedNotesheetExists(dto.relatedNotesheetId, scope);
+    }
+
+    const normalizedAttachmentUrl = normalizeOptionalHttpsUrl(dto.attachmentUrl);
+    const normalizedAttachmentTitle = normalizedAttachmentUrl
+      ? (dto.attachmentTitle?.trim() || null)
+      : null;
+
+    const { builtItems, computedTotal } = this.prepareItems(dto.items ?? []);
+    const hasFinancial = Boolean(dto.hasFinancialExpenditure);
+    const requestedAmount = hasFinancial
+      ? (builtItems.length > 0
+          ? computedTotal
+          : Number(dto.requestedAmount ?? 0)
+        ).toFixed(2)
+      : null;
+
+    const createdId = await this.dataSource.transaction(async (manager) => {
+      const notesheetRepo = manager.getRepository(Notesheet);
+      const itemRepo = manager.getRepository(NotesheetItem);
+
+      const submitImmediately = Boolean(dto.submitImmediately);
+      let outwardNumber: string | null = null;
+      let verificationCode: string | null = null;
+      let submittedAt: Date | null = null;
+      let status = NotesheetStatus.DRAFT;
+      let currentStepRole: RoleCode | null = null;
+
+      if (submitImmediately) {
+        const prefixCode = institute?.code ?? department.code;
+        outwardNumber = await this.generateOutwardNumber(
+          manager,
+          scope.universityId,
+          prefixCode,
+          actor.userId,
+        );
+        verificationCode = outwardNumber;
+        submittedAt = new Date();
+        status = NotesheetStatus.SUBMITTED;
+        currentStepRole = getInitialSubmissionTarget(actor.role);
+        assertCanRouteToVicePresident(actor.role, currentStepRole);
+      }
+
+      const notesheet = await notesheetRepo.save(
+        notesheetRepo.create({
+          universityId: scope.universityId,
+          outwardNumber,
+          inwardNumber: null,
+          version: 1,
+          instituteId: institute?.id ?? null,
+          departmentId: department.id,
+          notesheetType: dto.notesheetType ?? NotesheetType.ACADEMIC,
+          subject: dto.subject.trim(),
+          priority: dto.priority ?? NotesheetPriority.NORMAL,
+          visibility: dto.visibility ?? NotesheetVisibility.NORMAL,
+          requiredByDate: dto.requiredByDate ?? null,
+          workflowDueDate: dto.workflowDueDate ?? null,
+          referenceNo: dto.referenceNo?.trim() ?? null,
+          relatedNotesheetId: dto.relatedNotesheetId ?? null,
+          description: dto.description.trim(),
+          detailedJustification: dto.detailedJustification.trim(),
+          requestedAction: dto.requestedAction?.trim() ?? null,
+          routingNotes: dto.routingNotes?.trim() ?? null,
+          attachmentUrl: normalizedAttachmentUrl,
+          attachmentTitle: normalizedAttachmentTitle,
+          hasFinancialExpenditure: hasFinancial,
+          requestedAmount,
+          sanctionedAmount: null,
+          budgetHead: hasFinancial ? (dto.budgetHead?.trim() ?? null) : null,
+          expenseCategory: hasFinancial
+            ? (dto.expenseCategory?.trim() ?? null)
+            : null,
+          budgetStatus: hasFinancial
+            ? (dto.budgetStatus ?? BudgetStatus.SUBJECT_TO_ALLOCATION)
+            : BudgetStatus.NOT_APPLICABLE,
+          fundTransferDetails: hasFinancial
+            ? this.normalizeFundTransferDetails(dto.fundTransferDetails)
+            : null,
+          status,
+          currentStepRole,
+          initiatorUserId: actor.userId,
+          verificationCode,
+          submittedAt,
+          completedAt: null,
+        }),
+      );
+
+      if (builtItems.length > 0) {
+        await itemRepo.save(
+          builtItems.map((item) =>
+            itemRepo.create({
+              ...item,
+              universityId: scope.universityId,
+              notesheetId: notesheet.id,
+            }),
+          ),
+        );
+      }
+
+      await this.recordHistory(manager, {
+        universityId: scope.universityId,
+        notesheetId: notesheet.id,
+        action: NotesheetAction.CREATED,
+        fromRole: actor.role,
+        toRole: null,
+        version: 1,
+        remarks: submitImmediately
+          ? 'Created and submitted officially'
+          : 'Saved as draft',
+        actedBy: actor.userId,
+      });
+
+      if (submitImmediately) {
+        if (
+          currentStepRole === RoleCode.VICE_PRESIDENT &&
+          actor.role === RoleCode.RO_OFFICE &&
+          !notesheet.inwardNumber
+        ) {
+          await this.assignRoInwardNumber(
+            manager,
+            notesheet,
+            actor.userId,
+            actor.role,
+            1,
+          );
+          await notesheetRepo.save(notesheet);
+        }
+
+        this.assertInwardBeforeVpForward(
+          notesheet,
+          currentStepRole,
+          actor.role,
+        );
+
+        await this.recordHistory(manager, {
+          universityId: scope.universityId,
+          notesheetId: notesheet.id,
+          action: NotesheetAction.SUBMITTED,
+          fromRole: actor.role,
+          toRole: currentStepRole,
+          version: 1,
+          remarks: `Submitted officially with outward number ${outwardNumber}`,
+          actedBy: actor.userId,
+        });
+      }
+
+      await this.auditService.log(
+        {
+          universityId: scope.universityId,
+          userId: actor.userId,
+          action: AuditAction.CREATE,
+          tableName: TABLE_NAMES.NOTESHEETS,
+          recordId: notesheet.id,
+          newValues: {
+            outwardNumber,
+            inwardNumber: notesheet.inwardNumber,
+            status,
+            currentStepRole,
+            departmentId: department.id,
+            subject: notesheet.subject,
+            version: 1,
+            actorRole: actor.role,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+
+      return notesheet.id;
+    });
+
+    return this.findOne(createdId, scope);
+  }
+
+  async findAll(
+    query: ListNotesheetsQueryDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+  ): Promise<PaginatedNotesheetsResult> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const scopedFilter = buildScopedFilter(scope, query.departmentId);
+
+    const qb = this.notesheetRepository
+      .createQueryBuilder('notesheet')
+      .leftJoinAndSelect('notesheet.institute', 'institute')
+      .leftJoinAndSelect('notesheet.department', 'department')
+      .leftJoinAndSelect('notesheet.initiatorUser', 'initiatorUser')
+      .where('notesheet.universityId = :universityId', {
+        universityId: scopedFilter.universityId,
+      });
+
+    if (scopedFilter.departmentId) {
+      qb.andWhere('notesheet.departmentId = :departmentId', {
+        departmentId: scopedFilter.departmentId,
+      });
+    }
+
+    if (actor.role !== RoleCode.ADMIN) {
+      qb.andWhere(
+        '(notesheet.status != :draftStatus OR notesheet.initiatorUserId = :actorUserId)',
+        {
+          draftStatus: NotesheetStatus.DRAFT,
+          actorUserId: actor.userId,
+        },
+      );
+    }
+
+    if (query.status) {
+      qb.andWhere('notesheet.status = :status', { status: query.status });
+    }
+    if (query.notesheetType) {
+      qb.andWhere('notesheet.notesheetType = :notesheetType', {
+        notesheetType: query.notesheetType,
+      });
+    }
+    if (query.priority) {
+      qb.andWhere('notesheet.priority = :priority', { priority: query.priority });
+    }
+    if (query.inboxOnly) {
+      qb.andWhere('notesheet.currentStepRole = :actorRole', {
+        actorRole: actor.role,
+      })
+        .andWhere(
+          '(notesheet.currentStepRole != :facultyRole OR notesheet.initiatorUserId = :inboxActorUserId)',
+          {
+            facultyRole: RoleCode.FACULTY,
+            inboxActorUserId: actor.userId,
+          },
+        )
+        .andWhere('notesheet.status IN (:...inboxStatuses)', {
+          inboxStatuses: [
+            ...ACTIVE_REVIEW_STATUSES,
+            NotesheetStatus.CHANGES_REQUESTED,
+            NotesheetStatus.REJECTED,
+          ],
+        });
+    }
+    if (query.search?.trim()) {
+      const search = `%${escapeLikePattern(query.search.trim())}%`;
+      qb.andWhere(
+        "(notesheet.subject LIKE :search ESCAPE '\\\\' OR notesheet.outwardNumber LIKE :search ESCAPE '\\\\' OR notesheet.inwardNumber LIKE :search ESCAPE '\\\\')",
+        { search },
+      );
+    }
+
+    qb.orderBy('notesheet.updatedAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [data, total] = await qb.getManyAndCount();
+    const sanitizedData = data.map((row) => ({
+      ...row,
+      // Keep sensitive bank/fund transfer details scoped to detail/PDF endpoints.
+      fundTransferDetails: null,
+    }));
+
+    return {
+      data: sanitizedData,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  async findOne(
+    id: number,
+    scope: TenantScope,
+    actor?: AuthenticatedUser,
+  ): Promise<Notesheet> {
+    const notesheet = await this.notesheetRepository.findOne({
+      where: { id },
+      relations: {
+        university: true,
+        institute: true,
+        department: true,
+        initiatorUser: { role: true },
+        relatedNotesheet: true,
+        items: true,
+        attachments: { uploadedByUser: true },
+        history: { actedByUser: { role: true } },
+      },
+      order: {
+        items: { srNo: 'ASC' },
+        attachments: { createdAt: 'ASC', id: 'ASC' },
+        history: { actedAt: 'ASC', id: 'ASC' },
+      },
+    });
+
+    if (!notesheet) {
+      throw new NotFoundException(`Notesheet #${id} not found`);
+    }
+
+    assertEntityInScope(scope, notesheet, 'Notesheet');
+
+    if (
+      notesheet.status === NotesheetStatus.DRAFT &&
+      actor &&
+      notesheet.initiatorUserId !== actor.userId &&
+      actor.role !== RoleCode.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Draft notesheets are only accessible to their initiator',
+      );
+    }
+
+    return notesheet;
+  }
+
+  async verifyByCode(
+    code: string,
+    actor?: AuthenticatedUser,
+  ): Promise<NotesheetVerificationSummary> {
+    const normalized = code.trim();
+    if (!normalized || normalized.length > 100) {
+      throw new BadRequestException(
+        'A valid verification code or notesheet number (1–100 characters) is required',
+      );
+    }
+
+    const notesheet = await this.notesheetRepository
+      .createQueryBuilder('notesheet')
+      .innerJoinAndSelect('notesheet.university', 'university')
+      .leftJoinAndSelect('notesheet.institute', 'institute')
+      .innerJoinAndSelect('notesheet.department', 'department')
+      .innerJoinAndSelect('notesheet.initiatorUser', 'initiatorUser')
+      .leftJoinAndSelect('initiatorUser.role', 'initiatorRole')
+      .leftJoinAndSelect('notesheet.history', 'history')
+      .leftJoinAndSelect('history.actedByUser', 'actedByUser')
+      .where(
+        '(notesheet.verificationCode = :code OR notesheet.outwardNumber = :code OR notesheet.inwardNumber = :code)',
+        { code: normalized },
+      )
+      .andWhere('notesheet.status != :draftStatus', {
+        draftStatus: NotesheetStatus.DRAFT,
+      })
+      .orderBy('history.actedAt', 'ASC')
+      .addOrderBy('history.id', 'ASC')
+      .getOne();
+
+    if (!notesheet) {
+      throw new NotFoundException(
+        `No official notesheet record found for '${normalized}'`,
+      );
+    }
+
+    let isAuthorizedTenantMember = false;
+    if (actor) {
+      try {
+        const actorScope = resolveTenantScope(actor);
+        isAuthorizedTenantMember =
+          actorScope.isSuperAdmin ||
+          (actor.universityId === notesheet.universityId &&
+            (actorScope.isUniversityWide ||
+              actorScope.departmentId === notesheet.departmentId ||
+              notesheet.initiatorUserId === actor.userId));
+      } catch {
+        isAuthorizedTenantMember = false;
+      }
+    }
+
+    const isConfidentialOrRestricted =
+      notesheet.visibility === NotesheetVisibility.RESTRICTED ||
+      notesheet.visibility === NotesheetVisibility.CONFIDENTIAL;
+    const hideSensitiveMetadata =
+      isConfidentialOrRestricted && !isAuthorizedTenantMember;
+
+    const { blocks } = buildApprovalSummary(notesheet);
+    const sortedHistory = [...(notesheet.history ?? [])].sort(
+      (a, b) =>
+        new Date(a.actedAt).getTime() - new Date(b.actedAt).getTime() ||
+        a.id - b.id,
+    );
+
+    const latestRevisionNoteByRole = new Map<RoleCode, string>();
+    if (!hideSensitiveMetadata) {
+      for (const entry of sortedHistory) {
+        if (
+          entry.fromRole &&
+          entry.changeSummary?.changedFields?.length
+        ) {
+          const readable = formatChangeSummaryReadable(entry.changeSummary);
+          if (readable) {
+            latestRevisionNoteByRole.set(entry.fromRole, readable);
+          }
+        }
+      }
+    }
+
+    const sanitizedApprovalSummary: VerificationApprovalBlock[] = blocks.map(
+      (block) => ({
+        ...block,
+        actorName: hideSensitiveMetadata ? null : block.actorName,
+        actorDesignation: hideSensitiveMetadata ? null : block.actorDesignation,
+        remarks: null,
+        revisionNote: hideSensitiveMetadata
+          ? null
+          : (latestRevisionNoteByRole.get(block.role) ?? null),
+      }),
+    );
+
+    const cmp = buildFinancialComparisonSummary(notesheet);
+    const financialVerification: VerificationFinancialSummary = {
+      hasFinancialExpenditure: notesheet.hasFinancialExpenditure,
+      isProtected: hideSensitiveMetadata && notesheet.hasFinancialExpenditure,
+      isFinalSanctioned: cmp.isFinalSanctioned,
+      isLocked: cmp.isFinalSanctioned,
+      originalRequestedAmount: hideSensitiveMetadata
+        ? null
+        : cmp.originalRequestedAmount,
+      hasRevisedAmount: hideSensitiveMetadata ? false : cmp.hasRevisedAmount,
+      revisedAmount: hideSensitiveMetadata ? null : cmp.revisedAmount,
+      revisedByRole: hideSensitiveMetadata ? null : cmp.revisedByRole,
+      revisedVersion: hideSensitiveMetadata ? null : cmp.revisedVersion,
+      finalSanctionedAmount: hideSensitiveMetadata
+        ? null
+        : cmp.finalSanctionedAmount,
+      budgetStatus: notesheet.budgetStatus,
+    };
+
+    const milestones: VerificationMilestone[] = [];
+    for (const entry of sortedHistory) {
+      if (entry.action === NotesheetAction.CREATED) {
+        continue;
+      }
+      const hasRevision = Boolean(entry.changeSummary?.changedFields?.length);
+      const isKeyAction =
+        hasRevision ||
+        entry.action === NotesheetAction.APPROVED ||
+        entry.action === NotesheetAction.INWARD_ASSIGNED ||
+        entry.action === NotesheetAction.RETURNED_FOR_REVISION ||
+        entry.action === NotesheetAction.REJECTED ||
+        entry.action === NotesheetAction.HELD ||
+        entry.action === NotesheetAction.RESUBMITTED;
+
+      if (!isKeyAction) {
+        continue;
+      }
+
+      let summaryText: string;
+      if (hideSensitiveMetadata) {
+        if (entry.action === NotesheetAction.APPROVED) {
+          summaryText = 'Final approval & sanction granted [Locked]';
+        } else if (entry.action === NotesheetAction.INWARD_ASSIGNED) {
+          summaryText = notesheet.inwardNumber
+            ? `R.O Inward assigned (${notesheet.inwardNumber})`
+            : 'R.O Inward assigned';
+        } else if (hasRevision) {
+          summaryText = `Revised at v${entry.version} (Protected details)`;
+        } else if (entry.action === NotesheetAction.RESUBMITTED) {
+          summaryText = `Resubmitted as v${entry.version}`;
+        } else if (entry.action === NotesheetAction.RETURNED_FOR_REVISION) {
+          summaryText = 'Returned 1 step back for revision';
+        } else if (entry.action === NotesheetAction.REJECTED) {
+          summaryText = 'Rejected 1 step back at stage';
+        } else {
+          summaryText = 'Workflow stage paused / held';
+        }
+      } else {
+        const readableDiff =
+          hasRevision && entry.changeSummary
+            ? formatChangeSummaryReadable(entry.changeSummary)
+            : '';
+        if (readableDiff) {
+          summaryText = readableDiff;
+        } else if (entry.action === NotesheetAction.APPROVED) {
+          summaryText = 'Final approval & sanction granted [Locked]';
+        } else if (entry.action === NotesheetAction.INWARD_ASSIGNED) {
+          summaryText = notesheet.inwardNumber
+            ? `RO Office assigned inward number ${notesheet.inwardNumber}`
+            : (entry.remarks ?? 'R.O Inward assigned');
+        } else if (entry.action === NotesheetAction.RESUBMITTED) {
+          summaryText = `Resubmitted revised notesheet (v${entry.version})`;
+        } else {
+          const cleanRem = entry.remarks?.trim();
+          const isPlaceholder =
+            !cleanRem ||
+            ['na', 'n/a', 'nil', 'none', '-', '—'].includes(
+              cleanRem.toLowerCase(),
+            );
+          summaryText = isPlaceholder
+            ? entry.action.replace(/_/g, ' ')
+            : cleanRem;
+        }
+      }
+
+      milestones.push({
+        id: entry.id,
+        version: entry.version,
+        action: entry.action,
+        role: entry.fromRole,
+        actorName: hideSensitiveMetadata
+          ? null
+          : (entry.actedByUser?.fullName ?? null),
+        summary: summaryText,
+        actedAt: entry.actedAt,
+        isRevision: hasRevision,
+        isFinalSanction: entry.action === NotesheetAction.APPROVED,
+      });
+    }
+
+    return {
+      verified: true,
+      verificationCode:
+        notesheet.verificationCode ?? notesheet.outwardNumber ?? normalized,
+      outwardNumber: notesheet.outwardNumber,
+      inwardNumber: notesheet.inwardNumber,
+      version: notesheet.version,
+      status: notesheet.status,
+      priority: notesheet.priority,
+      visibility: notesheet.visibility,
+      isConfidentialProtected: hideSensitiveMetadata,
+      notesheetType: notesheet.notesheetType,
+      subject: hideSensitiveMetadata
+        ? notesheet.visibility === NotesheetVisibility.RESTRICTED
+          ? '[Restricted Subject — Sign in to ERP with Authorized Scope to View]'
+          : '[Confidential Subject — Sign in to ERP with Authorized Scope to View]'
+        : notesheet.subject,
+      university: {
+        name: notesheet.university.name,
+        shortName: notesheet.university.shortName,
+        code: notesheet.university.code,
+      },
+      institute: notesheet.institute
+        ? {
+            name: notesheet.institute.name,
+            code: notesheet.institute.code,
+          }
+        : null,
+      department: {
+        name: notesheet.department.name,
+        code: notesheet.department.code,
+      },
+      initiator: {
+        fullName: hideSensitiveMetadata
+          ? '[Protected — Sign in to ERP]'
+          : notesheet.initiatorUser.fullName,
+        designation: hideSensitiveMetadata
+          ? null
+          : notesheet.initiatorUser.designation,
+      },
+      submittedAt: notesheet.submittedAt,
+      completedAt: notesheet.completedAt,
+      financialVerification,
+      approvalSummary: sanitizedApprovalSummary,
+      milestones,
+    };
+  }
+
+  async update(
+    id: number,
+    dto: UpdateNotesheetDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<Notesheet> {
+    await this.dataSource.transaction(async (manager) => {
+      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+
+      if (!EDITABLE_NOTESHEET_STATUSES.has(notesheet.status)) {
+        throw new BadRequestException(
+          `Notesheet cannot be edited in '${notesheet.status}' status`,
+        );
+      }
+
+      if (
+        notesheet.initiatorUserId !== actor.userId &&
+        actor.role !== RoleCode.ADMIN
+      ) {
+        throw new ForbiddenException(
+          'Only the initiator can edit this notesheet',
+        );
+      }
+
+      if (
+        notesheet.status !== NotesheetStatus.DRAFT &&
+        notesheet.currentStepRole !== actor.role &&
+        actor.role !== RoleCode.ADMIN
+      ) {
+        throw new ForbiddenException(
+          'Returned notesheet can only be edited when assigned back to your step',
+        );
+      }
+
+      if (dto.relatedNotesheetId) {
+        if (dto.relatedNotesheetId === notesheet.id) {
+          throw new BadRequestException('A notesheet cannot reference itself');
+        }
+        await this.assertRelatedNotesheetExists(dto.relatedNotesheetId, scope);
+      }
+
+      const oldValues = {
+        subject: notesheet.subject,
+        priority: notesheet.priority,
+        visibility: notesheet.visibility,
+        requestedAmount: notesheet.requestedAmount,
+        status: notesheet.status,
+      };
+
+      let targetDepartmentId = notesheet.departmentId;
+      if (
+        dto.departmentId !== undefined &&
+        (scope.isUniversityWide || scope.isSuperAdmin)
+      ) {
+        await this.loadDepartmentInUniversity(
+          dto.departmentId,
+          scope.universityId,
+          'Department',
+        );
+        targetDepartmentId = dto.departmentId;
+      }
+
+      if (dto.instituteId !== undefined) {
+        if (dto.instituteId !== null) {
+          await this.loadDepartmentInUniversity(
+            dto.instituteId,
+            scope.universityId,
+            'Institute',
+          );
+        }
+        notesheet.instituteId = dto.instituteId;
+      }
+
+      notesheet.departmentId = targetDepartmentId;
+      if (dto.notesheetType !== undefined) notesheet.notesheetType = dto.notesheetType;
+      if (dto.subject !== undefined) notesheet.subject = dto.subject.trim();
+      if (dto.priority !== undefined) notesheet.priority = dto.priority;
+      if (dto.visibility !== undefined) notesheet.visibility = dto.visibility;
+      if (dto.requiredByDate !== undefined) notesheet.requiredByDate = dto.requiredByDate;
+      if (dto.workflowDueDate !== undefined) notesheet.workflowDueDate = dto.workflowDueDate;
+      if (dto.referenceNo !== undefined) {
+        notesheet.referenceNo = dto.referenceNo?.trim() ?? null;
+      }
+      if (dto.relatedNotesheetId !== undefined) {
+        notesheet.relatedNotesheetId = dto.relatedNotesheetId;
+      }
+      if (dto.description !== undefined) notesheet.description = dto.description.trim();
+      if (dto.detailedJustification !== undefined) {
+        notesheet.detailedJustification = dto.detailedJustification.trim();
+      }
+      if (dto.requestedAction !== undefined) {
+        notesheet.requestedAction = dto.requestedAction?.trim() ?? null;
+      }
+      if (dto.routingNotes !== undefined) {
+        notesheet.routingNotes = dto.routingNotes?.trim() ?? null;
+      }
+      if (dto.attachmentUrl !== undefined) {
+        notesheet.attachmentUrl = normalizeOptionalHttpsUrl(dto.attachmentUrl);
+        if (!notesheet.attachmentUrl) {
+          notesheet.attachmentTitle = null;
+        }
+      }
+      if (dto.attachmentTitle !== undefined) {
+        notesheet.attachmentTitle = notesheet.attachmentUrl
+          ? (dto.attachmentTitle?.trim() || null)
+          : null;
+      }
+
+      if (dto.hasFinancialExpenditure !== undefined) {
+        notesheet.hasFinancialExpenditure = dto.hasFinancialExpenditure;
+      }
+      if (dto.budgetHead !== undefined) {
+        notesheet.budgetHead = dto.budgetHead?.trim() ?? null;
+      }
+      if (dto.expenseCategory !== undefined) {
+        notesheet.expenseCategory = dto.expenseCategory?.trim() ?? null;
+      }
+      if (dto.budgetStatus !== undefined) {
+        notesheet.budgetStatus = dto.budgetStatus;
+      }
+
+      const itemRepo = manager.getRepository(NotesheetItem);
+      if (!notesheet.hasFinancialExpenditure) {
+        await itemRepo.softDelete({
+          notesheetId: notesheet.id,
+          universityId: scope.universityId,
+        });
+        notesheet.requestedAmount = null;
+        notesheet.budgetHead = null;
+        notesheet.expenseCategory = null;
+        notesheet.budgetStatus = BudgetStatus.NOT_APPLICABLE;
+        notesheet.fundTransferDetails = null;
+      } else {
+        if (dto.fundTransferDetails !== undefined) {
+          notesheet.fundTransferDetails = this.normalizeFundTransferDetails(
+            dto.fundTransferDetails,
+          );
+        }
+        if (dto.items !== undefined) {
+          await itemRepo.softDelete({
+            notesheetId: notesheet.id,
+            universityId: scope.universityId,
+          });
+          const { builtItems, computedTotal } = this.prepareItems(dto.items);
+          if (builtItems.length > 0) {
+            await itemRepo.save(
+              builtItems.map((item) =>
+                itemRepo.create({
+                  ...item,
+                  universityId: scope.universityId,
+                  notesheetId: notesheet.id,
+                }),
+              ),
+            );
+            notesheet.requestedAmount = computedTotal.toFixed(2);
+          } else {
+            notesheet.requestedAmount =
+              dto.requestedAmount !== undefined && dto.requestedAmount !== null
+                ? dto.requestedAmount.toFixed(2)
+                : '0.00';
+          }
+        } else if (dto.requestedAmount !== undefined) {
+          notesheet.requestedAmount =
+            dto.requestedAmount !== null ? dto.requestedAmount.toFixed(2) : null;
+        }
+      }
+
+      await manager.getRepository(Notesheet).save(notesheet);
+
+      await this.recordHistory(manager, {
+        universityId: scope.universityId,
+        notesheetId: notesheet.id,
+        action: NotesheetAction.UPDATED,
+        fromRole: actor.role,
+        toRole: notesheet.currentStepRole,
+        version: notesheet.version,
+        remarks: 'Notesheet details updated',
+        actedBy: actor.userId,
+      });
+
+      await this.auditService.log(
+        {
+          universityId: scope.universityId,
+          userId: actor.userId,
+          action: AuditAction.UPDATE,
+          tableName: TABLE_NAMES.NOTESHEETS,
+          recordId: notesheet.id,
+          oldValues,
+          newValues: {
+            subject: notesheet.subject,
+            priority: notesheet.priority,
+            visibility: notesheet.visibility,
+            requestedAmount: notesheet.requestedAmount,
+            status: notesheet.status,
+            version: notesheet.version,
+            actorRole: actor.role,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+    });
+
+    return this.findOne(id, scope);
+  }
+
+  async submitDraft(
+    id: number,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<Notesheet> {
+    await this.dataSource.transaction(async (manager) => {
+      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+
+      if (notesheet.status !== NotesheetStatus.DRAFT) {
+        throw new BadRequestException(
+          `Only DRAFT notesheets can be submitted via submit; current status is '${notesheet.status}'`,
+        );
+      }
+
+      if (
+        notesheet.initiatorUserId !== actor.userId &&
+        actor.role !== RoleCode.ADMIN
+      ) {
+        throw new ForbiddenException(
+          'Only the initiator can submit this draft notesheet',
+        );
+      }
+
+      const prefixCode = await this.resolveOutwardPrefixCode(manager, notesheet);
+      const outwardNumber =
+        notesheet.outwardNumber ??
+        (await this.generateOutwardNumber(
+          manager,
+          notesheet.universityId,
+          prefixCode,
+          actor.userId,
+        ));
+
+      const nextStepRole = getInitialSubmissionTarget(actor.role);
+      assertCanRouteToVicePresident(actor.role, nextStepRole);
+      const oldValues = {
+        status: notesheet.status,
+        outwardNumber: notesheet.outwardNumber,
+        inwardNumber: notesheet.inwardNumber,
+        currentStepRole: notesheet.currentStepRole,
+      };
+
+      notesheet.outwardNumber = outwardNumber;
+      notesheet.verificationCode = notesheet.verificationCode ?? outwardNumber;
+      notesheet.status = NotesheetStatus.SUBMITTED;
+      notesheet.currentStepRole = nextStepRole;
+      notesheet.submittedAt = notesheet.submittedAt ?? new Date();
+
+      if (
+        nextStepRole === RoleCode.VICE_PRESIDENT &&
+        actor.role === RoleCode.RO_OFFICE &&
+        !notesheet.inwardNumber
+      ) {
+        await this.assignRoInwardNumber(
+          manager,
+          notesheet,
+          actor.userId,
+          actor.role,
+          notesheet.version,
+        );
+      }
+
+      this.assertInwardBeforeVpForward(notesheet, nextStepRole, actor.role);
+
+      await manager.getRepository(Notesheet).save(notesheet);
+
+      await this.recordHistory(manager, {
+        universityId: notesheet.universityId,
+        notesheetId: notesheet.id,
+        action: NotesheetAction.SUBMITTED,
+        fromRole: actor.role,
+        toRole: nextStepRole,
+        version: notesheet.version,
+        remarks: `Submitted officially with outward number ${outwardNumber}`,
+        actedBy: actor.userId,
+      });
+
+      await this.auditService.log(
+        {
+          universityId: notesheet.universityId,
+          userId: actor.userId,
+          action: AuditAction.WORKFLOW_TRANSITION,
+          tableName: TABLE_NAMES.NOTESHEETS,
+          recordId: notesheet.id,
+          oldValues,
+          newValues: {
+            status: notesheet.status,
+            outwardNumber: notesheet.outwardNumber,
+            currentStepRole: notesheet.currentStepRole,
+            version: notesheet.version,
+            actorRole: actor.role,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+    });
+
+    return this.findOne(id, scope);
+  }
+
+  async performWorkflowAction(
+    id: number,
+    dto: WorkflowActionDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<Notesheet> {
+    if (
+      dto.revisions !== undefined &&
+      dto.action !== WorkflowAction.APPROVE &&
+      dto.action !== WorkflowAction.FORWARD
+    ) {
+      throw new BadRequestException(
+        'Revisions during workflow action are only permitted when approving or endorsing',
+      );
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+      const plan = resolveWorkflowTransition(notesheet, actor, dto);
+
+      const oldValues = {
+        subject: notesheet.subject,
+        status: notesheet.status,
+        currentStepRole: notesheet.currentStepRole,
+        version: notesheet.version,
+        inwardNumber: notesheet.inwardNumber,
+        requestedAmount: notesheet.requestedAmount,
+        sanctionedAmount: notesheet.sanctionedAmount,
+      };
+
+      const revisionResult =
+        dto.action === WorkflowAction.APPROVE ||
+        dto.action === WorkflowAction.FORWARD
+          ? await applyApproverRevisionsAndBuildDiff({
+              manager,
+              notesheet,
+              scope,
+              revisions: dto.revisions,
+              sanctionedAmountInput: dto.sanctionedAmount,
+              isFinalApproval: plan.isFinalApproval,
+            })
+          : {
+              hasRevisions: false,
+              newVersion: plan.nextVersion,
+              changeSummary: null,
+            };
+
+      const effectiveVersion = revisionResult.hasRevisions
+        ? revisionResult.newVersion
+        : plan.nextVersion;
+
+      const manualInward = dto.roInwardNumber?.trim();
+      if (manualInward && actor.role === RoleCode.RO_OFFICE) {
+        await this.assignRoInwardNumber(
+          manager,
+          notesheet,
+          actor.userId,
+          actor.role,
+          effectiveVersion,
+          manualInward,
+        );
+      } else {
+        const needsInwardNumber =
+          plan.requiresInwardNumber ||
+          (plan.nextStepRole === RoleCode.VICE_PRESIDENT &&
+            actor.role === RoleCode.RO_OFFICE &&
+            !notesheet.inwardNumber);
+
+        if (needsInwardNumber) {
+          await this.assignRoInwardNumber(
+            manager,
+            notesheet,
+            actor.userId,
+            actor.role,
+            effectiveVersion,
+          );
+        }
+      }
+
+      this.assertInwardBeforeVpForward(notesheet, plan.nextStepRole, actor.role);
+
+      notesheet.status = plan.nextStatus;
+      notesheet.currentStepRole = plan.nextStepRole;
+      notesheet.version = effectiveVersion;
+
+      if (plan.isFinalApproval) {
+        notesheet.completedAt = new Date();
+        if (notesheet.hasFinancialExpenditure) {
+          if (dto.sanctionedAmount !== undefined) {
+            notesheet.sanctionedAmount = dto.sanctionedAmount.toFixed(2);
+          } else if (notesheet.requestedAmount) {
+            notesheet.sanctionedAmount = notesheet.requestedAmount;
+          }
+          notesheet.budgetStatus = BudgetStatus.APPROVED;
+        }
+      }
+
+      await manager.getRepository(Notesheet).save(notesheet);
+
+      await this.recordHistory(manager, {
+        universityId: notesheet.universityId,
+        notesheetId: notesheet.id,
+        action: plan.historyAction,
+        fromRole: plan.fromRole,
+        toRole: plan.toRole,
+        version: effectiveVersion,
+        remarks: plan.remarks,
+        changeSummary: revisionResult.changeSummary,
+        actedBy: actor.userId,
+      });
+
+      await this.auditService.log(
+        {
+          universityId: notesheet.universityId,
+          userId: actor.userId,
+          action: AuditAction.WORKFLOW_TRANSITION,
+          tableName: TABLE_NAMES.NOTESHEETS,
+          recordId: notesheet.id,
+          oldValues,
+          newValues: {
+            workflowAction: dto.action,
+            actorRole: actor.role,
+            status: notesheet.status,
+            currentStepRole: notesheet.currentStepRole,
+            version: notesheet.version,
+            inwardNumber: notesheet.inwardNumber,
+            requestedAmount: notesheet.requestedAmount,
+            sanctionedAmount: notesheet.sanctionedAmount,
+            revisionApplied: revisionResult.hasRevisions,
+            changeSummary: revisionResult.changeSummary,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+    });
+
+    return this.findOne(id, scope, actor);
+  }
+
+  async softDelete(
+    id: number,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<{ deleted: true; id: number }> {
+    await this.dataSource.transaction(async (manager) => {
+      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+
+      if (notesheet.status !== NotesheetStatus.DRAFT) {
+        throw new BadRequestException(
+          'Only DRAFT notesheets can be soft-deleted; submitted notesheets must remain auditable',
+        );
+      }
+
+      if (
+        notesheet.initiatorUserId !== actor.userId &&
+        actor.role !== RoleCode.ADMIN
+      ) {
+        throw new ForbiddenException(
+          'Only the initiator or an administrator can delete this draft',
+        );
+      }
+
+      await manager.getRepository(Notesheet).softDelete({ id: notesheet.id });
+
+      await this.auditService.log(
+        {
+          universityId: notesheet.universityId,
+          userId: actor.userId,
+          action: AuditAction.SOFT_DELETE,
+          tableName: TABLE_NAMES.NOTESHEETS,
+          recordId: notesheet.id,
+          oldValues: {
+            status: notesheet.status,
+            subject: notesheet.subject,
+          },
+          newValues: {
+            deletedAt: new Date().toISOString(),
+            version: notesheet.version,
+            actorRole: actor.role,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+    });
+
+    return { deleted: true, id };
+  }
+
+  private async generateOutwardNumber(
+    manager: EntityManager,
+    universityId: number,
+    prefixCode: string,
+    actorUserId: number,
+  ): Promise<string> {
+    return this.sequenceService.generateNextNumber(manager, {
+      universityId,
+      sequenceType: SequenceType.OUTWARD,
+      prefix: `${prefixCode}-NOTESHEET`,
+      actorUserId,
+    });
+  }
+
+  async recordRoInward(
+    id: number,
+    dto: RecordRoInwardDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<Notesheet> {
+    if (actor.role !== RoleCode.RO_OFFICE) {
+      throw new ForbiddenException(
+        'Only Registrar Office (RO_OFFICE) can record an R.O Inward Number',
+      );
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
+
+      if (notesheet.status === NotesheetStatus.DRAFT) {
+        throw new BadRequestException(
+          'Draft notesheets must be submitted before an R.O Inward Number can be assigned',
+        );
+      }
+      if (TERMINAL_NOTESHEET_STATUSES.has(notesheet.status)) {
+        throw new BadRequestException(
+          `Cannot modify R.O Inward Number on a notesheet in '${notesheet.status}' status`,
+        );
+      }
+
+      const previousInward = notesheet.inwardNumber;
+      const assigned = await this.assignRoInwardNumber(
+        manager,
+        notesheet,
+        actor.userId,
+        actor.role,
+        notesheet.version,
+        dto.roInwardNumber,
+      );
+
+      if (assigned !== previousInward) {
+        await manager.getRepository(Notesheet).save(notesheet);
+        await this.auditService.log(
+          {
+            universityId: notesheet.universityId,
+            userId: actor.userId,
+            action: AuditAction.UPDATE,
+            tableName: TABLE_NAMES.NOTESHEETS,
+            recordId: notesheet.id,
+            oldValues: { inwardNumber: previousInward },
+            newValues: { inwardNumber: assigned, actorRole: actor.role },
+            ipAddress: meta?.ipAddress ?? null,
+            userAgent: meta?.userAgent ?? null,
+          },
+          manager,
+        );
+      }
+    });
+
+    return this.findOne(id, scope, actor);
+  }
+
+  private async assignRoInwardNumber(
+    manager: EntityManager,
+    notesheet: Notesheet,
+    actorUserId: number,
+    actorRole: RoleCode,
+    version: number,
+    manualInwardNumber?: string,
+  ): Promise<string> {
+    const normalizedManual = manualInwardNumber?.trim().toUpperCase();
+    if (notesheet.inwardNumber) {
+      if (
+        normalizedManual &&
+        normalizedManual !== notesheet.inwardNumber.toUpperCase()
+      ) {
+        throw new BadRequestException(
+          `Notesheet already has R.O Inward Number '${notesheet.inwardNumber}'`,
+        );
+      }
+      return notesheet.inwardNumber;
+    }
+
+    let inwardNumber: string;
+    let sourceLabel = 'generated';
+    if (normalizedManual) {
+      const existing = await manager.getRepository(Notesheet).findOne({
+        where: {
+          universityId: notesheet.universityId,
+          inwardNumber: normalizedManual,
+        },
+        select: ['id'],
+      });
+      if (existing && existing.id !== notesheet.id) {
+        throw new BadRequestException(
+          `R.O Inward Number '${normalizedManual}' is already assigned to another notesheet`,
+        );
+      }
+      inwardNumber = normalizedManual;
+      sourceLabel = 'recorded';
+    } else {
+      const university = await manager
+        .getRepository(University)
+        .findOne({ where: { id: notesheet.universityId } });
+      const universityCode = university?.code ?? 'ERP';
+      inwardNumber = await this.sequenceService.generateNextNumber(manager, {
+        universityId: notesheet.universityId,
+        sequenceType: SequenceType.INWARD,
+        prefix: `${universityCode}-RO-INWARD`,
+        actorUserId,
+      });
+    }
+
+    notesheet.inwardNumber = inwardNumber;
+
+    await this.recordHistory(manager, {
+      universityId: notesheet.universityId,
+      notesheetId: notesheet.id,
+      action: NotesheetAction.INWARD_ASSIGNED,
+      fromRole: actorRole,
+      toRole: actorRole,
+      version,
+      remarks: `RO Office ${sourceLabel} inward number ${inwardNumber}`,
+      actedBy: actorUserId,
+    });
+
+    return inwardNumber;
+  }
+
+  private assertInwardBeforeVpForward(
+    notesheet: Notesheet,
+    targetRole: RoleCode | null,
+    actorRole: RoleCode,
+  ): void {
+    assertCanRouteToVicePresident(actorRole, targetRole);
+    if (
+      targetRole === RoleCode.VICE_PRESIDENT &&
+      actorRole !== RoleCode.VICE_PRESIDENT &&
+      !notesheet.inwardNumber
+    ) {
+      throw new BadRequestException(
+        'Registrar Office (RO_OFFICE) inward number must be assigned before forwarding to VICE_PRESIDENT',
+      );
+    }
+  }
+
+  private async recordHistory(
+    manager: EntityManager,
+    params: {
+      universityId: number;
+      notesheetId: number;
+      action: NotesheetAction;
+      fromRole: RoleCode | null;
+      toRole: RoleCode | null;
+      version: number;
+      remarks: string | null;
+      changeSummary?: NotesheetRevisionChangeSummary | null;
+      actedBy: number;
+    },
+  ): Promise<NotesheetHistory> {
+    const repo = manager.getRepository(NotesheetHistory);
+    return repo.save(
+      repo.create({
+        ...params,
+        changeSummary: params.changeSummary ?? null,
+        actedAt: new Date(),
+      }),
+    );
+  }
+
+  private resolveTargetDepartmentId(
+    requestedDepartmentId: number | undefined,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+  ): number {
+    if (!scope.isUniversityWide && !scope.isSuperAdmin) {
+      return scope.departmentId!;
+    }
+
+    const resolved = requestedDepartmentId ?? actor.departmentId;
+    if (!resolved || resolved <= 0) {
+      throw new BadRequestException(
+        'departmentId is required when user has no default department',
+      );
+    }
+    return resolved;
+  }
+
+  private async loadDepartmentInUniversity(
+    departmentId: number,
+    universityId: number,
+    label: string,
+  ): Promise<Department> {
+    const dept = await this.departmentRepository.findOne({
+      where: { id: departmentId, universityId, isActive: true },
+    });
+    if (!dept) {
+      throw new NotFoundException(
+        `${label} #${departmentId} was not found in your university`,
+      );
+    }
+    return dept;
+  }
+
+  private async resolveInstitute(
+    requestedInstituteId: number | undefined,
+    department: Department,
+    universityId: number,
+  ): Promise<Department | null> {
+    if (requestedInstituteId) {
+      return this.loadDepartmentInUniversity(
+        requestedInstituteId,
+        universityId,
+        'Institute',
+      );
+    }
+    if (department.parentId) {
+      return this.loadDepartmentInUniversity(
+        department.parentId,
+        universityId,
+        'Institute',
+      );
+    }
+    if (department.type === DepartmentType.INSTITUTE) {
+      return department;
+    }
+    return null;
+  }
+
+  private async assertRelatedNotesheetExists(
+    relatedNotesheetId: number,
+    scope: TenantScope,
+  ): Promise<void> {
+    const related = await this.notesheetRepository.findOne({
+      where: { id: relatedNotesheetId, universityId: scope.universityId },
+      select: ['id', 'universityId', 'departmentId', 'visibility'],
+    });
+    if (!related) {
+      throw new NotFoundException(
+        `Related notesheet #${relatedNotesheetId} was not found in your university`,
+      );
+    }
+    assertEntityInScope(scope, related, 'Related notesheet');
+  }
+
+  private normalizeFundTransferDetails(
+    raw: FundTransferDetailsDto | null | undefined,
+  ): FundTransferDetails | null {
+    if (!raw) return null;
+    const cleaned: FundTransferDetails = {
+      beneficiaryName: raw.beneficiaryName?.trim() || null,
+      accountNumber: raw.accountNumber?.trim() || null,
+      accountType: raw.accountType || null,
+      bankBranchName: raw.bankBranchName?.trim() || null,
+      ifscCode: raw.ifscCode?.trim().toUpperCase() || null,
+      purpose: raw.purpose?.trim() || null,
+      concernedPersonContact: raw.concernedPersonContact?.trim() || null,
+      policyRateReference: raw.policyRateReference?.trim() || null,
+    };
+    const hasAnyValue = Object.values(cleaned).some(
+      (val) => val !== null && val !== '',
+    );
+    return hasAnyValue ? cleaned : null;
+  }
+
+  private prepareItems(items: CreateNotesheetItemDto[]): {
+    builtItems: BuiltNotesheetItemRow[];
+    computedTotal: number;
+  } {
+    const { builtItems, breakdown } = buildAndCalculateItems(items);
+    return { builtItems, computedTotal: breakdown.grandTotal };
+  }
+
+  private async lockAndVerifyNotesheet(
+    manager: EntityManager,
+    id: number,
+    scope: TenantScope,
+  ): Promise<Notesheet> {
+    const notesheet = await manager
+      .getRepository(Notesheet)
+      .createQueryBuilder('notesheet')
+      .setLock('pessimistic_write')
+      .where('notesheet.id = :id', { id })
+      .getOne();
+
+    if (!notesheet) {
+      throw new NotFoundException(`Notesheet #${id} not found`);
+    }
+
+    assertEntityInScope(scope, notesheet, 'Notesheet');
+    return notesheet;
+  }
+
+  private async resolveOutwardPrefixCode(
+    manager: EntityManager,
+    notesheet: Notesheet,
+  ): Promise<string> {
+    const targetDeptId = notesheet.instituteId ?? notesheet.departmentId;
+    const dept = await manager
+      .getRepository(Department)
+      .findOne({ where: { id: targetDeptId, universityId: notesheet.universityId } });
+
+    return dept?.code ?? 'NOTESHEET';
+  }
+}

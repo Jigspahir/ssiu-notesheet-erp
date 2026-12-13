@@ -1,0 +1,340 @@
+export type RoleCode =
+  | 'ADMIN'
+  | 'FACULTY'
+  | 'HOD'
+  | 'HOI'
+  | 'RO_OFFICE'
+  | 'VICE_PRESIDENT';
+
+export type DepartmentType = 'INSTITUTE' | 'DEPARTMENT' | 'OFFICE';
+
+export type NotesheetType =
+  | 'ACADEMIC'
+  | 'ADMINISTRATIVE'
+  | 'FINANCIAL'
+  | 'PROCUREMENT'
+  | 'INFRASTRUCTURE'
+  | 'EVENT'
+  | 'REMUNERATION_TA'
+  | 'REIMBURSEMENT_FUND_TRANSFER'
+  | 'GENERAL';
+
+export type NotesheetPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+
+export type NotesheetVisibility = 'NORMAL' | 'CONFIDENTIAL' | 'RESTRICTED';
+
+export type BudgetStatus =
+  | 'NOT_APPLICABLE'
+  | 'SUBJECT_TO_ALLOCATION'
+  | 'ALLOCATED'
+  | 'APPROVED'
+  | 'REJECTED';
+
+export type NotesheetStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'IN_REVIEW'
+  | 'ON_HOLD'
+  | 'CHANGES_REQUESTED'
+  | 'APPROVED'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'CANCELLED';
+
+export type NotesheetAction =
+  | 'CREATED'
+  | 'UPDATED'
+  | 'SUBMITTED'
+  | 'RESUBMITTED'
+  | 'FORWARDED'
+  | 'ENDORSED'
+  | 'APPROVED'
+  | 'HELD'
+  | 'RETURNED_FOR_REVISION'
+  | 'REJECTED'
+  | 'CANCELLED'
+  | 'COMPLETED'
+  | 'INWARD_ASSIGNED'
+  | 'COMMENTED';
+
+export type WorkflowAction =
+  | 'APPROVE'
+  | 'FORWARD'
+  | 'RETURN'
+  | 'REJECT'
+  | 'HOLD'
+  | 'RESUBMIT';
+
+export type AttachmentCategory =
+  | 'FUND_TRANSFER_FORM'
+  | 'TA_DA_HONORARIUM_BILL'
+  | 'CANCELLED_CHEQUE_PASSBOOK'
+  | 'RC_VEHICLE_PROOF'
+  | 'VENDOR_BILL_INVOICE'
+  | 'CHEQUE_RC_PROOF'
+  | 'QUOTATION_1'
+  | 'QUOTATION_2'
+  | 'QUOTATION_3'
+  | 'QUOTATION'
+  | 'SUPPORTING_DOCUMENT'
+  | 'APPROVAL_MEMO'
+  | 'OTHER';
+
+export type NotesheetItemType = 'GENERAL' | 'EXPERT_TA';
+
+export interface AuthenticatedUser {
+  userId: number;
+  role: RoleCode;
+  universityId: number;
+  universityCode?: string | null;
+  universityName?: string | null;
+  departmentId: number | null;
+  departmentCode?: string | null;
+  departmentName?: string | null;
+  email: string;
+  fullName: string;
+}
+
+export interface TenantScope {
+  universityId: number;
+  departmentId: number | null;
+  isUniversityWide: boolean;
+  isSuperAdmin: boolean;
+}
+
+export interface DepartmentOption {
+  id: number;
+  code: string;
+  name: string;
+  type: DepartmentType;
+  parentId?: number | null;
+}
+
+export interface NotesheetItem {
+  id?: number;
+  srNo: number;
+  itemType?: NotesheetItemType;
+  itemDescription: string;
+  qty: string | number;
+  unitLabel?: string | null;
+  unitRate: string | number;
+  expertName?: string | null;
+  expertDetails?: string | null;
+  honorariumAmount?: string | number | null;
+  travelDistanceKm?: string | number | null;
+  taRatePerKm?: string | number | null;
+  taAmount?: string | number | null;
+  totalAmount?: string | number;
+}
+
+export interface NotesheetAttachment {
+  id: number;
+  title: string;
+  fileName: string;
+  category: AttachmentCategory;
+  fileUrl: string | null;
+  storagePath: string | null;
+  mimeType: string | null;
+  fileSize: number | null;
+  uploadedBy: number;
+  uploadedByUser?: { id: number; fullName: string } | null;
+  createdAt: string;
+}
+
+export interface NotesheetRevisionChangeField {
+  field: string;
+  label: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
+}
+
+export interface NotesheetRevisionChangeSummary {
+  previousVersion: number;
+  newVersion: number;
+  changedFields: NotesheetRevisionChangeField[];
+}
+
+export interface NotesheetHistoryEntry {
+  id: number;
+  action: NotesheetAction;
+  fromRole: RoleCode | null;
+  toRole: RoleCode | null;
+  version: number;
+  remarks: string | null;
+  changeSummary?: NotesheetRevisionChangeSummary | null;
+  signatureReference: string | null;
+  actedBy: number;
+  actedByUser?: {
+    id: number;
+    fullName: string;
+    designation?: string | null;
+    role?: { code: RoleCode; name: string } | null;
+  } | null;
+  actedAt: string;
+}
+
+export interface FundTransferDetails {
+  beneficiaryName?: string | null;
+  accountNumber?: string | null;
+  accountType?: 'SB' | 'CB' | null;
+  bankBranchName?: string | null;
+  ifscCode?: string | null;
+  purpose?: string | null;
+  concernedPersonContact?: string | null;
+  policyRateReference?: string | null;
+}
+
+export interface Notesheet {
+  id: number;
+  universityId: number;
+  university?: {
+    id: number;
+    code: string;
+    name: string;
+    shortName?: string | null;
+  } | null;
+  outwardNumber: string | null;
+  inwardNumber: string | null;
+  version: number;
+  instituteId: number | null;
+  institute?: DepartmentOption | null;
+  departmentId: number;
+  department?: DepartmentOption | null;
+  notesheetType: NotesheetType;
+  subject: string;
+  priority: NotesheetPriority;
+  visibility: NotesheetVisibility;
+  requiredByDate: string | null;
+  workflowDueDate: string | null;
+  referenceNo: string | null;
+  relatedNotesheetId: number | null;
+  relatedNotesheet?: Pick<Notesheet, 'id' | 'outwardNumber' | 'subject'> | null;
+  description: string;
+  detailedJustification: string;
+  requestedAction: string | null;
+  routingNotes: string | null;
+  attachmentUrl: string | null;
+  attachmentTitle: string | null;
+  hasFinancialExpenditure: boolean;
+  requestedAmount: string | null;
+  sanctionedAmount: string | null;
+  budgetHead: string | null;
+  expenseCategory: string | null;
+  budgetStatus: BudgetStatus;
+  fundTransferDetails?: FundTransferDetails | null;
+  status: NotesheetStatus;
+  currentStepRole: RoleCode | null;
+  initiatorUserId: number;
+  initiatorUser?: {
+    id: number;
+    fullName: string;
+    email: string;
+    designation?: string | null;
+    role?: { code: RoleCode; name: string } | null;
+  } | null;
+  verificationCode: string | null;
+  submittedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  items?: NotesheetItem[];
+  attachments?: NotesheetAttachment[];
+  history?: NotesheetHistoryEntry[];
+}
+
+export type ApprovalBlockStatus =
+  | 'SIGNED'
+  | 'PENDING'
+  | 'ON_HOLD'
+  | 'RETURNED'
+  | 'REJECTED'
+  | 'SKIPPED';
+
+export interface ApprovalSignatureBlock {
+  stepNumber: number;
+  title: string;
+  role: RoleCode;
+  status: ApprovalBlockStatus;
+  version: number | null;
+  actorName: string | null;
+  actorDesignation: string | null;
+  actedAt: string | null;
+  remarks: string | null;
+  signatureTag: string | null;
+}
+
+export interface VerificationApprovalBlock extends ApprovalSignatureBlock {
+  revisionNote: string | null;
+}
+
+export interface VerificationFinancialSummary {
+  hasFinancialExpenditure: boolean;
+  isProtected: boolean;
+  isFinalSanctioned: boolean;
+  isLocked: boolean;
+  originalRequestedAmount: number | null;
+  hasRevisedAmount: boolean;
+  revisedAmount: number | null;
+  revisedByRole: RoleCode | null;
+  revisedVersion: number | null;
+  finalSanctionedAmount: number | null;
+  budgetStatus: BudgetStatus;
+}
+
+export interface VerificationMilestone {
+  id: number;
+  version: number;
+  action: NotesheetAction;
+  role: RoleCode | null;
+  actorName: string | null;
+  summary: string;
+  actedAt: string;
+  isRevision: boolean;
+  isFinalSanction: boolean;
+}
+
+export interface NotesheetVerificationSummary {
+  verified: true;
+  verificationCode: string;
+  outwardNumber: string | null;
+  inwardNumber: string | null;
+  version: number;
+  status: NotesheetStatus;
+  priority: NotesheetPriority;
+  visibility: NotesheetVisibility;
+  isConfidentialProtected: boolean;
+  notesheetType: NotesheetType;
+  subject: string;
+  university: {
+    name: string;
+    shortName: string | null;
+    code: string;
+  };
+  institute: {
+    name: string;
+    code: string;
+  } | null;
+  department: {
+    name: string;
+    code: string;
+  };
+  initiator: {
+    fullName: string;
+    designation: string | null;
+  };
+  submittedAt: string | null;
+  completedAt: string | null;
+  financialVerification: VerificationFinancialSummary;
+  approvalSummary: VerificationApprovalBlock[];
+  milestones: VerificationMilestone[];
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}

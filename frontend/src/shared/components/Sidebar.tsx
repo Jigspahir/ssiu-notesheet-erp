@@ -1,0 +1,261 @@
+import { Menu, Search, X, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import swarrnimLogo from '../../assets/swarrnim-logo.png';
+import {
+  ROLE_PORTAL_LABELS,
+  SIDEBAR_SECTIONS,
+  type NavItem,
+} from '../../config/navigation.config';
+import type { AuthenticatedUser } from '../../types/notesheet.types';
+
+interface SidebarProps {
+  user: AuthenticatedUser | null;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
+}
+
+export function Sidebar({
+  user,
+  collapsed,
+  onToggleCollapse,
+  mobileOpen,
+  onCloseMobile,
+}: SidebarProps) {
+  const { pathname } = useLocation();
+  const [menuQuery, setMenuQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        !collapsed &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA' &&
+        document.activeElement?.tagName !== 'SELECT'
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [collapsed]);
+
+  const filteredSections = useMemo(() => {
+    const q = menuQuery.trim().toLowerCase();
+    return SIDEBAR_SECTIONS.map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        if (
+          item.allowedRoles &&
+          user &&
+          !item.allowedRoles.includes(user.role)
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          item.label.toLowerCase().includes(q) ||
+          item.keywords?.some((kw) => kw.includes(q))
+        );
+      }),
+    })).filter((section) => section.items.length > 0);
+  }, [menuQuery, user]);
+
+  const isNavItemActive = (item: NavItem, routerIsActive: boolean): boolean => {
+    if (routerIsActive) return true;
+    if (
+      item.id === 'notesheet-queue' &&
+      pathname.startsWith('/notesheets/')
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const renderSidebarBody = (isCollapsed: boolean, isMobileDrawer: boolean) => (
+    <div className="flex h-full flex-col bg-white">
+      {/* Brand + Collapse Header */}
+      <div
+        className={`flex border-b border-slate-200/80 ${
+          isCollapsed
+            ? 'flex-col items-center justify-center gap-1.5 px-2 py-2'
+            : 'h-14 items-center justify-between gap-2 px-3'
+        }`}
+      >
+        {!isCollapsed ? (
+          <Link
+            to="/dashboard"
+            onClick={isMobileDrawer ? onCloseMobile : undefined}
+            title="Swarrnim Startup & Innovation University"
+            className="flex min-w-0 flex-1 items-center"
+          >
+            <img
+              src={swarrnimLogo}
+              alt="Swarrnim Startup & Innovation University"
+              className="h-11 w-auto max-w-[195px] object-contain"
+            />
+          </Link>
+        ) : (
+          <Link
+            to="/dashboard"
+            title="Swarrnim Startup & Innovation University"
+            className="flex h-9 w-9 items-center justify-center overflow-hidden"
+          >
+            <img
+              src={swarrnimLogo}
+              alt="Swarrnim Startup & Innovation University"
+              className="h-full w-full object-cover object-left"
+            />
+          </Link>
+        )}
+
+        {isMobileDrawer ? (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-orange-200 bg-orange-50/60 text-orange-600 transition hover:bg-orange-100"
+          >
+            <Menu className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Quick Search & Active Role Badge */}
+      {!isCollapsed && (
+        <div className="space-y-2 border-b border-slate-100 px-3 py-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={menuQuery}
+              onChange={(e) => setMenuQuery(e.target.value)}
+              placeholder="Search menu..."
+              aria-label="Search sidebar menu"
+              className="w-full rounded-md border border-slate-200 bg-slate-50/70 py-1 pr-7 pl-7.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-orange-400 focus:bg-white focus:outline-none"
+            />
+            {menuQuery ? (
+              <button
+                type="button"
+                onClick={() => setMenuQuery('')}
+                aria-label="Clear search"
+                className="absolute top-1.5 right-2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <kbd className="pointer-events-none absolute top-1.5 right-1.5 rounded border border-slate-200 bg-white px-1 py-0.5 text-[10px] leading-none font-medium text-slate-400">
+                /
+              </kbd>
+            )}
+          </div>
+
+          {user && (
+            <div className="flex items-center justify-center gap-1.5 rounded-md border border-amber-200/90 bg-amber-50/90 px-2.5 py-1 text-[11px] font-bold tracking-wide text-amber-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+              <Zap className="h-3 w-3 text-amber-600" />
+              <span className="truncate">{ROLE_PORTAL_LABELS[user.role]}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Navigation Sections */}
+      <nav
+        aria-label="Sidebar navigation"
+        className="flex-1 space-y-3 overflow-y-auto px-2.5 py-2"
+      >
+        {filteredSections.length === 0 ? (
+          !isCollapsed && (
+            <p className="px-2 py-3 text-center text-xs text-slate-400">
+              No matching menu items
+            </p>
+          )
+        ) : (
+          filteredSections.map((section) => (
+            <div key={section.id} className="space-y-0.5">
+              {!isCollapsed && section.title && (
+                <p className="px-2 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                  {section.title}
+                </p>
+              )}
+
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.id}
+                    to={item.to}
+                    end={item.end}
+                    title={isCollapsed ? item.label : undefined}
+                    onClick={isMobileDrawer ? onCloseMobile : undefined}
+                    className={({ isActive }) => {
+                      const active = isNavItemActive(item, isActive);
+                      return `flex items-center rounded-md text-[13px] leading-tight transition ${
+                        isCollapsed
+                          ? 'justify-center p-2'
+                          : 'gap-2 px-2.5 py-1.5'
+                      } ${
+                        active
+                          ? 'bg-orange-600 font-semibold text-white shadow-xs'
+                          : 'font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                      }`;
+                    }}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {!isCollapsed && (
+                      <span className="truncate">{item.label}</span>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))
+        )}
+      </nav>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop Sticky Sidebar */}
+      <aside
+        className={`hidden shrink-0 border-r border-slate-200 bg-white transition-all duration-200 lg:sticky lg:top-0 lg:block lg:h-screen print:hidden ${
+          collapsed ? 'w-[72px]' : 'w-64'
+        }`}
+      >
+        {renderSidebarBody(collapsed, false)}
+      </aside>
+
+      {/* Mobile Overlay Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden print:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 h-full w-64 border-r border-slate-200 bg-white shadow-xl">
+            {renderSidebarBody(false, true)}
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}

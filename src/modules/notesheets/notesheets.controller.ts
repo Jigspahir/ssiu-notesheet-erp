@@ -1,0 +1,350 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+  UploadedFiles,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import type { Request, Response } from 'express';
+import {
+  MAX_ATTACHMENTS_PER_UPLOAD,
+  MAX_ATTACHMENT_SIZE_BYTES,
+} from '../../common/constants';
+import {
+  CurrentTenantScope,
+  CurrentUser,
+  Public,
+  Roles,
+} from '../../common/decorators';
+import { RoleCode } from '../../common/enums';
+import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
+import { extractRequestMeta } from '../../common/utils';
+import {
+  CreateLinkAttachmentDto,
+  CreateNotesheetDto,
+  ListNotesheetsQueryDto,
+  RecordRoInwardDto,
+  UpdateNotesheetDto,
+  UploadAttachmentsMetaDto,
+  WorkflowActionDto,
+} from './dto';
+import { Notesheet, NotesheetAttachment } from './entities';
+import { sanitizeFileName } from './helpers/attachment-validation.helper';
+import { NotesheetAttachmentsService } from './services/notesheet-attachments.service';
+import { NotesheetPdfService } from './services/notesheet-pdf.service';
+import {
+  NotesheetsService,
+  NotesheetVerificationSummary,
+  PaginatedNotesheetsResult,
+} from './services/notesheets.service';
+
+@Controller('notesheets')
+@Roles(
+  RoleCode.FACULTY,
+  RoleCode.HOD,
+  RoleCode.HOI,
+  RoleCode.RO_OFFICE,
+  RoleCode.VICE_PRESIDENT,
+  RoleCode.ADMIN,
+)
+export class NotesheetsController {
+  constructor(
+    private readonly notesheetsService: NotesheetsService,
+    private readonly attachmentsService: NotesheetAttachmentsService,
+    private readonly pdfService: NotesheetPdfService,
+  ) {}
+
+  @Public()
+  @Get('verify')
+  verifyByQuery(
+    @Query('code') code: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ): Promise<NotesheetVerificationSummary> {
+    return this.notesheetsService.verifyByCode(code ?? '', user);
+  }
+
+  @Public()
+  @Get('verify/:code')
+  verify(
+    @Param('code') code: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ): Promise<NotesheetVerificationSummary> {
+    return this.notesheetsService.verifyByCode(code, user);
+  }
+
+  @Post()
+  @Roles(
+    RoleCode.FACULTY,
+    RoleCode.HOD,
+    RoleCode.HOI,
+    RoleCode.RO_OFFICE,
+    RoleCode.VICE_PRESIDENT,
+    RoleCode.ADMIN,
+  )
+  create(
+    @Body() dto: CreateNotesheetDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Notesheet> {
+    return this.notesheetsService.create(
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Get()
+  findAll(
+    @Query() query: ListNotesheetsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<PaginatedNotesheetsResult> {
+    return this.notesheetsService.findAll(query, user, scope);
+  }
+
+  @Get(':id')
+  findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<Notesheet> {
+    return this.notesheetsService.findOne(id, scope, user);
+  }
+
+  @Get(':id/pdf')
+  async exportPdf(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('combined') combined: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Res() res: Response,
+  ): Promise<void> {
+    const notesheet = await this.notesheetsService.findOne(id, scope, user);
+    const isCombined = combined === 'true' || combined === '1';
+    const pdfBuffer = isCombined
+      ? await this.pdfService.generateCombinedPdfBuffer(notesheet)
+      : await this.pdfService.generatePdfBuffer(notesheet);
+    this.sendPdfResponse(
+      res,
+      notesheet,
+      pdfBuffer,
+      isCombined ? '-combined' : '',
+    );
+  }
+
+  @Get(':id/combined-pdf')
+  async exportCombinedPdf(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Res() res: Response,
+  ): Promise<void> {
+    const notesheet = await this.notesheetsService.findOne(id, scope, user);
+    const pdfBuffer = await this.pdfService.generateCombinedPdfBuffer(notesheet);
+    this.sendPdfResponse(res, notesheet, pdfBuffer, '-combined');
+  }
+
+  private sendPdfResponse(
+    res: Response,
+    notesheet: Notesheet,
+    pdfBuffer: Buffer,
+    suffix: string,
+  ): void {
+    const baseName = sanitizeFileName(
+      `${notesheet.outwardNumber ?? `notesheet-${notesheet.id}`}-v${notesheet.version}${suffix}.pdf`,
+    );
+
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${baseName}"`,
+      'Content-Length': pdfBuffer.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    res.send(pdfBuffer);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateNotesheetDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Notesheet> {
+    return this.notesheetsService.update(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/submit')
+  submitDraft(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Notesheet> {
+    return this.notesheetsService.submitDraft(
+      id,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/ro-inward')
+  @Roles(RoleCode.RO_OFFICE)
+  recordRoInward(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RecordRoInwardDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Notesheet> {
+    return this.notesheetsService.recordRoInward(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/action')
+  performAction(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: WorkflowActionDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Notesheet> {
+    return this.notesheetsService.performWorkflowAction(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Delete(':id')
+  softDelete(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<{ deleted: true; id: number }> {
+    return this.notesheetsService.softDelete(
+      id,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/attachments/upload')
+  @UseInterceptors(
+    FilesInterceptor('files', MAX_ATTACHMENTS_PER_UPLOAD, {
+      limits: { fileSize: MAX_ATTACHMENT_SIZE_BYTES },
+    }),
+  )
+  uploadAttachments(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: Express.Multer.File[],
+    @Body() dto: UploadAttachmentsMetaDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<NotesheetAttachment[]> {
+    return this.attachmentsService.uploadFiles(
+      id,
+      files,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/attachments/link')
+  addLinkAttachment(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateLinkAttachmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<NotesheetAttachment> {
+    return this.attachmentsService.addLink(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Get(':id/attachments/:attachmentId/download')
+  async downloadAttachment(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('attachmentId', ParseIntPipe) attachmentId: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { attachment, buffer, mimeType } =
+      await this.attachmentsService.getAttachmentFile(
+        id,
+        attachmentId,
+        scope,
+        user,
+      );
+    const safeName = sanitizeFileName(attachment.fileName || attachment.title);
+    const allowInlinePreview =
+      mimeType === 'application/pdf' ||
+      mimeType === 'image/jpeg' ||
+      mimeType === 'image/png' ||
+      mimeType === 'image/webp';
+    const disposition = allowInlinePreview ? 'inline' : 'attachment';
+
+    res.set({
+      'Content-Type': mimeType,
+      'Content-Disposition': `${disposition}; filename="${safeName}"`,
+      'Content-Length': buffer.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    res.send(buffer);
+  }
+
+  @Delete(':id/attachments/:attachmentId')
+  removeAttachment(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('attachmentId', ParseIntPipe) attachmentId: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<{ deleted: true; id: number }> {
+    return this.attachmentsService.remove(
+      id,
+      attachmentId,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+}

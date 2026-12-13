@@ -1,0 +1,55 @@
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { TABLE_NAMES } from '../../../common/constants';
+import { BaseTenantEntity } from '../../../common/entities';
+import { Department } from './department.entity';
+import { Role } from './role.entity';
+import { University } from './university.entity';
+
+@Entity({ name: TABLE_NAMES.USERS })
+@Index(['universityId', 'email'], { unique: true })
+@Index(['universityId', 'employeeCode'], { unique: true })
+export class User extends BaseTenantEntity {
+  @ManyToOne(() => University, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'university_id' })
+  university: University;
+
+  @Index()
+  @Column({ name: 'role_id', type: 'int', unsigned: true })
+  roleId: number;
+
+  @ManyToOne(() => Role, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'role_id' })
+  role: Role;
+
+  @Index()
+  @Column({ name: 'department_id', type: 'int', unsigned: true, nullable: true })
+  departmentId: number | null;
+
+  @ManyToOne(() => Department, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'department_id' })
+  department: Department | null;
+
+  @Column({ name: 'employee_code', type: 'varchar', length: 50, nullable: true })
+  employeeCode: string | null;
+
+  @Column({ name: 'full_name', type: 'varchar', length: 150 })
+  fullName: string;
+
+  @Column({ type: 'varchar', length: 255 })
+  email: string;
+
+  @Column({ name: 'password_hash', type: 'varchar', length: 255, select: false })
+  passwordHash: string;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  designation: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  phone: string | null;
+
+  @Column({ name: 'is_active', type: 'boolean', default: true })
+  isActive: boolean;
+
+  @Column({ name: 'last_login_at', type: 'datetime', nullable: true })
+  lastLoginAt: Date | null;
+}

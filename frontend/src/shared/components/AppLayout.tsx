@@ -1,0 +1,117 @@
+import { LogOut, Menu, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { Outlet } from 'react-router-dom';
+import { ROLE_LABELS } from '../../constants/notesheet.constants';
+import { useAuth } from '../../context/AuthContext';
+import {
+  formatDepartmentLabel,
+  formatUniversityLabel,
+} from '../../utils/formatters';
+import { Badge } from './Badge';
+import { Sidebar } from './Sidebar';
+
+const SIDEBAR_STORAGE_KEY = 'erp_sidebar_collapsed';
+
+export function AppLayout() {
+  const { user, scope, logout } = useAuth();
+  const [collapsed, setCollapsed] = useState<boolean>(
+    () => localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true',
+  );
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const toggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      return next;
+    });
+  };
+
+  const universityLabel = user
+    ? user.universityCode || formatUniversityLabel(user)
+    : '';
+  const scopeLabel = user
+    ? scope?.isUniversityWide
+      ? 'All Departments'
+      : formatDepartmentLabel(user)
+    : '';
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
+      <Sidebar
+        user={user}
+        collapsed={collapsed}
+        onToggleCollapse={toggleCollapse}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white print:hidden">
+          <div className="flex h-11 items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                aria-label="Open navigation menu"
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-700 hover:bg-slate-100 lg:hidden"
+              >
+                <Menu className="h-3.5 w-3.5" />
+              </button>
+
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-[12.5px] font-semibold text-slate-900">
+                  Official Notesheet Module
+                </p>
+                {user && (
+                  <p className="truncate text-[11px] text-slate-500">
+                    {universityLabel} &middot; {scopeLabel}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {user && (
+              <div className="flex items-center gap-2.5">
+                <div className="hidden md:block">
+                  <Badge
+                    tone="indigo"
+                    size="xs"
+                    rounded="md"
+                    className="bg-indigo-50/70 py-1 ring-indigo-200/80"
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    {ROLE_LABELS[user.role]}
+                  </Badge>
+                </div>
+
+                <div className="hidden border-r border-slate-200/90 pr-2.5 text-right leading-tight sm:block">
+                  <p className="text-xs font-semibold text-slate-800">
+                    {user.fullName}
+                  </p>
+                  <p className="text-[10.5px] text-slate-500">{user.email}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={logout}
+                  title="Sign out"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 py-4 sm:px-6 print:p-0">
+          <div className="mx-auto max-w-6xl print:max-w-none">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
