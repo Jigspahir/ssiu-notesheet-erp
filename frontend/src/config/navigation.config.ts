@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   FilePenLine,
   LayoutDashboard,
   ScrollText,
@@ -83,6 +84,14 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/logs',
         icon: ScrollText,
         keywords: ['audit', 'history', 'logs', 'changes', 'trail', 'admin'],
+        allowedRoles: ['ADMIN'],
+      },
+      {
+        id: 'admin-reports',
+        label: 'Reports',
+        to: '/admin/reports',
+        icon: BarChart3,
+        keywords: ['reports', 'activity', 'logins', 'usage', 'csv', 'pdf', 'admin'],
         allowedRoles: ['ADMIN'],
       },
       {

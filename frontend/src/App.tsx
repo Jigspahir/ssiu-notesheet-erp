@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   AdminDashboardPage,
   AdminLogsPage,
+  AdminReportsPage,
   AdminSettingsPage,
   AdminUsersPage,
 } from './features/admin';
@@ -119,6 +120,14 @@ export function App() {
               element={
                 <AdminOnlyRoute>
                   <AdminLogsPage />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/reports"
+              element={
+                <AdminOnlyRoute>
+                  <AdminReportsPage />
                 </AdminOnlyRoute>
               }
             />

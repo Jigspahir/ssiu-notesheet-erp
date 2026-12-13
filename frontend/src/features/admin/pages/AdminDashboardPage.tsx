@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Building2,
   History,
   ScrollText,
@@ -10,36 +11,37 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { Badge } from '../../../shared/components';
-import { adminApi, type AdminSystemInfo } from '../api/admin.api';
+import { adminApi, type AdminOverviewResult } from '../api/admin.api';
 import { AdminDepartmentsSettingsPanel } from '../components/AdminDepartmentsSettingsPanel';
 import { AdminLogsPanel } from '../components/AdminLogsPanel';
+import { AdminReportsPanel } from '../components/AdminReportsPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 
-type AdminDashboardTab = 'users' | 'logs' | 'settings';
+type AdminDashboardTab = 'users' | 'logs' | 'reports' | 'settings';
 
 export function AdminDashboardPage() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminDashboardTab>('users');
-  const [systemInfo, setSystemInfo] = useState<AdminSystemInfo | null>(null);
-  const [loadingStats, setLoadingStats] = useState(true);
+  const [overview, setOverview] = useState<AdminOverviewResult | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
 
-  const loadStats = useCallback(async () => {
-    setLoadingStats(true);
+  const loadOverview = useCallback(async () => {
+    setLoadingOverview(true);
     try {
-      const info = await adminApi.getSystemInfo();
-      setSystemInfo(info);
+      const data = await adminApi.getOverview();
+      setOverview(data);
     } catch {
       // Panels below surface detailed errors if API fails
     } finally {
-      setLoadingStats(false);
+      setLoadingOverview(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadStats();
-  }, [loadStats]);
+    void loadOverview();
+  }, [loadOverview]);
 
-  const counts = systemInfo?.counts;
+  const counts = overview?.systemInfo.counts;
 
   const kpis = [
     {
@@ -117,6 +119,13 @@ export function AdminDashboardPage() {
             Audit &amp; History
           </Link>
           <Link
+            to="/admin/reports"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
+            Reports
+          </Link>
+          <Link
             to="/admin/settings"
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
@@ -142,7 +151,7 @@ export function AdminDashboardPage() {
                   {kpi.label}
                 </span>
                 <p className="mt-0.5 text-xl font-extrabold text-slate-900 tabular-nums">
-                  {loadingStats ? '—' : kpi.value}
+                  {loadingOverview ? '—' : kpi.value}
                 </p>
                 <span className="block text-[11px] text-slate-500">
                   {kpi.sub}
@@ -187,6 +196,18 @@ export function AdminDashboardPage() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('reports')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              activeTab === 'reports'
+                ? 'bg-orange-600 text-white shadow-2xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            Reports
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('settings')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
               activeTab === 'settings'
@@ -200,11 +221,22 @@ export function AdminDashboardPage() {
         </div>
 
         {activeTab === 'users' && (
-          <AdminUsersPanel onMutated={() => void loadStats()} />
+          <AdminUsersPanel
+            managedByOverview
+            initialOverview={overview}
+            initialLoading={loadingOverview}
+            onMutated={() => void loadOverview()}
+          />
         )}
         {activeTab === 'logs' && <AdminLogsPanel />}
+        {activeTab === 'reports' && <AdminReportsPanel />}
         {activeTab === 'settings' && (
-          <AdminDepartmentsSettingsPanel onMutated={() => void loadStats()} />
+          <AdminDepartmentsSettingsPanel
+            managedByOverview
+            initialOverview={overview}
+            initialLoading={loadingOverview}
+            onMutated={() => void loadOverview()}
+          />
         )}
       </section>
     </div>

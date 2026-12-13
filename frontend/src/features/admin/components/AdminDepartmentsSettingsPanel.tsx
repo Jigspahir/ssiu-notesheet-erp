@@ -1,5 +1,5 @@
 import { Building2, Plus, ServerCog } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Badge,
   DataGrid,
@@ -10,11 +10,15 @@ import type { DepartmentType } from '../../../types/notesheet.types';
 import {
   adminApi,
   type AdminDepartmentRecord,
+  type AdminOverviewResult,
   type AdminSystemInfo,
 } from '../api/admin.api';
 
 interface AdminDepartmentsSettingsPanelProps {
   onMutated?: () => void;
+  managedByOverview?: boolean;
+  initialOverview?: AdminOverviewResult | null;
+  initialLoading?: boolean;
 }
 
 const INPUT_CLASS =
@@ -22,6 +26,9 @@ const INPUT_CLASS =
 
 export function AdminDepartmentsSettingsPanel({
   onMutated,
+  managedByOverview = false,
+  initialOverview = null,
+  initialLoading = false,
 }: AdminDepartmentsSettingsPanelProps) {
   const [departments, setDepartments] = useState<AdminDepartmentRecord[]>([]);
   const [systemInfo, setSystemInfo] = useState<AdminSystemInfo | null>(null);
@@ -38,6 +45,7 @@ export function AdminDepartmentsSettingsPanel({
     type: 'DEPARTMENT' as DepartmentType,
     parentId: '',
   });
+  const hydratedOverviewRef = useRef(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -61,8 +69,21 @@ export function AdminDepartmentsSettingsPanel({
   }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (managedByOverview && !hydratedOverviewRef.current) {
+      if (initialOverview) {
+        setDepartments(initialOverview.departments);
+        setSystemInfo(initialOverview.systemInfo);
+        setLoading(false);
+        hydratedOverviewRef.current = true;
+      } else {
+        setLoading(initialLoading);
+      }
+      return;
+    }
+    if (!managedByOverview) {
+      void loadData();
+    }
+  }, [initialLoading, initialOverview, loadData, managedByOverview]);
 
   const handleCreateDepartment = async (e: FormEvent) => {
     e.preventDefault();

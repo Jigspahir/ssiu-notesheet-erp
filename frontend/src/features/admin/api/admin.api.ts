@@ -175,7 +175,92 @@ export interface UpdateAdminDepartmentPayload {
   isActive?: boolean;
 }
 
+export type ActivityReportCategory =
+  | 'LOGIN'
+  | 'ADMIN_ACTION'
+  | 'NOTESHEET_CHANGE';
+
+export interface AdminUserLoginSummaryRow {
+  userId: number;
+  fullName: string;
+  email: string;
+  employeeCode: string | null;
+  roleCode: RoleCode | null;
+  roleName: string | null;
+  departmentCode: string | null;
+  departmentName: string | null;
+  isActive: boolean;
+  totalLogins: number;
+  lastLoginAt: string | null;
+  totalChangesLogged: number;
+}
+
+export interface AdminActivityFeedRow {
+  id: string;
+  source: 'audit_logs' | 'notesheet_history';
+  timestamp: string;
+  actorUserId: number | null;
+  actorName: string;
+  actorEmail: string | null;
+  actorRole: RoleCode | null;
+  category: ActivityReportCategory;
+  action: string;
+  targetLabel: string;
+  details: string;
+  notesheetId: number | null;
+  outwardNumber: string | null;
+  ipAddress: string | null;
+}
+
+export interface AdminActivityReportResult {
+  filters: {
+    fromDate: string | null;
+    toDate: string | null;
+    userId: number | null;
+    roleCode: RoleCode | null;
+    actionType: 'ALL' | ActivityReportCategory;
+    search: string | null;
+  };
+  kpis: {
+    totalLoginsInPeriod: number;
+    activeUsersLoggedIn: number;
+    totalChangesLogged: number;
+    topActiveUser: {
+      userId: number;
+      fullName: string;
+      email: string;
+      roleCode: RoleCode | null;
+      activityCount: number;
+      loginCount: number;
+      changeCount: number;
+    } | null;
+  };
+  userLoginSummary: AdminUserLoginSummaryRow[];
+  activityFeed: AdminActivityFeedRow[];
+}
+
+export interface AdminActivityReportParams {
+  fromDate?: string;
+  toDate?: string;
+  userId?: number;
+  roleCode?: RoleCode;
+  actionType?: 'ALL' | ActivityReportCategory;
+  search?: string;
+  limit?: number;
+}
+
+export interface AdminOverviewResult {
+  roles: AdminRoleOption[];
+  departments: AdminDepartmentRecord[];
+  users: PaginatedResponse<AdminUser>;
+  systemInfo: AdminSystemInfo;
+}
+
 export const adminApi = {
+  getOverview(): Promise<AdminOverviewResult> {
+    return apiRequest<AdminOverviewResult>('/admin/overview');
+  },
+
   listUsers(params: {
     search?: string;
     roleId?: number;
@@ -260,5 +345,13 @@ export const adminApi = {
 
   getSystemInfo(): Promise<AdminSystemInfo> {
     return apiRequest<AdminSystemInfo>('/admin/system-info');
+  },
+
+  getActivityReport(
+    params: AdminActivityReportParams = {},
+  ): Promise<AdminActivityReportResult> {
+    return apiRequest<AdminActivityReportResult>('/admin/reports/activity', {
+      query: { ...params },
+    });
   },
 };

@@ -8,7 +8,7 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import {
   Badge,
@@ -21,18 +21,27 @@ import { formatDateTime } from '../../../utils/formatters';
 import {
   adminApi,
   type AdminDepartmentRecord,
+  type AdminOverviewResult,
   type AdminRoleOption,
   type AdminUser,
 } from '../api/admin.api';
 
 interface AdminUsersPanelProps {
   onMutated?: () => void;
+  managedByOverview?: boolean;
+  initialOverview?: AdminOverviewResult | null;
+  initialLoading?: boolean;
 }
 
 const INPUT_CLASS =
   'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none';
 
-export function AdminUsersPanel({ onMutated }: AdminUsersPanelProps) {
+export function AdminUsersPanel({
+  onMutated,
+  managedByOverview = false,
+  initialOverview = null,
+  initialLoading = false,
+}: AdminUsersPanelProps) {
   const { user: currentUser } = useAuth();
 
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -73,22 +82,36 @@ export function AdminUsersPanel({ onMutated }: AdminUsersPanelProps) {
   const [showResetPw, setShowResetPw] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const hydratedOverviewRef = useRef(false);
+
+  const applyRolesAndDepts = useCallback(
+    (roleList: AdminRoleOption[], deptList: AdminDepartmentRecord[]) => {
+      setRoles(roleList);
+      setDepartments(deptList);
+      const facultyRole = roleList.find((r) => r.code === 'FACULTY') ?? roleList[0];
+      if (facultyRole) {
+        setNewUserForm((p) => ({
+          ...p,
+          roleId: p.roleId || String(facultyRole.id),
+        }));
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
+    if (managedByOverview) {
+      if (initialOverview) {
+        applyRolesAndDepts(initialOverview.roles, initialOverview.departments);
+      }
+      return;
+    }
     Promise.all([adminApi.listRoles(), adminApi.listDepartments()])
       .then(([roleList, deptList]) => {
-        setRoles(roleList);
-        setDepartments(deptList);
-        const facultyRole = roleList.find((r) => r.code === 'FACULTY') ?? roleList[0];
-        if (facultyRole) {
-          setNewUserForm((p) => ({
-            ...p,
-            roleId: p.roleId || String(facultyRole.id),
-          }));
-        }
+        applyRolesAndDepts(roleList, deptList);
       })
       .catch(() => {});
-  }, []);
+  }, [applyRolesAndDepts, initialOverview, managedByOverview]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -113,8 +136,37 @@ export function AdminUsersPanel({ onMutated }: AdminUsersPanelProps) {
   }, [deptFilter, page, roleFilter, search, statusFilter]);
 
   useEffect(() => {
+    const isDefaultQuery =
+      !search.trim() &&
+      !roleFilter &&
+      !deptFilter &&
+      statusFilter === '' &&
+      page === 1;
+
+    if (managedByOverview && isDefaultQuery && !hydratedOverviewRef.current) {
+      if (initialOverview) {
+        setUsers(initialOverview.users.data);
+        setMeta(initialOverview.users.meta);
+        setLoading(false);
+        hydratedOverviewRef.current = true;
+      } else {
+        setLoading(initialLoading);
+      }
+      return;
+    }
+
     void loadUsers();
-  }, [loadUsers]);
+  }, [
+    deptFilter,
+    initialLoading,
+    initialOverview,
+    loadUsers,
+    managedByOverview,
+    page,
+    roleFilter,
+    search,
+    statusFilter,
+  ]);
 
   const handleQuickPatch = async (
     target: AdminUser,

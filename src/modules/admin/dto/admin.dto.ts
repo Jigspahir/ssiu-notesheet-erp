@@ -1,8 +1,10 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -17,6 +19,7 @@ import {
   AuditAction,
   DepartmentType,
   NotesheetAction,
+  RoleCode,
 } from '../../../common/enums';
 
 export class ListAdminUsersQueryDto {
@@ -265,4 +268,40 @@ export class ListAdminNotesheetHistoryQueryDto {
   @Min(1)
   @Max(100)
   limit?: number = 25;
+}
+
+export class GetAdminActivityReportQueryDto {
+  @IsOptional()
+  @IsDateString()
+  fromDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  toDate?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  userId?: number;
+
+  @IsOptional()
+  @IsEnum(RoleCode)
+  roleCode?: RoleCode;
+
+  @IsOptional()
+  @IsIn(['ALL', 'LOGIN', 'ADMIN_ACTION', 'NOTESHEET_CHANGE'])
+  actionType?: 'ALL' | 'LOGIN' | 'ADMIN_ACTION' | 'NOTESHEET_CHANGE' = 'ALL';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  search?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  limit?: number = 200;
 }

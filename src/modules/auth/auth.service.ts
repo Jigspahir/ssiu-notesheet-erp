@@ -50,7 +50,12 @@ export class AuthService {
           tableName: TABLE_NAMES.USERS,
           recordId: user.id,
           oldValues: { lastLoginAt: user.lastLoginAt },
-          newValues: { lastLoginAt: now },
+          newValues: {
+            lastLoginAt: now,
+            email: user.email,
+            roleCode: user.role.code,
+            universityCode: user.university.code,
+          },
           ipAddress: meta?.ipAddress ?? null,
           userAgent: meta?.userAgent ?? null,
         },

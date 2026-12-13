@@ -16,6 +16,8 @@ import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
 import { extractRequestMeta } from '../../common/utils';
 import { Department, Role } from '../core/entities';
 import {
+  AdminActivityReportResult,
+  AdminOverviewResult,
   AdminSafeUser,
   AdminService,
   PaginatedAdminResult,
@@ -23,6 +25,7 @@ import {
 import {
   CreateAdminDepartmentDto,
   CreateAdminUserDto,
+  GetAdminActivityReportQueryDto,
   ListAdminAuditLogsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
   ListAdminUsersQueryDto,
@@ -34,6 +37,13 @@ import {
 @Roles(RoleCode.ADMIN)
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
+
+  @Get('overview')
+  getOverview(
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<AdminOverviewResult> {
+    return this.adminService.getOverview(scope);
+  }
 
   @Get('users')
   listUsers(
@@ -140,5 +150,13 @@ export class AdminController {
     @CurrentTenantScope() scope: TenantScope,
   ): Promise<Record<string, unknown>> {
     return this.adminService.getSystemInfo(scope);
+  }
+
+  @Get('reports/activity')
+  getActivityReport(
+    @Query() query: GetAdminActivityReportQueryDto,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<AdminActivityReportResult> {
+    return this.adminService.getActivityReport(query, scope);
   }
 }

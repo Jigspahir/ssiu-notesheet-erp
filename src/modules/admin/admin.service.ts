@@ -28,15 +28,88 @@ import {
   User,
 } from '../core/entities';
 import { Notesheet, NotesheetHistory } from '../notesheets/entities';
+import { formatChangeSummaryReadable } from '../notesheets/helpers/notesheet-approval.helper';
 import {
   CreateAdminDepartmentDto,
   CreateAdminUserDto,
+  GetAdminActivityReportQueryDto,
   ListAdminAuditLogsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
   ListAdminUsersQueryDto,
   UpdateAdminDepartmentDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
+
+export type ActivityReportCategory =
+  | 'LOGIN'
+  | 'ADMIN_ACTION'
+  | 'NOTESHEET_CHANGE';
+
+export interface AdminUserLoginSummaryRow {
+  userId: number;
+  fullName: string;
+  email: string;
+  employeeCode: string | null;
+  roleCode: RoleCode | null;
+  roleName: string | null;
+  departmentCode: string | null;
+  departmentName: string | null;
+  isActive: boolean;
+  totalLogins: number;
+  lastLoginAt: Date | null;
+  totalChangesLogged: number;
+}
+
+export interface AdminActivityFeedRow {
+  id: string;
+  source: 'audit_logs' | 'notesheet_history';
+  timestamp: Date;
+  actorUserId: number | null;
+  actorName: string;
+  actorEmail: string | null;
+  actorRole: RoleCode | null;
+  category: ActivityReportCategory;
+  action: string;
+  targetLabel: string;
+  details: string;
+  notesheetId: number | null;
+  outwardNumber: string | null;
+  ipAddress: string | null;
+}
+
+export interface AdminActivityReportResult {
+  filters: {
+    fromDate: string | null;
+    toDate: string | null;
+    userId: number | null;
+    roleCode: RoleCode | null;
+    actionType: 'ALL' | ActivityReportCategory;
+    search: string | null;
+  };
+  kpis: {
+    totalLoginsInPeriod: number;
+    activeUsersLoggedIn: number;
+    totalChangesLogged: number;
+    topActiveUser: {
+      userId: number;
+      fullName: string;
+      email: string;
+      roleCode: RoleCode | null;
+      activityCount: number;
+      loginCount: number;
+      changeCount: number;
+    } | null;
+  };
+  userLoginSummary: AdminUserLoginSummaryRow[];
+  activityFeed: AdminActivityFeedRow[];
+}
+
+export interface AdminOverviewResult {
+  roles: Role[];
+  departments: Department[];
+  users: PaginatedAdminResult<AdminSafeUser>;
+  systemInfo: Record<string, unknown>;
+}
 
 export interface AdminSafeUser {
   id: number;
@@ -799,6 +872,383 @@ export class AdminService {
         jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '8h',
         maxAttachmentSizeMb: 25,
       },
+    };
+  }
+
+  private parseDateBound(raw?: string, isEnd = false): Date | null {
+    const trimmed = raw?.trim();
+    if (!trimmed) return null;
+    const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(trimmed);
+    const parsed = isDateOnly
+      ? new Date(`${trimmed}T${isEnd ? '23:59:59.999' : '00:00:00.000'}Z`)
+      : new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException(`Invalid date filter '${trimmed}'`);
+    }
+    return parsed;
+  }
+
+  private formatAuditDetails(row: AuditLog): string {
+    if (row.action === AuditAction.LOGIN) {
+      const parts: string[] = [];
+      if (row.ipAddress) parts.push(`IP: ${row.ipAddress}`);
+      if (row.userAgent) parts.push(`Client: ${row.userAgent.slice(0, 60)}`);
+      return parts.length > 0 ? parts.join(' · ') : 'Signed in to ERP';
+    }
+
+    const oldVals = row.oldValues ?? {};
+    const newVals = row.newValues ?? {};
+    const keys = Array.from(
+      new Set([...Object.keys(oldVals), ...Object.keys(newVals)]),
+    );
+    if (keys.length === 0) return '—';
+
+    const stringify = (val: unknown): string => {
+      if (val === null || val === undefined || val === '') return '—';
+      if (typeof val === 'boolean') return val ? 'true' : 'false';
+      if (typeof val === 'object') return JSON.stringify(val);
+      return String(val);
+    };
+
+    if (row.oldValues && row.newValues) {
+      const diffs = keys
+        .filter(
+          (k) => JSON.stringify(oldVals[k]) !== JSON.stringify(newVals[k]),
+        )
+        .map((k) => `${k}: ${stringify(oldVals[k])} -> ${stringify(newVals[k])}`);
+      if (diffs.length > 0) return diffs.slice(0, 5).join(' | ');
+    }
+
+    return keys
+      .slice(0, 5)
+      .map((k) => `${k}: ${stringify(newVals[k] ?? oldVals[k])}`)
+      .join(' | ');
+  }
+
+  async getActivityReport(
+    query: GetAdminActivityReportQueryDto,
+    scope: TenantScope,
+  ): Promise<AdminActivityReportResult> {
+    const fromBound = this.parseDateBound(query.fromDate, false);
+    const toBound = this.parseDateBound(query.toDate, true);
+    if (fromBound && toBound && fromBound.getTime() > toBound.getTime()) {
+      throw new BadRequestException(
+        'fromDate must be earlier than or equal to toDate',
+      );
+    }
+
+    const actionType = query.actionType ?? 'ALL';
+    const feedLimit = query.limit ?? 200;
+    const normalizedSearch = query.search?.trim().toLowerCase() || '';
+
+    const userQb = this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.role', 'role')
+      .leftJoinAndSelect('user.department', 'department')
+      .where('user.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+
+    if (query.userId) {
+      userQb.andWhere('user.id = :userId', { userId: query.userId });
+    }
+    if (query.roleCode) {
+      userQb.andWhere('role.code = :roleCode', { roleCode: query.roleCode });
+    }
+    userQb.orderBy('user.id', 'ASC');
+
+    const auditQb = this.auditLogRepository
+      .createQueryBuilder('audit')
+      .leftJoin('audit.actorUser', 'actor')
+      .leftJoin('actor.role', 'actorRole')
+      .addSelect([
+        'actor.id',
+        'actor.fullName',
+        'actor.email',
+        'actorRole.code',
+      ])
+      .where('audit.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+
+    if (fromBound) {
+      auditQb.andWhere('audit.createdAt >= :fromBound', { fromBound });
+    }
+    if (toBound) {
+      auditQb.andWhere('audit.createdAt <= :toBound', { toBound });
+    }
+    if (query.userId) {
+      auditQb.andWhere('audit.actorUserId = :userId', { userId: query.userId });
+    }
+    if (query.roleCode) {
+      auditQb.andWhere('actorRole.code = :roleCode', {
+        roleCode: query.roleCode,
+      });
+    }
+    auditQb.orderBy('audit.createdAt', 'DESC').addOrderBy('audit.id', 'DESC');
+
+    const historyQb = this.historyRepository
+      .createQueryBuilder('history')
+      .leftJoin('history.notesheet', 'notesheet')
+      .leftJoin('history.actedByUser', 'actor')
+      .leftJoin('actor.role', 'actorRole')
+      .addSelect([
+        'notesheet.id',
+        'notesheet.outwardNumber',
+        'notesheet.subject',
+        'actor.id',
+        'actor.fullName',
+        'actor.email',
+        'actorRole.code',
+      ])
+      .where('history.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+
+    if (fromBound) {
+      historyQb.andWhere('history.actedAt >= :fromBound', { fromBound });
+    }
+    if (toBound) {
+      historyQb.andWhere('history.actedAt <= :toBound', { toBound });
+    }
+    if (query.userId) {
+      historyQb.andWhere('history.actedBy = :userId', { userId: query.userId });
+    }
+    if (query.roleCode) {
+      historyQb.andWhere('actorRole.code = :roleCode', {
+        roleCode: query.roleCode,
+      });
+    }
+    historyQb.orderBy('history.actedAt', 'DESC').addOrderBy('history.id', 'DESC');
+
+    const [users, auditRows, historyRows] = await Promise.all([
+      userQb.getMany(),
+      auditQb.getMany(),
+      historyQb.getMany(),
+    ]);
+
+    const loginCountByUser = new Map<number, number>();
+    const lastLoginInPeriodByUser = new Map<number, Date>();
+    const changeCountByUser = new Map<number, number>();
+    const allFeedRows: AdminActivityFeedRow[] = [];
+
+    for (const row of auditRows) {
+      if (row.action === AuditAction.WORKFLOW_TRANSITION) {
+        // Notesheet workflow transitions are surfaced with full diffs via notesheet_history below.
+        continue;
+      }
+
+      const category: ActivityReportCategory =
+        row.action === AuditAction.LOGIN
+          ? 'LOGIN'
+          : row.entityName.startsWith('notesheet')
+            ? 'NOTESHEET_CHANGE'
+            : 'ADMIN_ACTION';
+
+      if (row.actorUserId) {
+        if (category === 'LOGIN') {
+          loginCountByUser.set(
+            row.actorUserId,
+            (loginCountByUser.get(row.actorUserId) ?? 0) + 1,
+          );
+          const prevLast = lastLoginInPeriodByUser.get(row.actorUserId);
+          if (!prevLast || row.createdAt > prevLast) {
+            lastLoginInPeriodByUser.set(row.actorUserId, row.createdAt);
+          }
+        } else {
+          changeCountByUser.set(
+            row.actorUserId,
+            (changeCountByUser.get(row.actorUserId) ?? 0) + 1,
+          );
+        }
+      }
+
+      allFeedRows.push({
+        id: `audit-${row.id}`,
+        source: 'audit_logs',
+        timestamp: row.createdAt,
+        actorUserId: row.actorUserId,
+        actorName: row.actorUser?.fullName ?? 'System',
+        actorEmail: row.actorUser?.email ?? null,
+        actorRole: row.actorUser?.role?.code ?? null,
+        category,
+        action: row.action,
+        targetLabel:
+          category === 'LOGIN'
+            ? 'ERP Session'
+            : `${row.entityName} #${row.entityId}`,
+        details: this.formatAuditDetails(row),
+        notesheetId:
+          row.entityName === TABLE_NAMES.NOTESHEETS && Number(row.entityId) > 0
+            ? Number(row.entityId)
+            : null,
+        outwardNumber: null,
+        ipAddress: row.ipAddress,
+      });
+    }
+
+    for (const row of historyRows) {
+      if (row.actedBy) {
+        changeCountByUser.set(
+          row.actedBy,
+          (changeCountByUser.get(row.actedBy) ?? 0) + 1,
+        );
+      }
+
+      const diffText = row.changeSummary?.changedFields?.length
+        ? formatChangeSummaryReadable(row.changeSummary)
+        : null;
+      const routeText =
+        row.fromRole || row.toRole
+          ? `${row.fromRole ?? '—'} -> ${row.toRole ?? '—'}`
+          : null;
+      const detailParts = [
+        routeText ? `Stage: ${routeText}` : null,
+        diffText,
+        row.remarks?.trim() ? `Remarks: ${row.remarks.trim()}` : null,
+      ].filter(Boolean);
+
+      allFeedRows.push({
+        id: `history-${row.id}`,
+        source: 'notesheet_history',
+        timestamp: row.actedAt,
+        actorUserId: row.actedBy,
+        actorName: row.actedByUser?.fullName ?? `User #${row.actedBy}`,
+        actorEmail: row.actedByUser?.email ?? null,
+        actorRole: row.actedByUser?.role?.code ?? null,
+        category: 'NOTESHEET_CHANGE',
+        action: row.action,
+        targetLabel: row.notesheet?.outwardNumber
+          ? `${row.notesheet.outwardNumber} (v${row.version})`
+          : `Notesheet #${row.notesheetId} (v${row.version})`,
+        details:
+          detailParts.length > 0
+            ? detailParts.join(' | ')
+            : row.notesheet?.subject ?? 'Workflow update',
+        notesheetId: row.notesheetId,
+        outwardNumber: row.notesheet?.outwardNumber ?? null,
+        ipAddress: null,
+      });
+    }
+
+    const filteredFeed = allFeedRows
+      .filter((entry) => {
+        if (actionType !== 'ALL' && entry.category !== actionType) {
+          return false;
+        }
+        if (!normalizedSearch) return true;
+        return (
+          entry.actorName.toLowerCase().includes(normalizedSearch) ||
+          (entry.actorEmail ?? '').toLowerCase().includes(normalizedSearch) ||
+          entry.action.toLowerCase().includes(normalizedSearch) ||
+          entry.targetLabel.toLowerCase().includes(normalizedSearch) ||
+          entry.details.toLowerCase().includes(normalizedSearch) ||
+          (entry.outwardNumber ?? '').toLowerCase().includes(normalizedSearch)
+        );
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+      );
+
+    const userLoginSummary: AdminUserLoginSummaryRow[] = users
+      .filter((u) => {
+        if (!normalizedSearch) return true;
+        return (
+          u.fullName.toLowerCase().includes(normalizedSearch) ||
+          u.email.toLowerCase().includes(normalizedSearch) ||
+          (u.employeeCode ?? '').toLowerCase().includes(normalizedSearch) ||
+          (u.role?.code ?? '').toLowerCase().includes(normalizedSearch) ||
+          (u.department?.code ?? '').toLowerCase().includes(normalizedSearch) ||
+          (u.department?.name ?? '').toLowerCase().includes(normalizedSearch)
+        );
+      })
+      .map((u) => ({
+        userId: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        employeeCode: u.employeeCode,
+        roleCode: u.role?.code ?? null,
+        roleName: u.role?.name ?? null,
+        departmentCode: u.department?.code ?? null,
+        departmentName: u.department?.name ?? null,
+        isActive: u.isActive,
+        totalLogins: loginCountByUser.get(u.id) ?? 0,
+        lastLoginAt: lastLoginInPeriodByUser.get(u.id) ?? u.lastLoginAt,
+        totalChangesLogged: changeCountByUser.get(u.id) ?? 0,
+      }))
+      .sort(
+        (a, b) =>
+          b.totalLogins +
+            b.totalChangesLogged -
+            (a.totalLogins + a.totalChangesLogged) || a.userId - b.userId,
+      );
+
+    const totalLoginsInPeriod = filteredFeed.filter(
+      (r) => r.category === 'LOGIN',
+    ).length;
+    const totalChangesLogged = filteredFeed.filter(
+      (r) => r.category !== 'LOGIN',
+    ).length;
+    const activeUsersLoggedIn = users.filter(
+      (u) => u.isActive && (loginCountByUser.get(u.id) ?? 0) > 0,
+    ).length;
+
+    let topActiveUser: AdminActivityReportResult['kpis']['topActiveUser'] =
+      null;
+    for (const u of users) {
+      const loginCount = loginCountByUser.get(u.id) ?? 0;
+      const changeCount = changeCountByUser.get(u.id) ?? 0;
+      const activityCount = loginCount + changeCount;
+      if (
+        activityCount > 0 &&
+        (!topActiveUser || activityCount > topActiveUser.activityCount)
+      ) {
+        topActiveUser = {
+          userId: u.id,
+          fullName: u.fullName,
+          email: u.email,
+          roleCode: u.role?.code ?? null,
+          activityCount,
+          loginCount,
+          changeCount,
+        };
+      }
+    }
+
+    return {
+      filters: {
+        fromDate: query.fromDate ?? null,
+        toDate: query.toDate ?? null,
+        userId: query.userId ?? null,
+        roleCode: query.roleCode ?? null,
+        actionType,
+        search: query.search?.trim() || null,
+      },
+      kpis: {
+        totalLoginsInPeriod,
+        activeUsersLoggedIn,
+        totalChangesLogged,
+        topActiveUser,
+      },
+      userLoginSummary,
+      activityFeed: filteredFeed.slice(0, feedLimit),
+    };
+  }
+
+  async getOverview(scope: TenantScope): Promise<AdminOverviewResult> {
+    const [roles, departments, users, systemInfo] = await Promise.all([
+      this.listRoles(scope),
+      this.listDepartments(scope),
+      this.listUsers({ page: 1, limit: 25 }, scope),
+      this.getSystemInfo(scope),
+    ]);
+
+    return {
+      roles,
+      departments,
+      users,
+      systemInfo,
     };
   }
 }
