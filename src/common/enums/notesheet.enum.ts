@@ -93,4 +93,5 @@ export enum NotesheetItemType {
 export enum SequenceType {
   OUTWARD = 'OUTWARD',
   INWARD = 'INWARD',
+  TICKET = 'TICKET',
 }

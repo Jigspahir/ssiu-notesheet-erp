@@ -33,6 +33,7 @@ import {
   AuditLog,
   Department,
   ProfileChangeRequest,
+  ProfileChangeRequestCategory,
   ProfileChangeRequestStatus,
   Role,
   University,
@@ -50,6 +51,7 @@ import {
   ListAdminNotesheetHistoryQueryDto,
   ListAdminProfileChangeRequestsQueryDto,
   ListAdminUsersQueryDto,
+  GetAdminTicketsWorkReportQueryDto,
   UpdateAdminDepartmentDto,
   UpdateAdminProfileChangeRequestDto,
   UpdateAdminUserDto,
@@ -119,6 +121,45 @@ export interface AdminActivityReportResult {
   activityFeed: AdminActivityFeedRow[];
 }
 
+export interface AdminItMemberWorkRow {
+  assigneeUserId: number | null;
+  fullName: string;
+  email: string | null;
+  roleCode: RoleCode | null;
+  totalAssigned: number;
+  openCount: number;
+  inProgressCount: number;
+  resolvedCount: number;
+  rejectedCount: number;
+  avgResolutionHours: number | null;
+  byCategory: Record<ProfileChangeRequestCategory, number>;
+}
+
+export interface AdminTicketsWorkReportResult {
+  filters: {
+    fromDate: string | null;
+    toDate: string | null;
+    assignedToUserId: number | null;
+    category: string | null;
+  };
+  kpis: {
+    totalTickets: number;
+    openTickets: number;
+    inProgressTickets: number;
+    resolvedTickets: number;
+    rejectedTickets: number;
+    unassignedTickets: number;
+    avgResolutionHours: number | null;
+  };
+  memberSummary: AdminItMemberWorkRow[];
+  categoryBreakdown: Array<{
+    category: string;
+    total: number;
+    resolved: number;
+    pending: number;
+  }>;
+}
+
 export interface AdminOverviewResult {
   roles: Role[];
   departments: Department[];
@@ -145,10 +186,16 @@ export interface AdminSafeUser {
   assignmentEffectiveFrom: Date | null;
   canViewPriorHistory: boolean;
   employeeCode: string | null;
+  enrollmentNo: string | null;
   fullName: string;
   email: string;
   designation: string | null;
+  program: string | null;
   phone: string | null;
+  mobileNumber: string | null;
+  photoUrl: string | null;
+  gender: string | null;
+  bloodGroup: string | null;
   isActive: boolean;
   lastLoginAt: Date | null;
   createdAt: Date;
@@ -226,10 +273,16 @@ export class AdminService {
       assignmentEffectiveFrom: user.assignmentEffectiveFrom ?? user.createdAt ?? null,
       canViewPriorHistory: Boolean(user.canViewPriorHistory),
       employeeCode: user.employeeCode,
+      enrollmentNo: user.enrollmentNo,
       fullName: user.fullName,
       email: user.email,
       designation: user.designation,
+      program: user.program,
       phone: user.phone,
+      mobileNumber: user.mobileNumber ?? user.phone ?? null,
+      photoUrl: user.photoUrl,
+      gender: user.gender,
+      bloodGroup: user.bloodGroup,
       isActive: user.isActive,
       lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,
@@ -446,11 +499,17 @@ export class AdminService {
           assignmentEffectiveFrom: now,
           canViewPriorHistory: dto.canViewPriorHistory ?? false,
           employeeCode,
+          enrollmentNo: dto.enrollmentNo?.trim() || null,
           fullName: dto.fullName.trim(),
           email,
           passwordHash,
           designation: dto.designation?.trim() || null,
+          program: dto.program?.trim() || null,
           phone: dto.phone?.trim() || null,
+          mobileNumber: dto.mobileNumber?.trim() || dto.phone?.trim() || null,
+          photoUrl: dto.photoUrl?.trim() || null,
+          gender: dto.gender?.trim() || null,
+          bloodGroup: dto.bloodGroup?.trim() || null,
           isActive: dto.isActive ?? true,
         }),
       );
@@ -685,6 +744,12 @@ export class AdminService {
         assignmentEffectiveFrom: user.assignmentEffectiveFrom,
         canViewPriorHistory: Boolean(user.canViewPriorHistory),
         designation: user.designation,
+        mobileNumber: user.mobileNumber ?? user.phone ?? null,
+        enrollmentNo: user.enrollmentNo,
+        program: user.program,
+        gender: user.gender,
+        bloodGroup: user.bloodGroup,
+        photoUrl: user.photoUrl,
         isActive: user.isActive,
       };
 
@@ -715,6 +780,24 @@ export class AdminService {
       }
       if (dto.phone !== undefined) {
         user.phone = dto.phone?.trim() || null;
+      }
+      if (dto.mobileNumber !== undefined) {
+        user.mobileNumber = dto.mobileNumber?.trim() || null;
+      }
+      if (dto.photoUrl !== undefined) {
+        user.photoUrl = dto.photoUrl?.trim() || null;
+      }
+      if (dto.enrollmentNo !== undefined) {
+        user.enrollmentNo = dto.enrollmentNo?.trim() || null;
+      }
+      if (dto.program !== undefined) {
+        user.program = dto.program?.trim() || null;
+      }
+      if (dto.gender !== undefined) {
+        user.gender = dto.gender?.trim() || null;
+      }
+      if (dto.bloodGroup !== undefined) {
+        user.bloodGroup = dto.bloodGroup?.trim() || null;
       }
       if (dto.isActive !== undefined) {
         user.isActive = dto.isActive;
@@ -783,6 +866,12 @@ export class AdminService {
             assignmentEffectiveFrom: user.assignmentEffectiveFrom,
             canViewPriorHistory: Boolean(user.canViewPriorHistory),
             designation: user.designation,
+            mobileNumber: user.mobileNumber,
+            enrollmentNo: user.enrollmentNo,
+            program: user.program,
+            gender: user.gender,
+            bloodGroup: user.bloodGroup,
+            photoUrl: user.photoUrl,
             isActive: user.isActive,
             passwordReset: Boolean(dto.password),
           },
@@ -1629,6 +1718,7 @@ export class AdminService {
       .leftJoinAndSelect('user.institute', 'institute')
       .leftJoinAndSelect('user.department', 'department')
       .leftJoinAndSelect('user.office', 'office')
+      .leftJoinAndSelect('req.assignedToUser', 'assignedToUser')
       .leftJoinAndSelect('req.reviewedByUser', 'reviewedByUser')
       .where('req.universityId = :universityId', {
         universityId: scope.universityId,
@@ -1637,8 +1727,44 @@ export class AdminService {
     if (query.status) {
       qb.andWhere('req.status = :status', { status: query.status });
     }
+    if (query.category) {
+      qb.andWhere('req.requestCategory = :category', {
+        category: query.category,
+      });
+    }
+    if (query.assignedToUserId) {
+      qb.andWhere('req.assignedToUserId = :assignedToUserId', {
+        assignedToUserId: query.assignedToUserId,
+      });
+    }
+    if (query.fromDate) {
+      const from = new Date(query.fromDate);
+      if (!Number.isNaN(from.getTime())) {
+        qb.andWhere('req.createdAt >= :fromDate', { fromDate: from });
+      }
+    }
+    if (query.toDate) {
+      const to = new Date(query.toDate);
+      if (!Number.isNaN(to.getTime())) {
+        if (query.toDate.length <= 10) {
+          to.setHours(23, 59, 59, 999);
+        }
+        qb.andWhere('req.createdAt <= :toDate', { toDate: to });
+      }
+    }
+    if (query.search?.trim()) {
+      const search = `%${escapeLikePattern(query.search.trim())}%`;
+      qb.andWhere(
+        "(req.ticketCode LIKE :search ESCAPE '\\\\' OR req.requestedDetails LIKE :search ESCAPE '\\\\' OR req.reason LIKE :search ESCAPE '\\\\' OR user.fullName LIKE :search ESCAPE '\\\\' OR user.email LIKE :search ESCAPE '\\\\')",
+        { search },
+      );
+    }
 
-    return qb.orderBy('req.createdAt', 'DESC').addOrderBy('req.id', 'DESC').take(100).getMany();
+    return qb
+      .orderBy('req.createdAt', 'DESC')
+      .addOrderBy('req.id', 'DESC')
+      .take(200)
+      .getMany();
   }
 
   async updateProfileChangeRequest(
@@ -1654,23 +1780,71 @@ export class AdminService {
         where: { id, universityId: scope.universityId },
       });
       if (!req) {
-        throw new NotFoundException(`Profile change request #${id} not found`);
+        throw new NotFoundException(`Ticket #${id} not found`);
+      }
+
+      if (dto.assignedToUserId !== undefined && dto.assignedToUserId !== null) {
+        const assignee = await manager.getRepository(User).findOne({
+          where: { id: dto.assignedToUserId, universityId: scope.universityId },
+          select: ['id'],
+        });
+        if (!assignee) {
+          throw new NotFoundException(
+            `Assignee user #${dto.assignedToUserId} not found`,
+          );
+        }
       }
 
       const oldValues = {
+        ticketCode: req.ticketCode,
         status: req.status,
-        adminNotes: req.adminNotes,
-        reviewedBy: req.reviewedBy,
+        assignedToUserId: req.assignedToUserId,
+        resolutionNote: req.resolutionNote ?? req.adminNotes,
+        assignedAt: req.assignedAt,
+        resolvedAt: req.resolvedAt,
       };
 
-      req.status = dto.status;
-      if (dto.adminNotes !== undefined) {
-        req.adminNotes = dto.adminNotes?.trim() || null;
+      const now = new Date();
+      if (dto.assignedToUserId !== undefined) {
+        const assigneeChanged = dto.assignedToUserId !== req.assignedToUserId;
+        req.assignedToUserId = dto.assignedToUserId;
+        if (dto.assignedToUserId === null) {
+          req.assignedAt = null;
+        } else if (assigneeChanged || !req.assignedAt) {
+          req.assignedAt = now;
+        }
       }
-      req.reviewedBy =
-        dto.status === ProfileChangeRequestStatus.PENDING ? null : actor.userId;
-      req.reviewedAt =
-        dto.status === ProfileChangeRequestStatus.PENDING ? null : new Date();
+
+      if (dto.status !== undefined) {
+        req.status = dto.status;
+        if (
+          dto.status === ProfileChangeRequestStatus.RESOLVED ||
+          dto.status === ProfileChangeRequestStatus.REJECTED
+        ) {
+          req.resolvedAt = req.resolvedAt ?? now;
+          req.reviewedBy = actor.userId;
+          req.reviewedAt = now;
+        } else {
+          req.resolvedAt = null;
+          req.reviewedBy =
+            dto.status === ProfileChangeRequestStatus.OPEN
+              ? null
+              : actor.userId;
+          req.reviewedAt =
+            dto.status === ProfileChangeRequestStatus.OPEN ? null : now;
+        }
+      }
+
+      const nextNote =
+        dto.resolutionNote !== undefined
+          ? dto.resolutionNote?.trim() || null
+          : dto.adminNotes !== undefined
+            ? dto.adminNotes?.trim() || null
+            : undefined;
+      if (nextNote !== undefined) {
+        req.resolutionNote = nextNote;
+        req.adminNotes = nextNote;
+      }
 
       const saved = await repo.save(req);
 
@@ -1683,10 +1857,12 @@ export class AdminService {
           recordId: saved.id,
           oldValues,
           newValues: {
+            ticketCode: saved.ticketCode,
             status: saved.status,
-            adminNotes: saved.adminNotes,
-            reviewedBy: saved.reviewedBy,
-            reviewedAt: saved.reviewedAt,
+            assignedToUserId: saved.assignedToUserId,
+            resolutionNote: saved.resolutionNote,
+            assignedAt: saved.assignedAt,
+            resolvedAt: saved.resolvedAt,
           },
           ipAddress: meta?.ipAddress ?? null,
           userAgent: meta?.userAgent ?? null,
@@ -1701,12 +1877,226 @@ export class AdminService {
       where: { id: updatedId, universityId: scope.universityId },
       relations: {
         user: { role: true, institute: true, department: true, office: true },
+        assignedToUser: true,
         reviewedByUser: true,
       },
     });
     if (!loaded) {
-      throw new NotFoundException(`Profile change request #${updatedId} not found`);
+      throw new NotFoundException(`Ticket #${updatedId} not found`);
     }
     return loaded;
+  }
+
+  async getTicketsWorkReport(
+    query: GetAdminTicketsWorkReportQueryDto,
+    scope: TenantScope,
+  ): Promise<AdminTicketsWorkReportResult> {
+    const [tickets, adminUsers] = await Promise.all([
+      this.listProfileChangeRequests(
+        {
+          fromDate: query.fromDate,
+          toDate: query.toDate,
+          assignedToUserId: query.assignedToUserId,
+          category: query.category,
+        },
+        scope,
+      ),
+      this.userRepository
+        .createQueryBuilder('u')
+        .innerJoinAndSelect('u.role', 'role')
+        .where('u.universityId = :universityId', {
+          universityId: scope.universityId,
+        })
+        .andWhere('u.isActive = :isActive', { isActive: true })
+        .andWhere('role.code = :adminRole', { adminRole: RoleCode.ADMIN })
+        .orderBy('u.fullName', 'ASC')
+        .getMany(),
+    ]);
+
+    const categories = Object.values(ProfileChangeRequestCategory);
+    const emptyCategoryMap = (): Record<ProfileChangeRequestCategory, number> => ({
+      PERSONAL_DETAILS: 0,
+      ORGANIZATIONAL_UNIT: 0,
+      ROLE_SCOPE: 0,
+      CONTACT_INFO: 0,
+      OTHER: 0,
+    });
+
+    const memberBuckets = new Map<
+      number | 'UNASSIGNED',
+      AdminItMemberWorkRow & { _resHoursSum: number; _resHoursCount: number }
+    >();
+
+    for (const adminUser of adminUsers) {
+      if (
+        query.assignedToUserId &&
+        adminUser.id !== query.assignedToUserId
+      ) {
+        continue;
+      }
+      memberBuckets.set(adminUser.id, {
+        assigneeUserId: adminUser.id,
+        fullName: adminUser.fullName,
+        email: adminUser.email,
+        roleCode: adminUser.role?.code ?? RoleCode.ADMIN,
+        totalAssigned: 0,
+        openCount: 0,
+        inProgressCount: 0,
+        resolvedCount: 0,
+        rejectedCount: 0,
+        avgResolutionHours: null,
+        byCategory: emptyCategoryMap(),
+        _resHoursSum: 0,
+        _resHoursCount: 0,
+      });
+    }
+
+    let openTickets = 0;
+    let inProgressTickets = 0;
+    let resolvedTickets = 0;
+    let rejectedTickets = 0;
+    let unassignedTickets = 0;
+    let overallResSum = 0;
+    let overallResCount = 0;
+
+    const knownCategorySet = new Set<string>(categories);
+    const normalizeCategoryKey = (
+      raw: string | null | undefined,
+    ): ProfileChangeRequestCategory => {
+      if (raw && knownCategorySet.has(raw)) {
+        return raw as ProfileChangeRequestCategory;
+      }
+      return ProfileChangeRequestCategory.OTHER;
+    };
+
+    const categoryTotals = new Map<
+      string,
+      { total: number; resolved: number; pending: number }
+    >();
+    for (const cat of categories) {
+      categoryTotals.set(cat, { total: 0, resolved: 0, pending: 0 });
+    }
+
+    for (const t of tickets) {
+      const rawCategory = t.requestCategory || ProfileChangeRequestCategory.OTHER;
+      const catEntry = categoryTotals.get(rawCategory) ?? {
+        total: 0,
+        resolved: 0,
+        pending: 0,
+      };
+      catEntry.total += 1;
+
+      if (t.status === ProfileChangeRequestStatus.OPEN) {
+        openTickets += 1;
+        catEntry.pending += 1;
+      } else if (t.status === ProfileChangeRequestStatus.IN_PROGRESS) {
+        inProgressTickets += 1;
+        catEntry.pending += 1;
+      } else if (t.status === ProfileChangeRequestStatus.RESOLVED) {
+        resolvedTickets += 1;
+        catEntry.resolved += 1;
+      } else if (t.status === ProfileChangeRequestStatus.REJECTED) {
+        rejectedTickets += 1;
+      }
+      categoryTotals.set(rawCategory, catEntry);
+
+      if (!t.assignedToUserId) {
+        unassignedTickets += 1;
+      }
+
+      let resHours: number | null = null;
+      if (
+        t.resolvedAt &&
+        t.createdAt &&
+        (t.status === ProfileChangeRequestStatus.RESOLVED ||
+          t.status === ProfileChangeRequestStatus.REJECTED)
+      ) {
+        const diffHrs = Math.max(
+          0,
+          (t.resolvedAt.getTime() - t.createdAt.getTime()) / (1000 * 60 * 60),
+        );
+        resHours = diffHrs;
+        overallResSum += diffHrs;
+        overallResCount += 1;
+      }
+
+      const key: number | 'UNASSIGNED' = t.assignedToUserId ?? 'UNASSIGNED';
+      let bucket = memberBuckets.get(key);
+      if (!bucket) {
+        bucket = {
+          assigneeUserId: t.assignedToUserId ?? null,
+          fullName: t.assignedToUser?.fullName ?? 'Unassigned Queue',
+          email: t.assignedToUser?.email ?? null,
+          roleCode: null,
+          totalAssigned: 0,
+          openCount: 0,
+          inProgressCount: 0,
+          resolvedCount: 0,
+          rejectedCount: 0,
+          avgResolutionHours: null,
+          byCategory: emptyCategoryMap(),
+          _resHoursSum: 0,
+          _resHoursCount: 0,
+        };
+        memberBuckets.set(key, bucket);
+      }
+
+      bucket.totalAssigned += 1;
+      const catBucketKey = normalizeCategoryKey(t.requestCategory);
+      bucket.byCategory[catBucketKey] =
+        (bucket.byCategory[catBucketKey] ?? 0) + 1;
+      if (t.status === ProfileChangeRequestStatus.OPEN) bucket.openCount += 1;
+      if (t.status === ProfileChangeRequestStatus.IN_PROGRESS) {
+        bucket.inProgressCount += 1;
+      }
+      if (t.status === ProfileChangeRequestStatus.RESOLVED) {
+        bucket.resolvedCount += 1;
+      }
+      if (t.status === ProfileChangeRequestStatus.REJECTED) {
+        bucket.rejectedCount += 1;
+      }
+      if (resHours !== null) {
+        bucket._resHoursSum += resHours;
+        bucket._resHoursCount += 1;
+      }
+    }
+
+    const memberSummary: AdminItMemberWorkRow[] = Array.from(
+      memberBuckets.values(),
+    ).map(({ _resHoursSum, _resHoursCount, ...rest }) => ({
+      ...rest,
+      avgResolutionHours:
+        _resHoursCount > 0
+          ? Number((_resHoursSum / _resHoursCount).toFixed(2))
+          : null,
+    }));
+
+    return {
+      filters: {
+        fromDate: query.fromDate ?? null,
+        toDate: query.toDate ?? null,
+        assignedToUserId: query.assignedToUserId ?? null,
+        category: query.category ?? null,
+      },
+      kpis: {
+        totalTickets: tickets.length,
+        openTickets,
+        inProgressTickets,
+        resolvedTickets,
+        rejectedTickets,
+        unassignedTickets,
+        avgResolutionHours:
+          overallResCount > 0
+            ? Number((overallResSum / overallResCount).toFixed(2))
+            : null,
+      },
+      memberSummary,
+      categoryBreakdown: Array.from(categoryTotals.entries()).map(
+        ([category, counts]) => ({
+          category,
+          ...counts,
+        }),
+      ),
+    };
   }
 }

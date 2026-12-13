@@ -8,6 +8,7 @@ import {
   AdminLogsPage,
   AdminReportsPage,
   AdminSettingsPage,
+  AdminTicketsPage,
   AdminUsersPage,
 } from './features/admin';
 import { LoginPage } from './features/auth/LoginPage';
@@ -140,6 +141,14 @@ export function App() {
               element={
                 <AdminOnlyRoute>
                   <AdminSettingsPage />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/tickets"
+              element={
+                <AdminOnlyRoute>
+                  <AdminTicketsPage />
                 </AdminOnlyRoute>
               }
             />

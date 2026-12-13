@@ -25,12 +25,14 @@ import {
   AdminOverviewResult,
   AdminSafeUser,
   AdminService,
+  AdminTicketsWorkReportResult,
   PaginatedAdminResult,
 } from './admin.service';
 import {
   CreateAdminDepartmentDto,
   CreateAdminUserDto,
   GetAdminActivityReportQueryDto,
+  GetAdminTicketsWorkReportQueryDto,
   ListAdminAuditLogsQueryDto,
   ListAdminDepartmentsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
@@ -223,6 +225,14 @@ export class AdminController {
     @CurrentTenantScope() scope: TenantScope,
   ): Promise<ProfileChangeRequest[]> {
     return this.adminService.listProfileChangeRequests(query, scope);
+  }
+
+  @Get(['tickets/work-report', 'profile-change-requests/work-report'])
+  getTicketsWorkReport(
+    @Query() query: GetAdminTicketsWorkReportQueryDto,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<AdminTicketsWorkReportResult> {
+    return this.adminService.getTicketsWorkReport(query, scope);
   }
 
   @Patch('profile-change-requests/:id')

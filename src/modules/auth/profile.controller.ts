@@ -10,18 +10,25 @@ import {
   ProfileService,
 } from './profile.service';
 
-@Controller('profile')
+@Controller()
 export class ProfileController {
   constructor(private readonly profileService: ProfileService) {}
 
-  @Get()
+  @Get(['users/me/profile', 'profile'])
   getMyProfile(
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<MyProfileResponse> {
     return this.profileService.getMyProfile(user);
   }
 
-  @Post('change-requests')
+  @Get(['users/me/change-requests', 'profile/change-requests'])
+  listMyChangeRequests(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MyProfileChangeRequestItem[]> {
+    return this.profileService.listMyChangeRequests(user);
+  }
+
+  @Post(['users/me/change-requests', 'profile/change-requests'])
   createChangeRequest(
     @Body() dto: CreateProfileChangeRequestDto,
     @CurrentUser() user: AuthenticatedUser,

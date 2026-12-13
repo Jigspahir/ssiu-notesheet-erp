@@ -82,6 +82,24 @@ export class User extends BaseTenantEntity {
   @Column({ type: 'varchar', length: 30, nullable: true })
   phone: string | null;
 
+  @Column({ name: 'mobile_number', type: 'varchar', length: 30, nullable: true })
+  mobileNumber: string | null;
+
+  @Column({ name: 'photo_url', type: 'varchar', length: 500, nullable: true })
+  photoUrl: string | null;
+
+  @Column({ name: 'enrollment_no', type: 'varchar', length: 50, nullable: true })
+  enrollmentNo: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  program: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  gender: string | null;
+
+  @Column({ name: 'blood_group', type: 'varchar', length: 15, nullable: true })
+  bloodGroup: string | null;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 

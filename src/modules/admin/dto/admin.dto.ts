@@ -23,7 +23,10 @@ import {
   NotesheetAction,
   RoleCode,
 } from '../../../common/enums';
-import { ProfileChangeRequestStatus } from '../../core/entities';
+import {
+  ProfileChangeRequestCategory,
+  ProfileChangeRequestStatus,
+} from '../../core/entities';
 
 function transformNullableId(value: unknown): number | null | undefined {
   if (value === undefined) return undefined;
@@ -148,6 +151,45 @@ export class CreateAdminUserDto {
   phone?: string | null;
 
   @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(30)
+  mobileNumber?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(500)
+  @Matches(/^https?:\/\/.+/i, {
+    message: 'Photo URL must be an http:// or https:// URL',
+  })
+  photoUrl?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(50)
+  enrollmentNo?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(150)
+  program?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(30)
+  gender?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(15)
+  bloodGroup?: string | null;
+
+  @IsOptional()
   @IsBoolean()
   isActive?: boolean;
 
@@ -217,6 +259,45 @@ export class UpdateAdminUserDto {
   @IsString()
   @MaxLength(30)
   phone?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(30)
+  mobileNumber?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(500)
+  @Matches(/^https?:\/\/.+/i, {
+    message: 'Photo URL must be an http:// or https:// URL',
+  })
+  photoUrl?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(50)
+  enrollmentNo?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(150)
+  program?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(30)
+  gender?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(15)
+  bloodGroup?: string | null;
 
   @IsOptional()
   @IsBoolean()
@@ -441,15 +522,73 @@ export class ListAdminProfileChangeRequestsQueryDto {
   @IsOptional()
   @IsEnum(ProfileChangeRequestStatus)
   status?: ProfileChangeRequestStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  category?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  assignedToUserId?: number | null;
+
+  @IsOptional()
+  @IsDateString()
+  fromDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  toDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  search?: string;
 }
 
 export class UpdateAdminProfileChangeRequestDto {
+  @IsOptional()
   @IsEnum(ProfileChangeRequestStatus)
-  status: ProfileChangeRequestStatus;
+  status?: ProfileChangeRequestStatus;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  assignedToUserId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(500)
+  resolutionNote?: string | null;
 
   @IsOptional()
   @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MaxLength(500)
   adminNotes?: string | null;
+}
+
+export class GetAdminTicketsWorkReportQueryDto {
+  @IsOptional()
+  @IsDateString()
+  fromDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  toDate?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  assignedToUserId?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  category?: string;
 }

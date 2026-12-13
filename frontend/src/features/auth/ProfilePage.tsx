@@ -5,6 +5,7 @@ import {
   ClipboardEdit,
   Loader2,
   Mail,
+  Phone,
   Send,
   ShieldCheck,
   UserCircle2,
@@ -12,9 +13,11 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ROLE_LABELS } from '../../constants/notesheet.constants';
 import { Badge, Modal } from '../../shared/components';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime, toSafeHttpsUrl } from '../../utils/formatters';
 import { ACCESS_SCOPE_LABELS } from '../../utils/permissions';
+import { ApiError } from '../../services/api-client';
 import {
+  getProfileCategoryLabel,
   PROFILE_CHANGE_CATEGORY_LABELS,
   PROFILE_CHANGE_STATUS_META,
   profileApi,
@@ -34,12 +37,20 @@ const CATEGORIES: ProfileChangeRequestCategory[] = [
   'OTHER',
 ];
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function ProfilePage() {
   const [profile, setProfile] = useState<MyProfileData | null>(null);
   const [requests, setRequests] = useState<MyProfileChangeRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
 
   // Request Update modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -57,6 +68,7 @@ export function ProfilePage() {
       const res = await profileApi.getMyProfile();
       setProfile(res.profile);
       setRequests(res.changeRequests);
+      setAvatarLoadError(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load profile');
     } finally {
@@ -88,12 +100,21 @@ export function ProfilePage() {
       setRequestedDetails('');
       setReason('');
       setNotice(
-        'Your profile / assignment update request has been sent to the ERP Administrator and logged in audit history.',
+        `Ticket ${created.ticketCode} submitted (${PROFILE_CHANGE_STATUS_META[created.status].label}). The ERP / IT Administrator will review and update your record.`,
       );
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : 'Unable to submit change request',
-      );
+      if (err instanceof ApiError) {
+        setFormError(
+          err.message ||
+            `Unable to submit change request (HTTP ${err.status}).`,
+        );
+      } else {
+        setFormError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to submit change request',
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -118,6 +139,15 @@ export function ProfilePage() {
 
   const roleCode = profile.role?.code ?? 'FACULTY';
   const scopeMeta = ACCESS_SCOPE_LABELS[profile.accessScope];
+  const safePhotoUrl = toSafeHttpsUrl(profile.photoUrl);
+  const mobileDisplay = profile.mobileNumber || profile.phone || null;
+  const codeOrEnrollment =
+    [
+      profile.employeeCode ? `Emp: ${profile.employeeCode}` : null,
+      profile.enrollmentNo ? `Enr: ${profile.enrollmentNo}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ') || '—';
 
   return (
     <div className="space-y-3.5">
@@ -130,10 +160,20 @@ export function ProfilePage() {
 
       {/* Top Profile Banner */}
       <section className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600">
-            <UserCircle2 className="h-6 w-6" />
-          </div>
+        <div className="flex items-center gap-3">
+          {safePhotoUrl && !avatarLoadError ? (
+            <img
+              src={safePhotoUrl}
+              alt={profile.fullName}
+              onError={() => setAvatarLoadError(true)}
+              className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover"
+            />
+          ) : (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-700">
+              {getInitials(profile.fullName)}
+            </div>
+          )}
+
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-sm font-bold text-slate-900">
@@ -148,13 +188,21 @@ export function ProfilePage() {
                 size="xs"
                 rounded="md"
               >
-                {profile.isActive ? 'Active Account' : 'Inactive'}
+                {profile.isActive ? 'Active' : 'Inactive'}
               </Badge>
             </div>
-            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-              <Mail className="h-3.5 w-3.5" />
-              <span>{profile.email}</span>
-            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <Mail className="h-3 w-3" />
+                {profile.email}
+              </span>
+              {mobileDisplay && (
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="h-3 w-3" />
+                  {mobileDisplay}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -171,13 +219,13 @@ export function ProfilePage() {
         </button>
       </section>
 
-      {/* Profile & Organizational Assignment Cards */}
+      {/* Card 1: Identity & Contact | Card 2: Current Assignment */}
       <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
         <section className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
           <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2">
             <UserCircle2 className="h-4 w-4 text-blue-600" />
             <h2 className="text-xs font-bold tracking-wide text-slate-900 uppercase">
-              Identity &amp; Account Information
+              Identity &amp; Contact
             </h2>
           </div>
 
@@ -195,9 +243,9 @@ export function ProfilePage() {
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] text-slate-500">Employee Code</dt>
+              <dt className="text-[11px] text-slate-500">Mobile Number</dt>
               <dd className="font-mono font-medium text-slate-800">
-                {profile.employeeCode || '—'}
+                {mobileDisplay || '—'}
               </dd>
             </div>
             <div>
@@ -207,15 +255,41 @@ export function ProfilePage() {
               </dd>
             </div>
             <div>
+              <dt className="text-[11px] text-slate-500">
+                Employee Code / Enrollment No
+              </dt>
+              <dd className="font-mono text-[11px] font-medium text-slate-800">
+                {codeOrEnrollment}
+              </dd>
+            </div>
+            <div>
               <dt className="text-[11px] text-slate-500">Designation</dt>
               <dd className="font-medium text-slate-800">
                 {profile.designation || '—'}
               </dd>
             </div>
-            <div>
+            {(profile.gender || profile.bloodGroup) && (
+              <>
+                <div>
+                  <dt className="text-[11px] text-slate-500">Gender</dt>
+                  <dd className="font-medium text-slate-800">
+                    {profile.gender || '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] text-slate-500">Blood Group</dt>
+                  <dd className="font-medium text-slate-800">
+                    {profile.bloodGroup || '—'}
+                  </dd>
+                </div>
+              </>
+            )}
+            <div className="col-span-2">
               <dt className="text-[11px] text-slate-500">Last Login</dt>
               <dd className="text-slate-700 tabular-nums">
-                {profile.lastLoginAt ? formatDateTime(profile.lastLoginAt) : '—'}
+                {profile.lastLoginAt
+                  ? formatDateTime(profile.lastLoginAt)
+                  : '—'}
               </dd>
             </div>
           </dl>
@@ -225,7 +299,7 @@ export function ProfilePage() {
           <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2">
             <Building2 className="h-4 w-4 text-indigo-600" />
             <h2 className="text-xs font-bold tracking-wide text-slate-900 uppercase">
-              Organizational Assignment &amp; Scope
+              Current Assignment
             </h2>
           </div>
 
@@ -247,7 +321,7 @@ export function ProfilePage() {
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] text-slate-500">Assigned Institute</dt>
+              <dt className="text-[11px] text-slate-500">Institute</dt>
               <dd className="font-medium text-slate-800">
                 {profile.institute
                   ? `${profile.institute.code} — ${profile.institute.name}`
@@ -255,7 +329,7 @@ export function ProfilePage() {
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] text-slate-500">Assigned Department</dt>
+              <dt className="text-[11px] text-slate-500">Department</dt>
               <dd className="font-medium text-slate-800">
                 {profile.department
                   ? `${profile.department.code} — ${profile.department.name}`
@@ -263,9 +337,7 @@ export function ProfilePage() {
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] text-slate-500">
-                Assigned Office / Branch
-              </dt>
+              <dt className="text-[11px] text-slate-500">Office / Branch</dt>
               <dd className="font-medium text-slate-800">
                 {profile.office
                   ? `${profile.office.code} — ${profile.office.name}`
@@ -275,7 +347,7 @@ export function ProfilePage() {
             <div>
               <dt className="flex items-center gap-1 text-[11px] text-slate-500">
                 <CalendarClock className="h-3 w-3" />
-                Assignment Effective From
+                Effective From
               </dt>
               <dd className="font-mono text-[11px] font-medium text-slate-800">
                 {profile.assignmentEffectiveFrom
@@ -283,6 +355,14 @@ export function ProfilePage() {
                   : '—'}
               </dd>
             </div>
+            {profile.program && (
+              <div className="col-span-2">
+                <dt className="text-[11px] text-slate-500">Program</dt>
+                <dd className="font-medium text-slate-800">
+                  {profile.program}
+                </dd>
+              </div>
+            )}
           </dl>
         </section>
       </div>
@@ -295,7 +375,7 @@ export function ProfilePage() {
               Profile &amp; Assignment Change Requests
             </h2>
             <p className="text-[11px] text-slate-500">
-              Updates to your role, organizational unit, or employee details are
+              Updates to your role, organizational unit, or identity details are
               reviewed and applied strictly by the ERP Administrator.
             </p>
           </div>
@@ -306,9 +386,9 @@ export function ProfilePage() {
 
         {requests.length === 0 ? (
           <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-            No change requests submitted yet. Use &ldquo;Request Update from
-            Admin&rdquo; if your department, office, or profile details need
-            updating.
+            No change requests submitted yet. Click &ldquo;Request Update from
+            Admin&rdquo; if your contact info, department, office, or profile
+            details need updating.
           </p>
         ) : (
           <div className="divide-y divide-slate-100 rounded-md border border-slate-200">
@@ -321,38 +401,49 @@ export function ProfilePage() {
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-blue-700">
+                        {req.ticketCode}
+                      </span>
                       <Badge tone="slate" size="xs" rounded="md">
-                        {PROFILE_CHANGE_CATEGORY_LABELS[req.requestCategory]}
+                        {getProfileCategoryLabel(req.requestCategory)}
                       </Badge>
-                      <Badge
-                        tone={statusMeta.tone}
-                        size="xs"
-                        rounded="md"
-                      >
+                      <Badge tone={statusMeta.tone} size="xs" rounded="md">
                         {statusMeta.label}
                       </Badge>
+                      {req.assignedToUser && (
+                        <span className="text-[10.5px] text-slate-500">
+                          Assigned: {req.assignedToUser.fullName}
+                        </span>
+                      )}
                     </div>
                     <p className="font-medium text-slate-900">
-                      {req.requestedDetails}
+                      {req.requestedDetails ||
+                        getProfileCategoryLabel(req.requestCategory)}
                     </p>
-                    <p className="text-[11px] text-slate-600">
-                      <span className="font-semibold text-slate-500">
-                        Reason:
-                      </span>{' '}
-                      {req.reason}
-                    </p>
-                    {req.adminNotes && (
+                    {req.reason && (
+                      <p className="text-[11px] text-slate-600">
+                        <span className="font-semibold text-slate-500">
+                          Reason:
+                        </span>{' '}
+                        {req.reason}
+                      </p>
+                    )}
+                    {(req.resolutionNote || req.adminNotes) && (
                       <p className="text-[11px] text-blue-700">
-                        <span className="font-semibold">Admin Note:</span>{' '}
-                        {req.adminNotes}
+                        <span className="font-semibold">
+                          Resolution Note:
+                        </span>{' '}
+                        {req.resolutionNote || req.adminNotes}
                       </p>
                     )}
                   </div>
                   <div className="shrink-0 text-[10.5px] text-slate-400 tabular-nums sm:text-right">
                     <p>Submitted {formatDateTime(req.createdAt)}</p>
-                    {req.reviewedAt && (
-                      <p>Reviewed {formatDateTime(req.reviewedAt)}</p>
-                    )}
+                    {req.resolvedAt ? (
+                      <p>Resolved {formatDateTime(req.resolvedAt)}</p>
+                    ) : req.reviewedAt ? (
+                      <p>Updated {formatDateTime(req.reviewedAt)}</p>
+                    ) : null}
                   </div>
                 </div>
               );
@@ -365,7 +456,7 @@ export function ProfilePage() {
       <Modal
         open={modalOpen}
         onClose={() => !submitting && setModalOpen(false)}
-        title="Request Profile / Assignment Update"
+        title="Request Update from Admin"
         subtitle="Submitted requests are sent to the ERP System Administrator and logged in audit history."
         maxWidthClass="max-w-md"
         footer={
@@ -403,7 +494,7 @@ export function ProfilePage() {
 
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Request Category *
+              What needs updating? *
             </label>
             <select
               value={category}
@@ -422,7 +513,7 @@ export function ProfilePage() {
 
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              What needs to be updated? *
+              Requested Change Details *
             </label>
             <textarea
               required
@@ -430,7 +521,7 @@ export function ProfilePage() {
               maxLength={1500}
               value={requestedDetails}
               onChange={(e) => setRequestedDetails(e.target.value)}
-              placeholder="e.g. Transfer department from CSE to IT, or add Employee Code SSIU-FAC-014"
+              placeholder="e.g. Update Mobile Number to +91 9876543210 or transfer department from CSE to IT"
               className={INPUT_CLASS}
             />
           </div>
@@ -445,7 +536,7 @@ export function ProfilePage() {
               maxLength={1500}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Official department reassignment effective this semester"
+              placeholder="e.g. New contact number or official department reassignment"
               className={INPUT_CLASS}
             />
           </div>

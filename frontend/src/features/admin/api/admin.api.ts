@@ -47,10 +47,16 @@ export interface AdminUser {
   assignmentEffectiveFrom: string | null;
   canViewPriorHistory: boolean;
   employeeCode: string | null;
+  enrollmentNo: string | null;
   fullName: string;
   email: string;
   designation: string | null;
+  program: string | null;
   phone: string | null;
+  mobileNumber: string | null;
+  photoUrl: string | null;
+  gender: string | null;
+  bloodGroup: string | null;
   isActive: boolean;
   lastLoginAt: string | null;
   createdAt: string;
@@ -161,8 +167,14 @@ export interface CreateAdminUserPayload {
   accessScope?: AccessScope;
   permissions?: UserModulePermissions;
   employeeCode?: string | null;
+  enrollmentNo?: string | null;
   designation?: string | null;
+  program?: string | null;
   phone?: string | null;
+  mobileNumber?: string | null;
+  photoUrl?: string | null;
+  gender?: string | null;
+  bloodGroup?: string | null;
   isActive?: boolean;
   canViewPriorHistory?: boolean;
 }
@@ -177,8 +189,14 @@ export interface UpdateAdminUserPayload {
   accessScope?: AccessScope;
   permissions?: UserModulePermissions;
   employeeCode?: string | null;
+  enrollmentNo?: string | null;
   designation?: string | null;
+  program?: string | null;
   phone?: string | null;
+  mobileNumber?: string | null;
+  photoUrl?: string | null;
+  gender?: string | null;
+  bloodGroup?: string | null;
   isActive?: boolean;
   canViewPriorHistory?: boolean;
   resetEffectiveFrom?: boolean;
@@ -307,22 +325,32 @@ export type AdminProfileChangeRequestCategory =
   | 'OTHER';
 
 export type AdminProfileChangeRequestStatus =
-  | 'PENDING'
-  | 'IN_REVIEW'
+  | 'OPEN'
+  | 'IN_PROGRESS'
   | 'RESOLVED'
   | 'REJECTED';
 
 export interface AdminProfileChangeRequest {
   id: number;
+  ticketCode: string;
   universityId: number;
   userId: number;
-  requestCategory: AdminProfileChangeRequestCategory;
-  requestedDetails: string;
-  reason: string;
+  requestCategory: string;
+  requestedDetails: string | null;
+  reason: string | null;
   status: AdminProfileChangeRequestStatus;
+  assignedToUserId: number | null;
+  assignedToUser?: {
+    id: number;
+    fullName: string;
+    email: string;
+  } | null;
+  resolutionNote: string | null;
   adminNotes: string | null;
   reviewedBy: number | null;
+  assignedAt: string | null;
   reviewedAt: string | null;
+  resolvedAt: string | null;
   createdAt: string;
   user: AdminUser;
   reviewedByUser?: {
@@ -330,6 +358,45 @@ export interface AdminProfileChangeRequest {
     fullName: string;
     email: string;
   } | null;
+}
+
+export interface AdminItMemberWorkRow {
+  assigneeUserId: number | null;
+  fullName: string;
+  email: string | null;
+  roleCode: RoleCode | null;
+  totalAssigned: number;
+  openCount: number;
+  inProgressCount: number;
+  resolvedCount: number;
+  rejectedCount: number;
+  avgResolutionHours: number | null;
+  byCategory: Record<AdminProfileChangeRequestCategory, number>;
+}
+
+export interface AdminTicketsWorkReportResult {
+  filters: {
+    fromDate: string | null;
+    toDate: string | null;
+    assignedToUserId: number | null;
+    category: string | null;
+  };
+  kpis: {
+    totalTickets: number;
+    openTickets: number;
+    inProgressTickets: number;
+    resolvedTickets: number;
+    rejectedTickets: number;
+    unassignedTickets: number;
+    avgResolutionHours: number | null;
+  };
+  memberSummary: AdminItMemberWorkRow[];
+  categoryBreakdown: Array<{
+    category: string;
+    total: number;
+    resolved: number;
+    pending: number;
+  }>;
 }
 
 export interface AdminOverviewResult {
@@ -444,19 +511,26 @@ export const adminApi = {
     return apiRequest<AdminSystemInfo>('/admin/system-info');
   },
 
-  listProfileChangeRequests(
-    status?: AdminProfileChangeRequestStatus,
-  ): Promise<AdminProfileChangeRequest[]> {
+  listProfileChangeRequests(params: {
+    status?: AdminProfileChangeRequestStatus;
+    category?: AdminProfileChangeRequestCategory;
+    assignedToUserId?: number;
+    fromDate?: string;
+    toDate?: string;
+    search?: string;
+  } = {}): Promise<AdminProfileChangeRequest[]> {
     return apiRequest<AdminProfileChangeRequest[]>(
       '/admin/profile-change-requests',
-      { query: status ? { status } : undefined },
+      { query: { ...params } },
     );
   },
 
   updateProfileChangeRequest(
     id: number,
     payload: {
-      status: AdminProfileChangeRequestStatus;
+      status?: AdminProfileChangeRequestStatus;
+      assignedToUserId?: number | null;
+      resolutionNote?: string | null;
       adminNotes?: string | null;
     },
   ): Promise<AdminProfileChangeRequest> {
@@ -466,6 +540,18 @@ export const adminApi = {
         method: 'PATCH',
         body: payload,
       },
+    );
+  },
+
+  getTicketsWorkReport(params: {
+    fromDate?: string;
+    toDate?: string;
+    assignedToUserId?: number;
+    category?: AdminProfileChangeRequestCategory;
+  } = {}): Promise<AdminTicketsWorkReportResult> {
+    return apiRequest<AdminTicketsWorkReportResult>(
+      '/admin/tickets/work-report',
+      { query: { ...params } },
     );
   },
 

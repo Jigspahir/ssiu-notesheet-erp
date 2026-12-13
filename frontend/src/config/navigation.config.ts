@@ -5,6 +5,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  Ticket,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -93,6 +94,14 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/reports',
         icon: BarChart3,
         keywords: ['reports', 'activity', 'logins', 'usage', 'csv', 'pdf', 'admin'],
+        allowedRoles: ['ADMIN'],
+      },
+      {
+        id: 'admin-tickets',
+        label: 'Tickets & IT Report',
+        to: '/admin/tickets',
+        icon: Ticket,
+        keywords: ['tickets', 'support', 'change requests', 'it', 'resolution', 'tkt'],
         allowedRoles: ['ADMIN'],
       },
       {

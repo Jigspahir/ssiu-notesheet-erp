@@ -45,7 +45,7 @@ import {
   getDefaultPermissionsForRole,
 } from '../../../utils/permissions';
 import {
-  PROFILE_CHANGE_CATEGORY_LABELS,
+  getProfileCategoryLabel,
   PROFILE_CHANGE_STATUS_META,
 } from '../../auth/profile.api';
 import {
@@ -233,7 +233,13 @@ interface UserModalState {
   accessScope: AccessScope;
   permissions: UserModulePermissions;
   employeeCode: string;
+  enrollmentNo: string;
   designation: string;
+  program: string;
+  mobileNumber: string;
+  photoUrl: string;
+  gender: string;
+  bloodGroup: string;
   phone: string;
   isActive: boolean;
   canViewPriorHistory: boolean;
@@ -296,7 +302,13 @@ export function AdminUsersPanel({
     accessScope: 'DEPARTMENT',
     permissions: getDefaultPermissionsForRole('FACULTY'),
     employeeCode: '',
+    enrollmentNo: '',
     designation: '',
+    program: '',
+    mobileNumber: '',
+    photoUrl: '',
+    gender: '',
+    bloodGroup: '',
     phone: '',
     isActive: true,
     canViewPriorHistory: false,
@@ -382,15 +394,17 @@ export function AdminUsersPanel({
     setError(null);
     setNotice(null);
     try {
+      const noteText = reqNoteDrafts[reqItem.id]?.trim() || null;
       const updated = await adminApi.updateProfileChangeRequest(reqItem.id, {
         status,
-        adminNotes: reqNoteDrafts[reqItem.id]?.trim() || null,
+        resolutionNote: noteText,
+        adminNotes: noteText,
       });
       setChangeRequests((prev) =>
         prev.map((r) => (r.id === updated.id ? updated : r)),
       );
       setNotice(
-        `Updated change request #${updated.id} for ${updated.user?.email ?? 'user'} to ${PROFILE_CHANGE_STATUS_META[updated.status].label}.`,
+        `Updated ticket ${updated.ticketCode} for ${updated.user?.email ?? 'user'} to ${PROFILE_CHANGE_STATUS_META[updated.status].label}.`,
       );
       onMutated?.();
     } catch (err) {
@@ -405,7 +419,10 @@ export function AdminUsersPanel({
   };
 
   const pendingChangeRequestsCount = useMemo(
-    () => changeRequests.filter((r) => r.status === 'PENDING').length,
+    () =>
+      changeRequests.filter(
+        (r) => r.status === 'OPEN' || r.status === 'IN_PROGRESS',
+      ).length,
     [changeRequests],
   );
 
@@ -486,7 +503,13 @@ export function AdminUsersPanel({
       accessScope: getDefaultAccessScopeForRole(roleCode),
       permissions: getDefaultPermissionsForRole(roleCode),
       employeeCode: '',
+      enrollmentNo: '',
       designation: '',
+      program: '',
+      mobileNumber: '',
+      photoUrl: '',
+      gender: '',
+      bloodGroup: '',
       phone: '',
       isActive: true,
       canViewPriorHistory: false,
@@ -522,7 +545,13 @@ export function AdminUsersPanel({
         target.permissions ?? getDefaultPermissionsForRole(roleCode),
       ),
       employeeCode: target.employeeCode ?? '',
+      enrollmentNo: target.enrollmentNo ?? '',
       designation: target.designation ?? '',
+      program: target.program ?? '',
+      mobileNumber: target.mobileNumber ?? target.phone ?? '',
+      photoUrl: target.photoUrl ?? '',
+      gender: target.gender ?? '',
+      bloodGroup: target.bloodGroup ?? '',
       phone: target.phone ?? '',
       isActive: target.isActive,
       canViewPriorHistory: Boolean(target.canViewPriorHistory),
@@ -652,8 +681,14 @@ export function AdminUsersPanel({
           accessScope: userForm.accessScope,
           permissions: userForm.permissions,
           employeeCode: userForm.employeeCode.trim() || null,
+          enrollmentNo: userForm.enrollmentNo.trim() || null,
           designation: userForm.designation.trim() || null,
-          phone: userForm.phone.trim() || null,
+          program: userForm.program.trim() || null,
+          mobileNumber: userForm.mobileNumber.trim() || null,
+          photoUrl: userForm.photoUrl.trim() || null,
+          gender: userForm.gender.trim() || null,
+          bloodGroup: userForm.bloodGroup.trim() || null,
+          phone: userForm.mobileNumber.trim() || userForm.phone.trim() || null,
           isActive: userForm.isActive,
           canViewPriorHistory: userForm.canViewPriorHistory,
         });
@@ -676,8 +711,14 @@ export function AdminUsersPanel({
           accessScope: userForm.accessScope,
           permissions: userForm.permissions,
           employeeCode: userForm.employeeCode.trim() || null,
+          enrollmentNo: userForm.enrollmentNo.trim() || null,
           designation: userForm.designation.trim() || null,
-          phone: userForm.phone.trim() || null,
+          program: userForm.program.trim() || null,
+          mobileNumber: userForm.mobileNumber.trim() || null,
+          photoUrl: userForm.photoUrl.trim() || null,
+          gender: userForm.gender.trim() || null,
+          bloodGroup: userForm.bloodGroup.trim() || null,
+          phone: userForm.mobileNumber.trim() || userForm.phone.trim() || null,
           isActive: userForm.isActive,
           canViewPriorHistory: userForm.canViewPriorHistory,
           resetEffectiveFrom: unitOrScopeChanged
@@ -1121,6 +1162,9 @@ export function AdminUsersPanel({
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-blue-700">
+                          {reqItem.ticketCode}
+                        </span>
                         <span className="font-semibold text-slate-900">
                           {reqItem.user?.fullName}
                         </span>
@@ -1128,7 +1172,7 @@ export function AdminUsersPanel({
                           ({reqItem.user?.email})
                         </span>
                         <Badge tone="slate" size="xs" rounded="md">
-                          {PROFILE_CHANGE_CATEGORY_LABELS[reqItem.requestCategory]}
+                          {getProfileCategoryLabel(reqItem.requestCategory)}
                         </Badge>
                         <Badge
                           tone={statusMeta.tone}
@@ -1137,23 +1181,33 @@ export function AdminUsersPanel({
                         >
                           {statusMeta.label}
                         </Badge>
+                        {reqItem.assignedToUser && (
+                          <span className="text-[10.5px] text-slate-500">
+                            Assigned: {reqItem.assignedToUser.fullName}
+                          </span>
+                        )}
                         <span className="text-[10.5px] text-slate-400">
                           {formatDateTime(reqItem.createdAt)}
                         </span>
                       </div>
                       <p className="font-medium text-slate-800">
-                        {reqItem.requestedDetails}
+                        {reqItem.requestedDetails ||
+                          getProfileCategoryLabel(reqItem.requestCategory)}
                       </p>
-                      <p className="text-[11px] text-slate-600">
-                        <span className="font-semibold text-slate-500">
-                          Reason:
-                        </span>{' '}
-                        {reqItem.reason}
-                      </p>
-                      {reqItem.adminNotes && (
+                      {reqItem.reason && (
+                        <p className="text-[11px] text-slate-600">
+                          <span className="font-semibold text-slate-500">
+                            Reason:
+                          </span>{' '}
+                          {reqItem.reason}
+                        </p>
+                      )}
+                      {(reqItem.resolutionNote || reqItem.adminNotes) && (
                         <p className="text-[11px] text-blue-700">
-                          <span className="font-semibold">Admin Note:</span>{' '}
-                          {reqItem.adminNotes}
+                          <span className="font-semibold">
+                            Resolution Note:
+                          </span>{' '}
+                          {reqItem.resolutionNote || reqItem.adminNotes}
                         </p>
                       )}
                     </div>
@@ -1358,6 +1412,105 @@ export function AdminUsersPanel({
                   setUserForm((p) => ({ ...p, designation: e.target.value }))
                 }
                 placeholder="e.g. Associate Professor"
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Mobile Number{' '}
+                <span className="font-normal text-slate-400">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                value={userForm.mobileNumber}
+                onChange={(e) =>
+                  setUserForm((p) => ({ ...p, mobileNumber: e.target.value }))
+                }
+                placeholder="e.g. +91 9876543210"
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Enrollment No.{' '}
+                <span className="font-normal text-slate-400">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                value={userForm.enrollmentNo}
+                onChange={(e) =>
+                  setUserForm((p) => ({ ...p, enrollmentNo: e.target.value }))
+                }
+                placeholder="Optional (if applicable)"
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Program{' '}
+                <span className="font-normal text-slate-400">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                value={userForm.program}
+                onChange={(e) =>
+                  setUserForm((p) => ({ ...p, program: e.target.value }))
+                }
+                placeholder="e.g. B.Tech CSE / Academic Affairs"
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Gender
+                </label>
+                <select
+                  value={userForm.gender}
+                  onChange={(e) =>
+                    setUserForm((p) => ({ ...p, gender: e.target.value }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="">Optional</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Blood Group
+                </label>
+                <input
+                  type="text"
+                  maxLength={15}
+                  value={userForm.bloodGroup}
+                  onChange={(e) =>
+                    setUserForm((p) => ({ ...p, bloodGroup: e.target.value }))
+                  }
+                  placeholder="e.g. O+"
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Photo URL{' '}
+                <span className="font-normal text-slate-400">(Optional https:// URL)</span>
+              </label>
+              <input
+                type="url"
+                value={userForm.photoUrl}
+                onChange={(e) =>
+                  setUserForm((p) => ({ ...p, photoUrl: e.target.value }))
+                }
+                placeholder="https://..."
                 className={INPUT_CLASS}
               />
             </div>

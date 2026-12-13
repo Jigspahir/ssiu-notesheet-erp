@@ -21,15 +21,17 @@ export enum ProfileChangeRequestCategory {
 }
 
 export enum ProfileChangeRequestStatus {
-  PENDING = 'PENDING',
-  IN_REVIEW = 'IN_REVIEW',
+  OPEN = 'OPEN',
+  IN_PROGRESS = 'IN_PROGRESS',
   RESOLVED = 'RESOLVED',
   REJECTED = 'REJECTED',
 }
 
 @Entity({ name: TABLE_NAMES.PROFILE_CHANGE_REQUESTS })
+@Index(['universityId', 'ticketCode'], { unique: true })
 @Index(['universityId', 'userId', 'createdAt'])
 @Index(['universityId', 'status', 'createdAt'])
+@Index(['universityId', 'assignedToUserId', 'status'])
 export class ProfileChangeRequest {
   @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
   id: number;
@@ -42,6 +44,9 @@ export class ProfileChangeRequest {
   @JoinColumn({ name: 'university_id' })
   university: University;
 
+  @Column({ name: 'ticket_code', type: 'varchar', length: 32 })
+  ticketCode: string;
+
   @Index()
   @Column({ name: 'user_id', type: 'int', unsigned: true })
   userId: number;
@@ -52,23 +57,39 @@ export class ProfileChangeRequest {
 
   @Column({
     name: 'request_category',
-    type: 'enum',
-    enum: ProfileChangeRequestCategory,
+    type: 'varchar',
+    length: 100,
+    default: ProfileChangeRequestCategory.OTHER,
   })
-  requestCategory: ProfileChangeRequestCategory;
+  requestCategory: string;
 
-  @Column({ name: 'requested_details', type: 'text' })
-  requestedDetails: string;
+  @Column({ name: 'requested_details', type: 'text', nullable: true })
+  requestedDetails: string | null;
 
-  @Column({ type: 'text' })
-  reason: string;
+  @Column({ type: 'text', nullable: true })
+  reason: string | null;
 
   @Column({
     type: 'enum',
     enum: ProfileChangeRequestStatus,
-    default: ProfileChangeRequestStatus.PENDING,
+    default: ProfileChangeRequestStatus.OPEN,
   })
   status: ProfileChangeRequestStatus;
+
+  @Column({
+    name: 'assigned_to_user_id',
+    type: 'int',
+    unsigned: true,
+    nullable: true,
+  })
+  assignedToUserId: number | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'assigned_to_user_id' })
+  assignedToUser: User | null;
+
+  @Column({ name: 'resolution_note', type: 'varchar', length: 500, nullable: true })
+  resolutionNote: string | null;
 
   @Column({ name: 'admin_notes', type: 'varchar', length: 500, nullable: true })
   adminNotes: string | null;
@@ -79,6 +100,12 @@ export class ProfileChangeRequest {
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'reviewed_by' })
   reviewedByUser: User | null;
+
+  @Column({ name: 'assigned_at', type: 'datetime', nullable: true })
+  assignedAt: Date | null;
+
+  @Column({ name: 'resolved_at', type: 'datetime', nullable: true })
+  resolvedAt: Date | null;
 
   @Column({ name: 'reviewed_at', type: 'datetime', nullable: true })
   reviewedAt: Date | null;

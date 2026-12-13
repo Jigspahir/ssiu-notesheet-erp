@@ -5,6 +5,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  Ticket,
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -15,9 +16,10 @@ import { adminApi, type AdminOverviewResult } from '../api/admin.api';
 import { AdminDepartmentsSettingsPanel } from '../components/AdminDepartmentsSettingsPanel';
 import { AdminLogsPanel } from '../components/AdminLogsPanel';
 import { AdminReportsPanel } from '../components/AdminReportsPanel';
+import { AdminTicketsPanel } from '../components/AdminTicketsPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 
-type AdminDashboardTab = 'users' | 'logs' | 'reports' | 'settings';
+type AdminDashboardTab = 'users' | 'tickets' | 'logs' | 'reports' | 'settings';
 
 export function AdminDashboardPage() {
   const { user } = useAuth();
@@ -184,6 +186,18 @@ export function AdminDashboardPage() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('tickets')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              activeTab === 'tickets'
+                ? 'bg-orange-600 text-white shadow-2xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Ticket className="h-3.5 w-3.5" />
+            Support / Change Tickets
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('logs')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
               activeTab === 'logs'
@@ -228,6 +242,7 @@ export function AdminDashboardPage() {
             onMutated={() => void loadOverview()}
           />
         )}
+        {activeTab === 'tickets' && <AdminTicketsPanel />}
         {activeTab === 'logs' && <AdminLogsPanel />}
         {activeTab === 'reports' && <AdminReportsPanel />}
         {activeTab === 'settings' && (

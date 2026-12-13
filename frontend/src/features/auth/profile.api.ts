@@ -13,8 +13,8 @@ export type ProfileChangeRequestCategory =
   | 'OTHER';
 
 export type ProfileChangeRequestStatus =
-  | 'PENDING'
-  | 'IN_REVIEW'
+  | 'OPEN'
+  | 'IN_PROGRESS'
   | 'RESOLVED'
   | 'REJECTED';
 
@@ -30,8 +30,14 @@ export interface MyProfileData {
   fullName: string;
   email: string;
   employeeCode: string | null;
+  enrollmentNo: string | null;
   designation: string | null;
+  program: string | null;
   phone: string | null;
+  mobileNumber: string | null;
+  photoUrl: string | null;
+  gender: string | null;
+  bloodGroup: string | null;
   accessScope: AccessScope;
   assignmentEffectiveFrom: string | null;
   isActive: boolean;
@@ -53,12 +59,22 @@ export interface MyProfileData {
 
 export interface MyProfileChangeRequestItem {
   id: number;
-  requestCategory: ProfileChangeRequestCategory;
-  requestedDetails: string;
-  reason: string;
+  ticketCode: string;
+  requestCategory: string;
+  requestedDetails: string | null;
+  reason: string | null;
   status: ProfileChangeRequestStatus;
+  assignedToUserId: number | null;
+  assignedToUser?: {
+    id: number;
+    fullName: string;
+    email: string;
+  } | null;
+  resolutionNote: string | null;
   adminNotes: string | null;
+  assignedAt: string | null;
   reviewedAt: string | null;
+  resolvedAt: string | null;
   createdAt: string;
 }
 
@@ -78,19 +94,33 @@ export const PROFILE_CHANGE_CATEGORY_LABELS: Record<
   OTHER: 'Other Request',
 };
 
+export function getProfileCategoryLabel(category: string | null | undefined): string {
+  if (!category) return PROFILE_CHANGE_CATEGORY_LABELS.OTHER;
+  return (
+    (PROFILE_CHANGE_CATEGORY_LABELS as Record<string, string>)[category] ??
+    category
+  );
+}
+
 export const PROFILE_CHANGE_STATUS_META: Record<
   ProfileChangeRequestStatus,
   { label: string; tone: 'amber' | 'blue' | 'emerald' | 'rose' }
 > = {
-  PENDING: { label: 'Pending Review', tone: 'amber' },
-  IN_REVIEW: { label: 'In Review', tone: 'blue' },
+  OPEN: { label: 'Open', tone: 'amber' },
+  IN_PROGRESS: { label: 'In Progress', tone: 'blue' },
   RESOLVED: { label: 'Resolved', tone: 'emerald' },
-  REJECTED: { label: 'Dismissed', tone: 'rose' },
+  REJECTED: { label: 'Rejected', tone: 'rose' },
 };
 
 export const profileApi = {
   getMyProfile(): Promise<MyProfileResponse> {
-    return apiRequest<MyProfileResponse>('/profile');
+    return apiRequest<MyProfileResponse>('/users/me/profile');
+  },
+
+  listMyChangeRequests(): Promise<MyProfileChangeRequestItem[]> {
+    return apiRequest<MyProfileChangeRequestItem[]>(
+      '/users/me/change-requests',
+    );
   },
 
   createChangeRequest(payload: {
@@ -98,9 +128,12 @@ export const profileApi = {
     requestedDetails: string;
     reason: string;
   }): Promise<MyProfileChangeRequestItem> {
-    return apiRequest<MyProfileChangeRequestItem>('/profile/change-requests', {
-      method: 'POST',
-      body: payload,
-    });
+    return apiRequest<MyProfileChangeRequestItem>(
+      '/users/me/change-requests',
+      {
+        method: 'POST',
+        body: payload,
+      },
+    );
   },
 };
