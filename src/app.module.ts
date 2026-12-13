@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard, RolesGuard, ScopeGuard } from './common/guards';
 import { DatabaseModule } from './database/database.module';
+import { AdminModule } from './modules/admin';
 import { AuditLogsModule } from './modules/audit-logs';
 import { AuthModule } from './modules/auth';
 import { CoreModule } from './modules/core/core.module';
@@ -20,6 +21,7 @@ import { HealthController } from './health.controller';
     CoreModule,
     AuthModule,
     NotesheetsModule,
+    AdminModule,
   ],
   controllers: [HealthController],
   providers: [

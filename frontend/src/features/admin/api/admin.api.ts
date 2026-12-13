@@ -1,0 +1,264 @@
+import { apiRequest } from '../../../services/api-client';
+import type {
+  DepartmentType,
+  NotesheetAction,
+  NotesheetStatus,
+  PaginatedResponse,
+  RoleCode,
+} from '../../../types/notesheet.types';
+
+export interface AdminRoleOption {
+  id: number;
+  code: RoleCode;
+  name: string;
+  description: string | null;
+  hierarchyLevel: number;
+}
+
+export interface AdminDepartmentRecord {
+  id: number;
+  universityId: number;
+  parentId: number | null;
+  parent?: { id: number; code: string; name: string } | null;
+  code: string;
+  name: string;
+  type: DepartmentType;
+  isActive: boolean;
+}
+
+export interface AdminUser {
+  id: number;
+  universityId: number;
+  roleId: number;
+  departmentId: number | null;
+  employeeCode: string | null;
+  fullName: string;
+  email: string;
+  designation: string | null;
+  phone: string | null;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  role: {
+    id: number;
+    code: RoleCode;
+    name: string;
+    hierarchyLevel: number;
+  } | null;
+  department: {
+    id: number;
+    code: string;
+    name: string;
+    type: DepartmentType;
+  } | null;
+}
+
+export interface AdminAuditLogRecord {
+  id: number;
+  universityId: number | null;
+  actorUserId: number | null;
+  action: string;
+  entityName: string;
+  entityId: string;
+  oldValues: Record<string, unknown> | null;
+  newValues: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: string;
+  actorUser: {
+    id: number;
+    fullName: string;
+    email: string;
+    roleCode: RoleCode | null;
+  } | null;
+}
+
+export interface AdminHistoryChangeField {
+  field: string;
+  label: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
+}
+
+export interface AdminNotesheetHistoryRecord {
+  id: number;
+  notesheetId: number;
+  action: NotesheetAction;
+  fromRole: RoleCode | null;
+  toRole: RoleCode | null;
+  version: number;
+  remarks: string | null;
+  changeSummary: {
+    previousVersion: number;
+    newVersion: number;
+    changedFields: AdminHistoryChangeField[];
+  } | null;
+  signatureReference: string | null;
+  actedBy: number;
+  actedAt: string;
+  notesheet: {
+    id: number;
+    outwardNumber: string | null;
+    inwardNumber: string | null;
+    subject: string;
+    status: NotesheetStatus;
+  } | null;
+  actedByUser: {
+    id: number;
+    fullName: string;
+    email: string;
+    roleCode: RoleCode | null;
+  } | null;
+}
+
+export interface AdminSystemInfo {
+  university: {
+    id: number;
+    code: string;
+    name: string;
+    shortName: string | null;
+    domain: string | null;
+    address: string | null;
+    isActive: boolean;
+  } | null;
+  counts: {
+    totalUsers: number;
+    activeUsers: number;
+    totalDepartments: number;
+    totalNotesheets: number;
+    totalAuditLogs: number;
+    totalHistoryEvents: number;
+  };
+  configuration: {
+    workflowOrder: RoleCode[];
+    databaseSslEnabled: boolean;
+    corsOrigin: string;
+    jwtExpiresIn: string;
+    maxAttachmentSizeMb: number;
+  };
+}
+
+export interface CreateAdminUserPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  roleId: number;
+  departmentId?: number | null;
+  employeeCode?: string | null;
+  designation?: string | null;
+  phone?: string | null;
+  isActive?: boolean;
+}
+
+export interface UpdateAdminUserPayload {
+  fullName?: string;
+  roleId?: number;
+  departmentId?: number | null;
+  designation?: string | null;
+  phone?: string | null;
+  isActive?: boolean;
+  password?: string;
+}
+
+export interface CreateAdminDepartmentPayload {
+  code: string;
+  name: string;
+  type?: DepartmentType;
+  parentId?: number | null;
+  isActive?: boolean;
+}
+
+export interface UpdateAdminDepartmentPayload {
+  name?: string;
+  type?: DepartmentType;
+  parentId?: number | null;
+  isActive?: boolean;
+}
+
+export const adminApi = {
+  listUsers(params: {
+    search?: string;
+    roleId?: number;
+    departmentId?: number;
+    isActive?: boolean;
+    page?: number;
+    limit?: number;
+  } = {}): Promise<PaginatedResponse<AdminUser>> {
+    return apiRequest<PaginatedResponse<AdminUser>>('/admin/users', {
+      query: { ...params },
+    });
+  },
+
+  createUser(payload: CreateAdminUserPayload): Promise<AdminUser> {
+    return apiRequest<AdminUser>('/admin/users', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateUser(id: number, payload: UpdateAdminUserPayload): Promise<AdminUser> {
+    return apiRequest<AdminUser>(`/admin/users/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+  },
+
+  listRoles(): Promise<AdminRoleOption[]> {
+    return apiRequest<AdminRoleOption[]>('/admin/roles');
+  },
+
+  listDepartments(): Promise<AdminDepartmentRecord[]> {
+    return apiRequest<AdminDepartmentRecord[]>('/admin/departments');
+  },
+
+  createDepartment(
+    payload: CreateAdminDepartmentPayload,
+  ): Promise<AdminDepartmentRecord> {
+    return apiRequest<AdminDepartmentRecord>('/admin/departments', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateDepartment(
+    id: number,
+    payload: UpdateAdminDepartmentPayload,
+  ): Promise<AdminDepartmentRecord> {
+    return apiRequest<AdminDepartmentRecord>(`/admin/departments/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+  },
+
+  listAuditLogs(params: {
+    search?: string;
+    userId?: number;
+    action?: string;
+    entityName?: string;
+    page?: number;
+    limit?: number;
+  } = {}): Promise<PaginatedResponse<AdminAuditLogRecord>> {
+    return apiRequest<PaginatedResponse<AdminAuditLogRecord>>(
+      '/admin/audit-logs',
+      { query: { ...params } },
+    );
+  },
+
+  listNotesheetHistory(params: {
+    search?: string;
+    userId?: number;
+    action?: string;
+    outwardNumber?: string;
+    page?: number;
+    limit?: number;
+  } = {}): Promise<PaginatedResponse<AdminNotesheetHistoryRecord>> {
+    return apiRequest<PaginatedResponse<AdminNotesheetHistoryRecord>>(
+      '/admin/notesheet-history',
+      { query: { ...params } },
+    );
+  },
+
+  getSystemInfo(): Promise<AdminSystemInfo> {
+    return apiRequest<AdminSystemInfo>('/admin/system-info');
+  },
+};

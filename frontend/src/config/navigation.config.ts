@@ -1,7 +1,10 @@
 import {
   FilePenLine,
   LayoutDashboard,
+  ScrollText,
+  Settings,
   ShieldCheck,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import type { RoleCode } from '../types/notesheet.types';
@@ -59,6 +62,36 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/verify',
         icon: ShieldCheck,
         keywords: ['verify', 'qr', 'verification', 'authenticity'],
+      },
+    ],
+  },
+  {
+    id: 'administration-module',
+    title: 'ADMINISTRATION',
+    items: [
+      {
+        id: 'admin-users',
+        label: 'Users & Roles',
+        to: '/admin/users',
+        icon: Users,
+        keywords: ['users', 'roles', 'accounts', 'passwords', 'staff', 'admin'],
+        allowedRoles: ['ADMIN'],
+      },
+      {
+        id: 'admin-logs',
+        label: 'Audit & History Logs',
+        to: '/admin/logs',
+        icon: ScrollText,
+        keywords: ['audit', 'history', 'logs', 'changes', 'trail', 'admin'],
+        allowedRoles: ['ADMIN'],
+      },
+      {
+        id: 'admin-settings',
+        label: 'System Settings',
+        to: '/admin/settings',
+        icon: Settings,
+        keywords: ['settings', 'departments', 'system', 'config', 'admin'],
+        allowedRoles: ['ADMIN'],
       },
     ],
   },

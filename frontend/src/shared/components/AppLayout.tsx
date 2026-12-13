@@ -61,7 +61,9 @@ export function AppLayout() {
 
               <div className="min-w-0 leading-tight">
                 <p className="truncate text-[12.5px] font-semibold text-slate-900">
-                  Official Notesheet Module
+                  {user?.role === 'ADMIN'
+                    ? 'ERP System Administration'
+                    : 'Official Notesheet Module'}
                 </p>
                 {user && (
                   <p className="truncate text-[11px] text-slate-500">

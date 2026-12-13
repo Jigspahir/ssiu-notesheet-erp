@@ -1,0 +1,212 @@
+import {
+  Building2,
+  History,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../../context/AuthContext';
+import { Badge } from '../../../shared/components';
+import { adminApi, type AdminSystemInfo } from '../api/admin.api';
+import { AdminDepartmentsSettingsPanel } from '../components/AdminDepartmentsSettingsPanel';
+import { AdminLogsPanel } from '../components/AdminLogsPanel';
+import { AdminUsersPanel } from '../components/AdminUsersPanel';
+
+type AdminDashboardTab = 'users' | 'logs' | 'settings';
+
+export function AdminDashboardPage() {
+  const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState<AdminDashboardTab>('users');
+  const [systemInfo, setSystemInfo] = useState<AdminSystemInfo | null>(null);
+  const [loadingStats, setLoadingStats] = useState(true);
+
+  const loadStats = useCallback(async () => {
+    setLoadingStats(true);
+    try {
+      const info = await adminApi.getSystemInfo();
+      setSystemInfo(info);
+    } catch {
+      // Panels below surface detailed errors if API fails
+    } finally {
+      setLoadingStats(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
+
+  const counts = systemInfo?.counts;
+
+  const kpis = [
+    {
+      id: 'users' as const,
+      label: 'Users & Accounts',
+      value: counts ? `${counts.activeUsers}/${counts.totalUsers}` : '—',
+      sub: 'Active / Total ERP users',
+      icon: Users,
+      accent: 'border-blue-200 bg-blue-50 text-blue-600',
+      tab: 'users' as const,
+    },
+    {
+      id: 'departments' as const,
+      label: 'Departments & Offices',
+      value: counts ? String(counts.totalDepartments) : '—',
+      sub: 'Configured organizational units',
+      icon: Building2,
+      accent: 'border-indigo-200 bg-indigo-50 text-indigo-600',
+      tab: 'settings' as const,
+    },
+    {
+      id: 'audit' as const,
+      label: 'Audit Log Events',
+      value: counts ? String(counts.totalAuditLogs) : '—',
+      sub: 'Security & mutation records',
+      icon: ScrollText,
+      accent: 'border-emerald-200 bg-emerald-50 text-emerald-600',
+      tab: 'logs' as const,
+    },
+    {
+      id: 'history' as const,
+      label: 'Notesheet History',
+      value: counts ? String(counts.totalHistoryEvents) : '—',
+      sub: `${counts?.totalNotesheets ?? 0} notesheets tracked`,
+      icon: History,
+      accent: 'border-amber-200 bg-amber-50 text-amber-600',
+      tab: 'logs' as const,
+    },
+  ];
+
+  return (
+    <div className="space-y-3.5">
+      {/* Compact Admin Header Banner */}
+      <section className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-base font-bold text-slate-900">
+              ERP System Administrator Console
+            </h1>
+            <Badge tone="indigo" size="xs" rounded="md">
+              <ShieldCheck className="mr-1 inline h-3 w-3" />
+              ADMIN
+            </Badge>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Signed in as <strong>{user?.fullName ?? 'Administrator'}</strong>{' '}
+            &middot; Manage users, roles, departments, system configuration, and
+            live audit trails.
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Link
+            to="/admin/users"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Users className="h-3.5 w-3.5 text-blue-600" />
+            Users &amp; Roles
+          </Link>
+          <Link
+            to="/admin/logs"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <ScrollText className="h-3.5 w-3.5 text-emerald-600" />
+            Audit &amp; History
+          </Link>
+          <Link
+            to="/admin/settings"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Settings className="h-3.5 w-3.5 text-slate-600" />
+            Settings
+          </Link>
+        </div>
+      </section>
+
+      {/* Condensed 4-Card Admin KPI Row */}
+      <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        {kpis.map((kpi) => {
+          const Icon = kpi.icon;
+          return (
+            <button
+              key={kpi.id}
+              type="button"
+              onClick={() => setActiveTab(kpi.tab)}
+              className="flex items-start justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left shadow-2xs transition hover:border-blue-300"
+            >
+              <div>
+                <span className="text-[10.5px] font-semibold tracking-wide text-slate-500 uppercase">
+                  {kpi.label}
+                </span>
+                <p className="mt-0.5 text-xl font-extrabold text-slate-900 tabular-nums">
+                  {loadingStats ? '—' : kpi.value}
+                </p>
+                <span className="block text-[11px] text-slate-500">
+                  {kpi.sub}
+                </span>
+              </div>
+              <div
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${kpi.accent}`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </div>
+            </button>
+          );
+        })}
+      </section>
+
+      {/* Tabbed Admin Workspace */}
+      <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              activeTab === 'users'
+                ? 'bg-orange-600 text-white shadow-2xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            User &amp; Role Management
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('logs')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              activeTab === 'logs'
+                ? 'bg-orange-600 text-white shadow-2xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <ScrollText className="h-3.5 w-3.5" />
+            Audit Logs &amp; Notesheet History
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              activeTab === 'settings'
+                ? 'bg-orange-600 text-white shadow-2xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Settings className="h-3.5 w-3.5" />
+            Departments &amp; System Settings
+          </button>
+        </div>
+
+        {activeTab === 'users' && (
+          <AdminUsersPanel onMutated={() => void loadStats()} />
+        )}
+        {activeTab === 'logs' && <AdminLogsPanel />}
+        {activeTab === 'settings' && (
+          <AdminDepartmentsSettingsPanel onMutated={() => void loadStats()} />
+        )}
+      </section>
+    </div>
+  );
+}
