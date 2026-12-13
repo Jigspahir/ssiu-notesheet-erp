@@ -1,6 +1,7 @@
 import { AuditLog } from './audit-log.entity';
 import { Course } from './course.entity';
 import { Department } from './department.entity';
+import { Notification } from './notification.entity';
 import {
   ProfileChangeRequest,
   ProfileChangeRequestCategory,
@@ -17,6 +18,7 @@ export {
   AuditLog,
   Course,
   Department,
+  Notification,
   ProfileChangeRequest,
   ProfileChangeRequestCategory,
   ProfileChangeRequestStatus,
@@ -38,5 +40,6 @@ export const CORE_ENTITIES = [
   User,
   UserAssignmentHistory,
   ProfileChangeRequest,
+  Notification,
   AuditLog,
 ] as const;

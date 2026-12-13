@@ -8,6 +8,7 @@ import { AuditLogsModule } from './modules/audit-logs';
 import { AuthModule } from './modules/auth';
 import { CoreModule } from './modules/core/core.module';
 import { NotesheetsModule } from './modules/notesheets/notesheets.module';
+import { NotificationsModule } from './modules/notifications';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -18,6 +19,7 @@ import { HealthController } from './health.controller';
     }),
     DatabaseModule,
     AuditLogsModule,
+    NotificationsModule,
     CoreModule,
     AuthModule,
     NotesheetsModule,

@@ -29,6 +29,7 @@ import {
   UserModulePermissions,
 } from '../../common/utils';
 import { AuditService } from '../audit-logs';
+import { NotificationsService } from '../notifications';
 import {
   AuditLog,
   Department,
@@ -244,6 +245,7 @@ export class AdminService {
     @InjectRepository(Notesheet)
     private readonly notesheetRepository: Repository<Notesheet>,
     private readonly auditService: AuditService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   private toUnitSummary(
@@ -589,6 +591,8 @@ export class AdminService {
     scope: TenantScope,
     meta?: RequestMeta,
   ): Promise<AdminSafeUser> {
+    let notifyAssignmentChanges: string[] = [];
+
     await this.dataSource.transaction(async (manager) => {
       const userRepo = manager.getRepository(User);
       const user = await userRepo.findOne({
@@ -841,6 +845,37 @@ export class AdminService {
         );
       }
 
+      const priorHistoryChanged =
+        dto.canViewPriorHistory !== undefined &&
+        Boolean(dto.canViewPriorHistory) !== Boolean(oldValues.canViewPriorHistory);
+      const permissionsChanged =
+        JSON.stringify(oldPermissions ?? {}) !==
+        JSON.stringify(user.permissions ?? {});
+
+      if (roleChanged) {
+        notifyAssignmentChanges.push(`Role updated to ${nextRole.name}`);
+      }
+      if (unitOrScopeChanged) {
+        const unitParts = [
+          nextInstitute ? nextInstitute.code : null,
+          nextDepartment ? nextDepartment.code : null,
+          nextOffice ? nextOffice.code : null,
+        ].filter(Boolean);
+        notifyAssignmentChanges.push(
+          `Assignment updated (${nextAccessScope}${unitParts.length > 0 ? `: ${unitParts.join(' / ')}` : ''})`,
+        );
+      }
+      if (priorHistoryChanged) {
+        notifyAssignmentChanges.push(
+          user.canViewPriorHistory
+            ? 'Prior Assignment History (Read-Only) enabled'
+            : 'Prior Assignment History (Read-Only) disabled',
+        );
+      }
+      if (!assignmentChanged && permissionsChanged) {
+        notifyAssignmentChanges.push('Module permissions updated');
+      }
+
       await this.auditService.log(
         {
           universityId: scope.universityId,
@@ -889,6 +924,19 @@ export class AdminService {
     if (!updated) {
       throw new NotFoundException(`User #${id} not found`);
     }
+
+    if (notifyAssignmentChanges.length > 0) {
+      await this.notificationsService.notifyUsers({
+        universityId: scope.universityId,
+        userIds: [updated.id],
+        excludeUserId: actor.userId,
+        type: 'ASSIGNMENT_UPDATED',
+        title: 'Assignment / Access Updated by Admin',
+        message: notifyAssignmentChanges.join(' · '),
+        targetUrl: '/profile',
+      });
+    }
+
     return this.toSafeUser(updated);
   }
 
@@ -1884,6 +1932,27 @@ export class AdminService {
     if (!loaded) {
       throw new NotFoundException(`Ticket #${updatedId} not found`);
     }
+
+    const statusLabelMap: Record<ProfileChangeRequestStatus, string> = {
+      [ProfileChangeRequestStatus.OPEN]: 'Open',
+      [ProfileChangeRequestStatus.IN_PROGRESS]: 'In Progress',
+      [ProfileChangeRequestStatus.RESOLVED]: 'Resolved',
+      [ProfileChangeRequestStatus.REJECTED]: 'Rejected',
+    };
+    const statusLabel = statusLabelMap[loaded.status] ?? loaded.status;
+    const notePart = loaded.resolutionNote
+      ? ` Note: ${loaded.resolutionNote}`
+      : '';
+    await this.notificationsService.notifyUsers({
+      universityId: scope.universityId,
+      userIds: [loaded.userId],
+      excludeUserId: actor.userId,
+      type: 'TICKET_UPDATED',
+      title: `Ticket ${loaded.ticketCode} ${statusLabel}`,
+      message: `Your profile / assignment update request is now ${statusLabel}.${notePart}`,
+      targetUrl: '/profile',
+    });
+
     return loaded;
   }
 

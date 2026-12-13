@@ -7,6 +7,11 @@ import {
   formatDepartmentLabel,
   formatUniversityLabel,
 } from '../../utils/formatters';
+import {
+  NotificationBell,
+  NotificationsProvider,
+  NotificationToastHost,
+} from '../../features/notifications/NotificationCenter';
 import { Badge } from './Badge';
 import { Sidebar } from './Sidebar';
 
@@ -37,7 +42,8 @@ export function AppLayout() {
     : '';
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
+    <NotificationsProvider>
+      <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
       <Sidebar
         user={user}
         collapsed={collapsed}
@@ -75,6 +81,8 @@ export function AppLayout() {
 
             {user && (
               <div className="flex items-center gap-2.5">
+                <NotificationBell />
+
                 <div className="hidden md:block">
                   <Badge
                     tone="indigo"
@@ -130,6 +138,8 @@ export function AppLayout() {
           </div>
         </main>
       </div>
+      <NotificationToastHost />
     </div>
+    </NotificationsProvider>
   );
 }

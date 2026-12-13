@@ -40,6 +40,7 @@ import {
   resolveTenantScope,
 } from '../../../common/utils';
 import { AuditService } from '../../audit-logs';
+import { NotificationsService } from '../../notifications';
 import {
   Department,
   University,
@@ -174,6 +175,7 @@ export class NotesheetsService {
     private readonly dataSource: DataSource,
     private readonly sequenceService: DocumentSequenceService,
     private readonly auditService: AuditService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async create(
@@ -380,7 +382,23 @@ export class NotesheetsService {
       return notesheet.id;
     });
 
-    return this.findOne(createdId, scope);
+    const created = await this.findOne(createdId, scope);
+
+    if (dto.submitImmediately && created.currentStepRole) {
+      await this.notificationsService.notifyNotesheetStepRecipients({
+        universityId: created.universityId,
+        targetRole: created.currentStepRole,
+        departmentId: created.departmentId,
+        instituteId: created.instituteId,
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_ASSIGNED',
+        title: `New Notesheet For Review (${created.outwardNumber ?? `#${created.id}`})`,
+        message: `${created.initiatorUser?.fullName ?? actor.email} submitted "${created.subject}".`,
+        targetUrl: `/notesheets/${created.id}`,
+      });
+    }
+
+    return created;
   }
 
   private async loadUserPriorWindows(
@@ -1178,7 +1196,23 @@ export class NotesheetsService {
       );
     });
 
-    return this.findOne(id, scope);
+    const submitted = await this.findOne(id, scope);
+
+    if (submitted.currentStepRole) {
+      await this.notificationsService.notifyNotesheetStepRecipients({
+        universityId: submitted.universityId,
+        targetRole: submitted.currentStepRole,
+        departmentId: submitted.departmentId,
+        instituteId: submitted.instituteId,
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_ASSIGNED',
+        title: `Notesheet Routed For Review (${submitted.outwardNumber ?? `#${submitted.id}`})`,
+        message: `${submitted.initiatorUser?.fullName ?? actor.email} submitted "${submitted.subject}".`,
+        targetUrl: `/notesheets/${submitted.id}`,
+      });
+    }
+
+    return submitted;
   }
 
   async performWorkflowAction(
@@ -1208,9 +1242,24 @@ export class NotesheetsService {
       );
     }
 
+    let transitionMeta: {
+      nextStepRole: RoleCode | null;
+      isFinalApproval: boolean;
+      remarks: string | null;
+    } = {
+      nextStepRole: null,
+      isFinalApproval: false,
+      remarks: null,
+    };
+
     await this.dataSource.transaction(async (manager) => {
       const notesheet = await this.lockAndVerifyNotesheet(manager, id, scope);
       const plan = resolveWorkflowTransition(notesheet, actor, dto);
+      transitionMeta = {
+        nextStepRole: plan.nextStepRole,
+        isFinalApproval: plan.isFinalApproval,
+        remarks: plan.remarks,
+      };
 
       const oldValues = {
         subject: notesheet.subject,
@@ -1330,7 +1379,125 @@ export class NotesheetsService {
       );
     });
 
-    return this.findOne(id, scope, actor);
+    const updated = await this.findOne(id, scope, actor);
+    const refLabel = updated.outwardNumber ?? `#${updated.id}`;
+    const targetUrl = `/notesheets/${updated.id}`;
+    const remarkNote = transitionMeta.remarks ? ` (${transitionMeta.remarks})` : '';
+
+    if (dto.action === WorkflowAction.RETURN) {
+      await this.notificationsService.notifyUsers({
+        universityId: updated.universityId,
+        userIds: [updated.initiatorUserId],
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_RETURNED',
+        title: `Query / Returned (${refLabel})`,
+        message: `${actor.role} returned "${updated.subject}" for revision${remarkNote}.`,
+        targetUrl,
+      });
+      if (
+        updated.currentStepRole &&
+        updated.currentStepRole !== RoleCode.FACULTY
+      ) {
+        await this.notificationsService.notifyNotesheetStepRecipients({
+          universityId: updated.universityId,
+          targetRole: updated.currentStepRole,
+          departmentId: updated.departmentId,
+          instituteId: updated.instituteId,
+          excludeUserId: actor.userId,
+          type: 'NOTESHEET_RETURNED',
+          title: `Notesheet Returned For Review (${refLabel})`,
+          message: `${actor.role} returned "${updated.subject}" to ${updated.currentStepRole}${remarkNote}.`,
+          targetUrl,
+        });
+      }
+    } else if (dto.action === WorkflowAction.HOLD) {
+      await this.notificationsService.notifyUsers({
+        universityId: updated.universityId,
+        userIds: [updated.initiatorUserId],
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_HOLD',
+        title: `Notesheet Placed On Hold (${refLabel})`,
+        message: `${actor.role} placed "${updated.subject}" on hold${remarkNote}.`,
+        targetUrl,
+      });
+    } else if (dto.action === WorkflowAction.REJECT) {
+      await this.notificationsService.notifyUsers({
+        universityId: updated.universityId,
+        userIds: [updated.initiatorUserId],
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_REJECTED',
+        title: `Notesheet Rejected (${refLabel})`,
+        message: `${actor.role} rejected "${updated.subject}"${remarkNote}.`,
+        targetUrl,
+      });
+      if (
+        updated.currentStepRole &&
+        updated.currentStepRole !== RoleCode.FACULTY
+      ) {
+        await this.notificationsService.notifyNotesheetStepRecipients({
+          universityId: updated.universityId,
+          targetRole: updated.currentStepRole,
+          departmentId: updated.departmentId,
+          instituteId: updated.instituteId,
+          excludeUserId: actor.userId,
+          type: 'NOTESHEET_REJECTED',
+          title: `Notesheet Rejected (${refLabel})`,
+          message: `${actor.role} rejected "${updated.subject}" back to ${updated.currentStepRole}${remarkNote}.`,
+          targetUrl,
+        });
+      }
+    } else if (
+      transitionMeta.isFinalApproval &&
+      updated.status === NotesheetStatus.APPROVED
+    ) {
+      await this.notificationsService.notifyUsers({
+        universityId: updated.universityId,
+        userIds: [updated.initiatorUserId],
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_APPROVED',
+        title: `Notesheet Sanctioned & Approved (${refLabel})`,
+        message: `"${updated.subject}" received final approval from Vice President${updated.sanctionedAmount ? ` (Rs. ${Number(updated.sanctionedAmount).toLocaleString('en-IN')})` : ''}.`,
+        targetUrl,
+      });
+      if (updated.currentStepRole) {
+        await this.notificationsService.notifyNotesheetStepRecipients({
+          universityId: updated.universityId,
+          targetRole: updated.currentStepRole,
+          departmentId: updated.departmentId,
+          instituteId: updated.instituteId,
+          excludeUserId: actor.userId,
+          type: 'NOTESHEET_ASSIGNED',
+          title: `Sanctioned Notesheet Routed to R.O Office (${refLabel})`,
+          message: `"${updated.subject}" is approved and routed to R.O Office for follow-up.`,
+          targetUrl,
+        });
+      }
+    } else {
+      if (updated.currentStepRole) {
+        await this.notificationsService.notifyNotesheetStepRecipients({
+          universityId: updated.universityId,
+          targetRole: updated.currentStepRole,
+          departmentId: updated.departmentId,
+          instituteId: updated.instituteId,
+          excludeUserId: actor.userId,
+          type: 'NOTESHEET_ASSIGNED',
+          title: `Notesheet Routed For Your Action (${refLabel})`,
+          message: `${actor.role} routed "${updated.subject}" to ${updated.currentStepRole}.`,
+          targetUrl,
+        });
+      }
+      await this.notificationsService.notifyUsers({
+        universityId: updated.universityId,
+        userIds: [updated.initiatorUserId],
+        excludeUserId: actor.userId,
+        type: 'NOTESHEET_FORWARDED',
+        title: `Notesheet Forwarded (${refLabel})`,
+        message: `${actor.role} forwarded "${updated.subject}" to ${updated.currentStepRole ?? 'next stage'}.`,
+        targetUrl,
+      });
+    }
+
+    return updated;
   }
 
   async softDelete(
