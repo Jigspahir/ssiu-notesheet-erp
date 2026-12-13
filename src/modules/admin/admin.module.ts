@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   AuditLog,
   Department,
+  ProfileChangeRequest,
   Role,
   University,
   User,
@@ -17,6 +18,7 @@ import { AdminService } from './admin.service';
     TypeOrmModule.forFeature([
       User,
       UserAssignmentHistory,
+      ProfileChangeRequest,
       Role,
       Department,
       University,

@@ -11,6 +11,7 @@ import {
   AdminUsersPage,
 } from './features/admin';
 import { LoginPage } from './features/auth/LoginPage';
+import { ProfilePage } from './features/auth/ProfilePage';
 import {
   NotesheetDashboardPage,
   NotesheetDetailPage,
@@ -104,6 +105,7 @@ export function App() {
           >
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<RoleBasedDashboard />} />
+            <Route path="profile" element={<ProfilePage />} />
             <Route path="notesheets" element={<NotesheetsListPage />} />
             <Route path="notesheets/new" element={<NotesheetFormPage />} />
             <Route path="notesheets/:id" element={<NotesheetDetailPage />} />

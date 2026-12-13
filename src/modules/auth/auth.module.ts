@@ -5,6 +5,8 @@ import { getJwtExpiresIn, getJwtSecret } from '../../config/auth.config';
 import { CoreModule } from '../core/core.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { ProfileController } from './profile.controller';
+import { ProfileService } from './profile.service';
 
 @Module({
   imports: [
@@ -20,8 +22,8 @@ import { AuthService } from './auth.service';
       }),
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService],
-  exports: [AuthService, JwtModule],
+  controllers: [AuthController, ProfileController],
+  providers: [AuthService, ProfileService],
+  exports: [AuthService, ProfileService, JwtModule],
 })
 export class AuthModule {}

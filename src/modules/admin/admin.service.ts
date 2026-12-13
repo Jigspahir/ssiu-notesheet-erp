@@ -32,6 +32,8 @@ import { AuditService } from '../audit-logs';
 import {
   AuditLog,
   Department,
+  ProfileChangeRequest,
+  ProfileChangeRequestStatus,
   Role,
   University,
   User,
@@ -46,8 +48,10 @@ import {
   ListAdminAuditLogsQueryDto,
   ListAdminDepartmentsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
+  ListAdminProfileChangeRequestsQueryDto,
   ListAdminUsersQueryDto,
   UpdateAdminDepartmentDto,
+  UpdateAdminProfileChangeRequestDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
 
@@ -178,6 +182,8 @@ export class AdminService {
     private readonly userRepository: Repository<User>,
     @InjectRepository(UserAssignmentHistory)
     private readonly assignmentHistoryRepository: Repository<UserAssignmentHistory>,
+    @InjectRepository(ProfileChangeRequest)
+    private readonly profileChangeRequestRepository: Repository<ProfileChangeRequest>,
     @InjectRepository(Role)
     private readonly roleRepository: Repository<Role>,
     @InjectRepository(Department)
@@ -1610,5 +1616,97 @@ export class AdminService {
       users,
       systemInfo,
     };
+  }
+
+  async listProfileChangeRequests(
+    query: ListAdminProfileChangeRequestsQueryDto,
+    scope: TenantScope,
+  ): Promise<ProfileChangeRequest[]> {
+    const qb = this.profileChangeRequestRepository
+      .createQueryBuilder('req')
+      .innerJoinAndSelect('req.user', 'user')
+      .leftJoinAndSelect('user.role', 'role')
+      .leftJoinAndSelect('user.institute', 'institute')
+      .leftJoinAndSelect('user.department', 'department')
+      .leftJoinAndSelect('user.office', 'office')
+      .leftJoinAndSelect('req.reviewedByUser', 'reviewedByUser')
+      .where('req.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+
+    if (query.status) {
+      qb.andWhere('req.status = :status', { status: query.status });
+    }
+
+    return qb.orderBy('req.createdAt', 'DESC').addOrderBy('req.id', 'DESC').take(100).getMany();
+  }
+
+  async updateProfileChangeRequest(
+    id: number,
+    dto: UpdateAdminProfileChangeRequestDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<ProfileChangeRequest> {
+    const updatedId = await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(ProfileChangeRequest);
+      const req = await repo.findOne({
+        where: { id, universityId: scope.universityId },
+      });
+      if (!req) {
+        throw new NotFoundException(`Profile change request #${id} not found`);
+      }
+
+      const oldValues = {
+        status: req.status,
+        adminNotes: req.adminNotes,
+        reviewedBy: req.reviewedBy,
+      };
+
+      req.status = dto.status;
+      if (dto.adminNotes !== undefined) {
+        req.adminNotes = dto.adminNotes?.trim() || null;
+      }
+      req.reviewedBy =
+        dto.status === ProfileChangeRequestStatus.PENDING ? null : actor.userId;
+      req.reviewedAt =
+        dto.status === ProfileChangeRequestStatus.PENDING ? null : new Date();
+
+      const saved = await repo.save(req);
+
+      await this.auditService.log(
+        {
+          universityId: scope.universityId,
+          userId: actor.userId,
+          action: AuditAction.UPDATE,
+          tableName: TABLE_NAMES.PROFILE_CHANGE_REQUESTS,
+          recordId: saved.id,
+          oldValues,
+          newValues: {
+            status: saved.status,
+            adminNotes: saved.adminNotes,
+            reviewedBy: saved.reviewedBy,
+            reviewedAt: saved.reviewedAt,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+
+      return saved.id;
+    });
+
+    const loaded = await this.profileChangeRequestRepository.findOne({
+      where: { id: updatedId, universityId: scope.universityId },
+      relations: {
+        user: { role: true, institute: true, department: true, office: true },
+        reviewedByUser: true,
+      },
+    });
+    if (!loaded) {
+      throw new NotFoundException(`Profile change request #${updatedId} not found`);
+    }
+    return loaded;
   }
 }

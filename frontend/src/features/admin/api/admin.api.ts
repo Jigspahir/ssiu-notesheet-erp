@@ -299,6 +299,39 @@ export interface AdminActivityReportParams {
   limit?: number;
 }
 
+export type AdminProfileChangeRequestCategory =
+  | 'PERSONAL_DETAILS'
+  | 'ORGANIZATIONAL_UNIT'
+  | 'ROLE_SCOPE'
+  | 'CONTACT_INFO'
+  | 'OTHER';
+
+export type AdminProfileChangeRequestStatus =
+  | 'PENDING'
+  | 'IN_REVIEW'
+  | 'RESOLVED'
+  | 'REJECTED';
+
+export interface AdminProfileChangeRequest {
+  id: number;
+  universityId: number;
+  userId: number;
+  requestCategory: AdminProfileChangeRequestCategory;
+  requestedDetails: string;
+  reason: string;
+  status: AdminProfileChangeRequestStatus;
+  adminNotes: string | null;
+  reviewedBy: number | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  user: AdminUser;
+  reviewedByUser?: {
+    id: number;
+    fullName: string;
+    email: string;
+  } | null;
+}
+
 export interface AdminOverviewResult {
   roles: AdminRoleOption[];
   departments: AdminDepartmentRecord[];
@@ -409,6 +442,31 @@ export const adminApi = {
 
   getSystemInfo(): Promise<AdminSystemInfo> {
     return apiRequest<AdminSystemInfo>('/admin/system-info');
+  },
+
+  listProfileChangeRequests(
+    status?: AdminProfileChangeRequestStatus,
+  ): Promise<AdminProfileChangeRequest[]> {
+    return apiRequest<AdminProfileChangeRequest[]>(
+      '/admin/profile-change-requests',
+      { query: status ? { status } : undefined },
+    );
+  },
+
+  updateProfileChangeRequest(
+    id: number,
+    payload: {
+      status: AdminProfileChangeRequestStatus;
+      adminNotes?: string | null;
+    },
+  ): Promise<AdminProfileChangeRequest> {
+    return apiRequest<AdminProfileChangeRequest>(
+      `/admin/profile-change-requests/${id}`,
+      {
+        method: 'PATCH',
+        body: payload,
+      },
+    );
   },
 
   getActivityReport(

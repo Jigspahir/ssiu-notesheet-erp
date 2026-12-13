@@ -14,7 +14,12 @@ import { CurrentTenantScope, CurrentUser, Roles } from '../../common/decorators'
 import { RoleCode } from '../../common/enums';
 import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
 import { extractRequestMeta } from '../../common/utils';
-import { Department, Role, UserAssignmentHistory } from '../core/entities';
+import {
+  Department,
+  ProfileChangeRequest,
+  Role,
+  UserAssignmentHistory,
+} from '../core/entities';
 import {
   AdminActivityReportResult,
   AdminOverviewResult,
@@ -29,8 +34,10 @@ import {
   ListAdminAuditLogsQueryDto,
   ListAdminDepartmentsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
+  ListAdminProfileChangeRequestsQueryDto,
   ListAdminUsersQueryDto,
   UpdateAdminDepartmentDto,
+  UpdateAdminProfileChangeRequestDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
 
@@ -208,5 +215,30 @@ export class AdminController {
     @CurrentTenantScope() scope: TenantScope,
   ): Promise<AdminActivityReportResult> {
     return this.adminService.getActivityReport(query, scope);
+  }
+
+  @Get('profile-change-requests')
+  listProfileChangeRequests(
+    @Query() query: ListAdminProfileChangeRequestsQueryDto,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<ProfileChangeRequest[]> {
+    return this.adminService.listProfileChangeRequests(query, scope);
+  }
+
+  @Patch('profile-change-requests/:id')
+  updateProfileChangeRequest(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateAdminProfileChangeRequestDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<ProfileChangeRequest> {
+    return this.adminService.updateProfileChangeRequest(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
   }
 }

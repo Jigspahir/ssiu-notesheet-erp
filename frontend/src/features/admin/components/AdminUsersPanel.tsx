@@ -1,5 +1,6 @@
 import {
   Check,
+  ClipboardList,
   Copy,
   Eye,
   EyeOff,
@@ -44,9 +45,15 @@ import {
   getDefaultPermissionsForRole,
 } from '../../../utils/permissions';
 import {
+  PROFILE_CHANGE_CATEGORY_LABELS,
+  PROFILE_CHANGE_STATUS_META,
+} from '../../auth/profile.api';
+import {
   adminApi,
   type AdminDepartmentRecord,
   type AdminOverviewResult,
+  type AdminProfileChangeRequest,
+  type AdminProfileChangeRequestStatus,
   type AdminRoleOption,
   type AdminUser,
 } from '../api/admin.api';
@@ -308,6 +315,16 @@ export function AdminUsersPanel({
   const [resetError, setResetError] = useState<string | null>(null);
   const hydratedOverviewRef = useRef(false);
 
+  // Profile change requests state
+  const [changeRequests, setChangeRequests] = useState<
+    AdminProfileChangeRequest[]
+  >([]);
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [updatingReqId, setUpdatingReqId] = useState<number | null>(null);
+  const [reqNoteDrafts, setReqNoteDrafts] = useState<Record<number, string>>(
+    {},
+  );
+
   const applyRolesAndDepts = useCallback(
     (roleList: AdminRoleOption[], deptList: AdminDepartmentRecord[]) => {
       setRoles(roleList);
@@ -343,6 +360,54 @@ export function AdminUsersPanel({
       })
       .catch(() => {});
   }, [applyRolesAndDepts, initialOverview, managedByOverview]);
+
+  const loadChangeRequests = useCallback(async () => {
+    try {
+      const list = await adminApi.listProfileChangeRequests();
+      setChangeRequests(list);
+    } catch {
+      // Non-blocking background load for change requests badge
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadChangeRequests();
+  }, [loadChangeRequests]);
+
+  const handleUpdateChangeRequest = async (
+    reqItem: AdminProfileChangeRequest,
+    status: AdminProfileChangeRequestStatus,
+  ) => {
+    setUpdatingReqId(reqItem.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await adminApi.updateProfileChangeRequest(reqItem.id, {
+        status,
+        adminNotes: reqNoteDrafts[reqItem.id]?.trim() || null,
+      });
+      setChangeRequests((prev) =>
+        prev.map((r) => (r.id === updated.id ? updated : r)),
+      );
+      setNotice(
+        `Updated change request #${updated.id} for ${updated.user?.email ?? 'user'} to ${PROFILE_CHANGE_STATUS_META[updated.status].label}.`,
+      );
+      onMutated?.();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to update profile change request',
+      );
+    } finally {
+      setUpdatingReqId(null);
+    }
+  };
+
+  const pendingChangeRequestsCount = useMemo(
+    () => changeRequests.filter((r) => r.status === 'PENDING').length,
+    [changeRequests],
+  );
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -978,7 +1043,31 @@ export function AdminUsersPanel({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => void loadUsers()}
+            onClick={() => setRequestsOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
+              requestsOpen
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                : pendingChangeRequestsCount > 0
+                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            <span>
+              Change Requests
+              {pendingChangeRequestsCount > 0
+                ? ` (${pendingChangeRequestsCount} Pending)`
+                : changeRequests.length > 0
+                  ? ` (${changeRequests.length})`
+                  : ''}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void loadUsers();
+              void loadChangeRequests();
+            }}
             title="Refresh users"
             className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
@@ -994,6 +1083,143 @@ export function AdminUsersPanel({
           </button>
         </div>
       </div>
+
+      {requestsOpen && (
+        <section className="space-y-2 rounded-lg border border-indigo-200 bg-white p-3 shadow-2xs">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div>
+              <h3 className="text-xs font-bold tracking-wide text-slate-900 uppercase">
+                User Profile &amp; Assignment Change Requests
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Review user-submitted requests, edit their account directly, and
+                mark requests resolved.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRequestsOpen(false)}
+              className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+            >
+              Hide
+            </button>
+          </div>
+
+          {changeRequests.length === 0 ? (
+            <p className="rounded bg-slate-50 px-3 py-2 text-xs text-slate-500">
+              No profile change requests submitted yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 rounded-md border border-slate-200">
+              {changeRequests.map((reqItem) => {
+                const statusMeta = PROFILE_CHANGE_STATUS_META[reqItem.status];
+                const isBusy = updatingReqId === reqItem.id;
+                return (
+                  <div
+                    key={reqItem.id}
+                    className="flex flex-col gap-2 p-2.5 text-xs lg:flex-row lg:items-center lg:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-slate-900">
+                          {reqItem.user?.fullName}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          ({reqItem.user?.email})
+                        </span>
+                        <Badge tone="slate" size="xs" rounded="md">
+                          {PROFILE_CHANGE_CATEGORY_LABELS[reqItem.requestCategory]}
+                        </Badge>
+                        <Badge
+                          tone={statusMeta.tone}
+                          size="xs"
+                          rounded="md"
+                        >
+                          {statusMeta.label}
+                        </Badge>
+                        <span className="text-[10.5px] text-slate-400">
+                          {formatDateTime(reqItem.createdAt)}
+                        </span>
+                      </div>
+                      <p className="font-medium text-slate-800">
+                        {reqItem.requestedDetails}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        <span className="font-semibold text-slate-500">
+                          Reason:
+                        </span>{' '}
+                        {reqItem.reason}
+                      </p>
+                      {reqItem.adminNotes && (
+                        <p className="text-[11px] text-blue-700">
+                          <span className="font-semibold">Admin Note:</span>{' '}
+                          {reqItem.adminNotes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {reqItem.user && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(reqItem.user)}
+                          className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit User
+                        </button>
+                      )}
+                      {reqItem.status !== 'RESOLVED' &&
+                        reqItem.status !== 'REJECTED' && (
+                          <>
+                            <input
+                              type="text"
+                              placeholder="Admin note (optional)"
+                              value={reqNoteDrafts[reqItem.id] ?? ''}
+                              onChange={(e) =>
+                                setReqNoteDrafts((p) => ({
+                                  ...p,
+                                  [reqItem.id]: e.target.value,
+                                }))
+                              }
+                              className="w-40 rounded border border-slate-300 px-2 py-1 text-[11px] focus:border-blue-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleUpdateChangeRequest(
+                                  reqItem,
+                                  'RESOLVED',
+                                )
+                              }
+                              className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              Resolve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleUpdateChangeRequest(
+                                  reqItem,
+                                  'REJECTED',
+                                )
+                              }
+                              className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                            >
+                              Dismiss
+                            </button>
+                          </>
+                        )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">

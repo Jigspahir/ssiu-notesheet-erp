@@ -23,6 +23,7 @@ import {
   NotesheetAction,
   RoleCode,
 } from '../../../common/enums';
+import { ProfileChangeRequestStatus } from '../../core/entities';
 
 function transformNullableId(value: unknown): number | null | undefined {
   if (value === undefined) return undefined;
@@ -434,4 +435,21 @@ export class GetAdminActivityReportQueryDto {
   @Min(1)
   @Max(500)
   limit?: number = 200;
+}
+
+export class ListAdminProfileChangeRequestsQueryDto {
+  @IsOptional()
+  @IsEnum(ProfileChangeRequestStatus)
+  status?: ProfileChangeRequestStatus;
+}
+
+export class UpdateAdminProfileChangeRequestDto {
+  @IsEnum(ProfileChangeRequestStatus)
+  status: ProfileChangeRequestStatus;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(500)
+  adminNotes?: string | null;
 }

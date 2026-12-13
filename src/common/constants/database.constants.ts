@@ -15,6 +15,7 @@ export const TABLE_NAMES = {
   NOTESHEET_HISTORY: 'notesheet_history',
   DOCUMENT_SEQUENCES: 'document_sequences',
   USER_ASSIGNMENT_HISTORY: 'user_assignment_history',
+  PROFILE_CHANGE_REQUESTS: 'profile_change_requests',
 } as const;
 
 export const DECIMAL_PRECISION = {

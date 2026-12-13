@@ -1,6 +1,6 @@
-import { LogOut, Menu, ShieldCheck } from 'lucide-react';
+import { LogOut, Menu, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Link, Outlet } from 'react-router-dom';
 import { ROLE_LABELS } from '../../constants/notesheet.constants';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -87,12 +87,28 @@ export function AppLayout() {
                   </Badge>
                 </div>
 
-                <div className="hidden border-r border-slate-200/90 pr-2.5 text-right leading-tight sm:block">
-                  <p className="text-xs font-semibold text-slate-800">
-                    {user.fullName}
-                  </p>
-                  <p className="text-[10.5px] text-slate-500">{user.email}</p>
-                </div>
+                <Link
+                  to="/profile"
+                  title="My Profile"
+                  className="hidden items-center gap-2 border-r border-slate-200/90 pr-2.5 text-right leading-tight transition hover:opacity-80 sm:flex"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800">
+                      {user.fullName}
+                    </p>
+                    <p className="text-[10.5px] text-slate-500">{user.email}</p>
+                  </div>
+                  <UserCircle2 className="h-4 w-4 shrink-0 text-slate-400" />
+                </Link>
+
+                <Link
+                  to="/profile"
+                  title="My Profile"
+                  aria-label="My Profile"
+                  className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1 text-slate-700 hover:bg-slate-50 sm:hidden"
+                >
+                  <UserCircle2 className="h-3.5 w-3.5" />
+                </Link>
 
                 <button
                   type="button"
