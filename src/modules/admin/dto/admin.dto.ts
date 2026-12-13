@@ -7,6 +7,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -16,11 +17,29 @@ import {
   MinLength,
 } from 'class-validator';
 import {
+  AccessScope,
   AuditAction,
   DepartmentType,
   NotesheetAction,
   RoleCode,
 } from '../../../common/enums';
+
+function transformNullableId(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const num = Number(value);
+  return Number.isNaN(num) ? (value as unknown as number) : num;
+}
+
+function transformNullableString(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+  }
+  return value as string;
+}
 
 export class ListAdminUsersQueryDto {
   @IsOptional()
@@ -84,22 +103,45 @@ export class CreateAdminUserDto {
   roleId: number;
 
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  instituteId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
   departmentId?: number | null;
 
   @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  officeId?: number | null;
+
+  @IsOptional()
+  @IsEnum(AccessScope)
+  accessScope?: AccessScope;
+
+  @IsOptional()
+  @IsObject()
+  permissions?: Record<string, unknown>;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MaxLength(50)
   employeeCode?: string | null;
 
   @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MaxLength(150)
   designation?: string | null;
 
   @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MaxLength(30)
   phone?: string | null;
@@ -117,23 +159,56 @@ export class UpdateAdminUserDto {
   fullName?: string;
 
   @IsOptional()
+  @IsEmail()
+  @MaxLength(255)
+  email?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   roleId?: number;
 
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  instituteId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
   departmentId?: number | null;
 
   @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  officeId?: number | null;
+
+  @IsOptional()
+  @IsEnum(AccessScope)
+  accessScope?: AccessScope;
+
+  @IsOptional()
+  @IsObject()
+  permissions?: Record<string, unknown>;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(50)
+  employeeCode?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MaxLength(150)
   designation?: string | null;
 
   @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MaxLength(30)
   phone?: string | null;
@@ -149,12 +224,32 @@ export class UpdateAdminUserDto {
   password?: string;
 }
 
+export class ListAdminDepartmentsQueryDto {
+  @IsOptional()
+  @IsEnum(DepartmentType)
+  type?: DepartmentType;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === undefined || value === ''
+      ? undefined
+      : value === true || value === 'true',
+  )
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  search?: string;
+}
+
 export class CreateAdminDepartmentDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
   @Matches(/^[A-Za-z0-9_-]+$/, {
-    message: 'Department code may only contain letters, numbers, underscores, and hyphens',
+    message: 'Unit code may only contain letters, numbers, underscores, and hyphens',
   })
   code: string;
 
@@ -168,7 +263,7 @@ export class CreateAdminDepartmentDto {
   type?: DepartmentType;
 
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
   parentId?: number | null;
@@ -182,6 +277,15 @@ export class UpdateAdminDepartmentDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(50)
+  @Matches(/^[A-Za-z0-9_-]+$/, {
+    message: 'Unit code may only contain letters, numbers, underscores, and hyphens',
+  })
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   name?: string;
 
@@ -190,7 +294,7 @@ export class UpdateAdminDepartmentDto {
   type?: DepartmentType;
 
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
   parentId?: number | null;

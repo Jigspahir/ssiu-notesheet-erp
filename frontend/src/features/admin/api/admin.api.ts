@@ -1,10 +1,12 @@
 import { apiRequest } from '../../../services/api-client';
 import type {
+  AccessScope,
   DepartmentType,
   NotesheetAction,
   NotesheetStatus,
   PaginatedResponse,
   RoleCode,
+  UserModulePermissions,
 } from '../../../types/notesheet.types';
 
 export interface AdminRoleOption {
@@ -26,11 +28,22 @@ export interface AdminDepartmentRecord {
   isActive: boolean;
 }
 
+export interface AdminUserOrgUnit {
+  id: number;
+  code: string;
+  name: string;
+  type: DepartmentType;
+}
+
 export interface AdminUser {
   id: number;
   universityId: number;
   roleId: number;
+  instituteId: number | null;
   departmentId: number | null;
+  officeId: number | null;
+  accessScope: AccessScope;
+  permissions: UserModulePermissions;
   employeeCode: string | null;
   fullName: string;
   email: string;
@@ -46,12 +59,9 @@ export interface AdminUser {
     name: string;
     hierarchyLevel: number;
   } | null;
-  department: {
-    id: number;
-    code: string;
-    name: string;
-    type: DepartmentType;
-  } | null;
+  institute: AdminUserOrgUnit | null;
+  department: AdminUserOrgUnit | null;
+  office: AdminUserOrgUnit | null;
 }
 
 export interface AdminAuditLogRecord {
@@ -143,7 +153,11 @@ export interface CreateAdminUserPayload {
   email: string;
   password: string;
   roleId: number;
+  instituteId?: number | null;
   departmentId?: number | null;
+  officeId?: number | null;
+  accessScope?: AccessScope;
+  permissions?: UserModulePermissions;
   employeeCode?: string | null;
   designation?: string | null;
   phone?: string | null;
@@ -152,8 +166,14 @@ export interface CreateAdminUserPayload {
 
 export interface UpdateAdminUserPayload {
   fullName?: string;
+  email?: string;
   roleId?: number;
+  instituteId?: number | null;
   departmentId?: number | null;
+  officeId?: number | null;
+  accessScope?: AccessScope;
+  permissions?: UserModulePermissions;
+  employeeCode?: string | null;
   designation?: string | null;
   phone?: string | null;
   isActive?: boolean;
@@ -169,6 +189,7 @@ export interface CreateAdminDepartmentPayload {
 }
 
 export interface UpdateAdminDepartmentPayload {
+  code?: string;
   name?: string;
   type?: DepartmentType;
   parentId?: number | null;
@@ -292,14 +313,20 @@ export const adminApi = {
     return apiRequest<AdminRoleOption[]>('/admin/roles');
   },
 
-  listDepartments(): Promise<AdminDepartmentRecord[]> {
-    return apiRequest<AdminDepartmentRecord[]>('/admin/departments');
+  listDepartments(params: {
+    type?: DepartmentType;
+    isActive?: boolean;
+    search?: string;
+  } = {}): Promise<AdminDepartmentRecord[]> {
+    return apiRequest<AdminDepartmentRecord[]>('/admin/org-units', {
+      query: { ...params },
+    });
   },
 
   createDepartment(
     payload: CreateAdminDepartmentPayload,
   ): Promise<AdminDepartmentRecord> {
-    return apiRequest<AdminDepartmentRecord>('/admin/departments', {
+    return apiRequest<AdminDepartmentRecord>('/admin/org-units', {
       method: 'POST',
       body: payload,
     });
@@ -309,7 +336,7 @@ export const adminApi = {
     id: number,
     payload: UpdateAdminDepartmentPayload,
   ): Promise<AdminDepartmentRecord> {
-    return apiRequest<AdminDepartmentRecord>(`/admin/departments/${id}`, {
+    return apiRequest<AdminDepartmentRecord>(`/admin/org-units/${id}`, {
       method: 'PATCH',
       body: payload,
     });

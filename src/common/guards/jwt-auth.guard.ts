@@ -56,7 +56,13 @@ export class JwtAuthGuard implements CanActivate {
     const payload = await this.verifyToken(token);
     const user = await this.userRepository.findOne({
       where: { id: payload.sub },
-      relations: { role: true, university: true, department: true },
+      relations: {
+        role: true,
+        university: true,
+        institute: true,
+        department: true,
+        office: true,
+      },
     });
 
     if (

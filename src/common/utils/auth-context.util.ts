@@ -3,6 +3,10 @@ import { Reflector } from '@nestjs/core';
 import { METADATA_KEYS } from '../constants';
 import { AuthenticatedUser } from '../interfaces';
 import { User } from '../../modules/core/entities';
+import {
+  getDefaultAccessScopeForRole,
+  normalizeUserPermissions,
+} from './permissions.util';
 
 export function isRoutePublic(
   reflector: Reflector,
@@ -23,9 +27,17 @@ export function toAuthenticatedUser(user: User): AuthenticatedUser {
     universityId: user.universityId,
     universityCode: user.university?.code ?? null,
     universityName: user.university?.name ?? null,
+    instituteId: user.instituteId ?? null,
+    instituteCode: user.institute?.code ?? null,
+    instituteName: user.institute?.name ?? null,
     departmentId: user.departmentId ?? null,
     departmentCode: user.department?.code ?? null,
     departmentName: user.department?.name ?? null,
+    officeId: user.officeId ?? null,
+    officeCode: user.office?.code ?? null,
+    officeName: user.office?.name ?? null,
+    accessScope: user.accessScope ?? getDefaultAccessScopeForRole(user.role.code),
+    permissions: normalizeUserPermissions(user.permissions, user.role.code),
     email: user.email,
     fullName: user.fullName,
   };

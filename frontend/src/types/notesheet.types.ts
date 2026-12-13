@@ -6,7 +6,35 @@ export type RoleCode =
   | 'RO_OFFICE'
   | 'VICE_PRESIDENT';
 
-export type DepartmentType = 'INSTITUTE' | 'DEPARTMENT' | 'OFFICE';
+export type DepartmentType = 'INSTITUTE' | 'DEPARTMENT' | 'OFFICE' | 'BRANCH';
+
+export type AccessScope =
+  | 'ALL_UNIVERSITY'
+  | 'INSTITUTE'
+  | 'DEPARTMENT'
+  | 'OFFICE_BRANCH';
+
+export interface UserModulePermissions {
+  notesheets: {
+    view: boolean;
+    create: boolean;
+    approve: boolean;
+    export: boolean;
+  };
+  reports: {
+    view: boolean;
+    export: boolean;
+  };
+  users: {
+    manage: boolean;
+  };
+  audit: {
+    view: boolean;
+  };
+  organization: {
+    setup: boolean;
+  };
+}
 
 export type NotesheetType =
   | 'ACADEMIC'
@@ -88,16 +116,27 @@ export interface AuthenticatedUser {
   universityId: number;
   universityCode?: string | null;
   universityName?: string | null;
+  instituteId?: number | null;
+  instituteCode?: string | null;
+  instituteName?: string | null;
   departmentId: number | null;
   departmentCode?: string | null;
   departmentName?: string | null;
+  officeId?: number | null;
+  officeCode?: string | null;
+  officeName?: string | null;
+  accessScope?: AccessScope;
+  permissions?: UserModulePermissions;
   email: string;
   fullName: string;
 }
 
 export interface TenantScope {
   universityId: number;
+  accessScope?: AccessScope;
+  instituteId?: number | null;
   departmentId: number | null;
+  officeId?: number | null;
   isUniversityWide: boolean;
   isSuperAdmin: boolean;
 }

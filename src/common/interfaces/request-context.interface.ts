@@ -1,5 +1,6 @@
 import type { Request } from 'express';
-import { RoleCode } from '../enums';
+import { AccessScope, RoleCode } from '../enums';
+import type { UserModulePermissions } from '../utils/permissions.util';
 
 export interface JwtPayload {
   sub: number;
@@ -17,16 +18,27 @@ export interface AuthenticatedUser {
   universityId: number;
   universityCode?: string | null;
   universityName?: string | null;
+  instituteId?: number | null;
+  instituteCode?: string | null;
+  instituteName?: string | null;
   departmentId: number | null;
   departmentCode?: string | null;
   departmentName?: string | null;
+  officeId?: number | null;
+  officeCode?: string | null;
+  officeName?: string | null;
+  accessScope: AccessScope;
+  permissions: UserModulePermissions;
   email: string;
   fullName: string;
 }
 
 export interface TenantScope {
   universityId: number;
+  accessScope: AccessScope;
+  instituteId?: number | null;
   departmentId: number | null;
+  officeId?: number | null;
   isUniversityWide: boolean;
   isSuperAdmin: boolean;
 }

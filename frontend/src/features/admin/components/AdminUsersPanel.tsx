@@ -1,15 +1,28 @@
 import {
+  Check,
+  Copy,
   Eye,
   EyeOff,
   KeyRound,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
+  Sparkles,
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useAuth } from '../../../context/AuthContext';
+import type { BadgeTone } from '../../../constants/notesheet.constants';
 import {
   Badge,
   DataGrid,
@@ -17,7 +30,19 @@ import {
   TooltipButton,
   type DataGridColumn,
 } from '../../../shared/components';
+import type {
+  AccessScope,
+  UserModulePermissions,
+} from '../../../types/notesheet.types';
 import { formatDateTime } from '../../../utils/formatters';
+import {
+  ACCESS_SCOPE_LABELS,
+  clonePermissions,
+  countEnabledPermissions,
+  generateStrongTempPassword,
+  getDefaultAccessScopeForRole,
+  getDefaultPermissionsForRole,
+} from '../../../utils/permissions';
 import {
   adminApi,
   type AdminDepartmentRecord,
@@ -36,6 +61,174 @@ interface AdminUsersPanelProps {
 const INPUT_CLASS =
   'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none';
 
+const ACCESS_SCOPE_TONES: Record<AccessScope, BadgeTone> = {
+  ALL_UNIVERSITY: 'indigo',
+  INSTITUTE: 'blue',
+  DEPARTMENT: 'emerald',
+  OFFICE_BRANCH: 'amber',
+};
+
+const ACCESS_SCOPES: AccessScope[] = [
+  'ALL_UNIVERSITY',
+  'INSTITUTE',
+  'DEPARTMENT',
+  'OFFICE_BRANCH',
+];
+
+type PasswordMode = 'manual' | 'auto';
+
+interface PasswordFieldProps {
+  label: string;
+  required?: boolean;
+  mode: PasswordMode;
+  onModeChange: (mode: PasswordMode) => void;
+  value: string;
+  onChange: (value: string) => void;
+  visible: boolean;
+  onToggleVisible: () => void;
+}
+
+function PasswordGeneratorField({
+  label,
+  required = false,
+  mode,
+  onModeChange,
+  value,
+  onChange,
+  visible,
+  onToggleVisible,
+}: PasswordFieldProps) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard fallback omitted in restricted contexts
+    }
+  };
+
+  return (
+    <div className="space-y-1.5 rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="text-[11px] font-semibold text-slate-700">
+          {label} {required && '*'}
+        </label>
+        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[10.5px]">
+          <button
+            type="button"
+            onClick={() => {
+              onModeChange('manual');
+            }}
+            className={`rounded px-2 py-0.5 font-semibold transition ${
+              mode === 'manual'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Manual Entry
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onModeChange('auto');
+              onChange(generateStrongTempPassword(12));
+              if (!visible) onToggleVisible();
+            }}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-semibold transition ${
+              mode === 'auto'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            Auto-Generate
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <div className="relative flex-1">
+          <input
+            type={visible ? 'text' : 'password'}
+            required={required}
+            minLength={8}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="Minimum 8 characters"
+            className={`${INPUT_CLASS} pr-8 font-mono`}
+          />
+          <button
+            type="button"
+            onClick={onToggleVisible}
+            title={visible ? 'Hide password' : 'Show password'}
+            className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+          >
+            {visible ? (
+              <EyeOff className="h-3.5 w-3.5" />
+            ) : (
+              <Eye className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+
+        {mode === 'auto' && (
+          <button
+            type="button"
+            onClick={() => onChange(generateStrongTempPassword(12))}
+            title="Regenerate strong password"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            <RefreshCw className="h-3 w-3" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          disabled={!value}
+          onClick={() => void handleCopy()}
+          title="Copy password"
+          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-45"
+        >
+          {copied ? (
+            <>
+              <Check className="h-3 w-3 text-emerald-600" />
+              <span className="text-emerald-700">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="h-3 w-3" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface UserModalState {
+  mode: 'create' | 'edit';
+  userId?: number;
+  fullName: string;
+  email: string;
+  password: string;
+  passwordMode: PasswordMode;
+  roleId: string;
+  instituteId: string;
+  departmentId: string;
+  officeId: string;
+  accessScope: AccessScope;
+  permissions: UserModulePermissions;
+  employeeCode: string;
+  designation: string;
+  phone: string;
+  isActive: boolean;
+}
+
 export function AdminUsersPanel({
   onMutated,
   managedByOverview = false,
@@ -47,7 +240,12 @@ export function AdminUsersPanel({
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<AdminRoleOption[]>([]);
   const [departments, setDepartments] = useState<AdminDepartmentRecord[]>([]);
-  const [meta, setMeta] = useState({ total: 0, page: 1, limit: 25, totalPages: 1 });
+  const [meta, setMeta] = useState({
+    total: 0,
+    page: 1,
+    limit: 25,
+    totalPages: 1,
+  });
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -60,25 +258,34 @@ export function AdminUsersPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Create user modal state
-  const [createOpen, setCreateOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  // Create / Edit User modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [savingForm, setSavingForm] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [showCreatePw, setShowCreatePw] = useState(false);
-  const [newUserForm, setNewUserForm] = useState({
+  const [userForm, setUserForm] = useState<UserModalState>({
+    mode: 'create',
     fullName: '',
     email: '',
     password: '',
+    passwordMode: 'manual',
     roleId: '',
+    instituteId: '',
     departmentId: '',
+    officeId: '',
+    accessScope: 'DEPARTMENT',
+    permissions: getDefaultPermissionsForRole('FACULTY'),
     employeeCode: '',
     designation: '',
+    phone: '',
     isActive: true,
   });
 
   // Reset password modal state
   const [resetTarget, setResetTarget] = useState<AdminUser | null>(null);
   const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [resetPasswordMode, setResetPasswordMode] =
+    useState<PasswordMode>('manual');
   const [showResetPw, setShowResetPw] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -88,12 +295,19 @@ export function AdminUsersPanel({
     (roleList: AdminRoleOption[], deptList: AdminDepartmentRecord[]) => {
       setRoles(roleList);
       setDepartments(deptList);
-      const facultyRole = roleList.find((r) => r.code === 'FACULTY') ?? roleList[0];
+      const facultyRole =
+        roleList.find((r) => r.code === 'FACULTY') ?? roleList[0];
       if (facultyRole) {
-        setNewUserForm((p) => ({
-          ...p,
-          roleId: p.roleId || String(facultyRole.id),
-        }));
+        setUserForm((p) =>
+          p.roleId
+            ? p
+            : {
+                ...p,
+                roleId: String(facultyRole.id),
+                accessScope: getDefaultAccessScopeForRole(facultyRole.code),
+                permissions: getDefaultPermissionsForRole(facultyRole.code),
+              },
+        );
       }
     },
     [],
@@ -121,8 +335,7 @@ export function AdminUsersPanel({
         search: search.trim() || undefined,
         roleId: roleFilter ? Number(roleFilter) : undefined,
         departmentId: deptFilter ? Number(deptFilter) : undefined,
-        isActive:
-          statusFilter === '' ? undefined : statusFilter === 'true',
+        isActive: statusFilter === '' ? undefined : statusFilter === 'true',
         page,
         limit: 25,
       });
@@ -143,7 +356,11 @@ export function AdminUsersPanel({
       statusFilter === '' &&
       page === 1;
 
-    if (managedByOverview && isDefaultQuery && !hydratedOverviewRef.current) {
+    if (
+      managedByOverview &&
+      isDefaultQuery &&
+      !hydratedOverviewRef.current
+    ) {
       if (initialOverview) {
         setUsers(initialOverview.users.data);
         setMeta(initialOverview.users.meta);
@@ -168,75 +385,203 @@ export function AdminUsersPanel({
     statusFilter,
   ]);
 
-  const handleQuickPatch = async (
-    target: AdminUser,
-    patch: { roleId?: number; departmentId?: number | null; isActive?: boolean },
-    successText: string,
-  ) => {
-    setSavingUserId(target.id);
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await adminApi.updateUser(target.id, patch);
-      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-      setNotice(successText);
-      onMutated?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update user');
-    } finally {
-      setSavingUserId(null);
-    }
+  const openCreateModal = () => {
+    const defaultRole =
+      roles.find((r) => r.code === 'FACULTY') ?? roles[0];
+    const roleCode = defaultRole?.code ?? 'FACULTY';
+    setFormError(null);
+    setShowCreatePw(false);
+    setUserForm({
+      mode: 'create',
+      fullName: '',
+      email: '',
+      password: '',
+      passwordMode: 'manual',
+      roleId: defaultRole ? String(defaultRole.id) : '',
+      instituteId: '',
+      departmentId: '',
+      officeId: '',
+      accessScope: getDefaultAccessScopeForRole(roleCode),
+      permissions: getDefaultPermissionsForRole(roleCode),
+      employeeCode: '',
+      designation: '',
+      phone: '',
+      isActive: true,
+    });
+    setModalOpen(true);
   };
 
-  const handleCreateUser = async (e: FormEvent) => {
+  const openEditModal = useCallback((target: AdminUser) => {
+    const roleCode = target.role?.code ?? 'FACULTY';
+    setFormError(null);
+    setUserForm({
+      mode: 'edit',
+      userId: target.id,
+      fullName: target.fullName,
+      email: target.email,
+      password: '',
+      passwordMode: 'manual',
+      roleId: String(target.roleId),
+      instituteId: target.instituteId ? String(target.instituteId) : '',
+      departmentId: target.departmentId ? String(target.departmentId) : '',
+      officeId: target.officeId ? String(target.officeId) : '',
+      accessScope:
+        target.accessScope ?? getDefaultAccessScopeForRole(roleCode),
+      permissions: clonePermissions(
+        target.permissions ?? getDefaultPermissionsForRole(roleCode),
+      ),
+      employeeCode: target.employeeCode ?? '',
+      designation: target.designation ?? '',
+      phone: target.phone ?? '',
+      isActive: target.isActive,
+    });
+    setModalOpen(true);
+  }, []);
+
+  const handleQuickPatch = useCallback(
+    async (
+      target: AdminUser,
+      patch: { roleId?: number; isActive?: boolean },
+      successText: string,
+    ) => {
+      setSavingUserId(target.id);
+      setError(null);
+      setNotice(null);
+      try {
+        const updated = await adminApi.updateUser(target.id, patch);
+        setUsers((prev) =>
+          prev.map((u) => (u.id === updated.id ? updated : u)),
+        );
+        setNotice(successText);
+        onMutated?.();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Failed to update user',
+        );
+      } finally {
+        setSavingUserId(null);
+      }
+    },
+    [onMutated],
+  );
+
+  const handleRoleChangeInModal = (nextRoleId: string) => {
+    const selectedRole = roles.find((r) => String(r.id) === nextRoleId);
+    if (!selectedRole) {
+      setUserForm((p) => ({ ...p, roleId: nextRoleId }));
+      return;
+    }
+    setUserForm((p) => ({
+      ...p,
+      roleId: nextRoleId,
+      accessScope: getDefaultAccessScopeForRole(selectedRole.code),
+      permissions: getDefaultPermissionsForRole(selectedRole.code),
+    }));
+  };
+
+  const handleSubmitUserModal = async (e: FormEvent) => {
     e.preventDefault();
-    setCreateError(null);
-    if (!newUserForm.fullName.trim() || !newUserForm.email.trim()) {
-      setCreateError('Full name and official email are required.');
+    setFormError(null);
+
+    if (!userForm.fullName.trim() || !userForm.email.trim()) {
+      setFormError('Full name and official email are required.');
       return;
     }
-    if (newUserForm.password.length < 8) {
-      setCreateError('Password must be at least 8 characters.');
-      return;
-    }
-    if (!newUserForm.roleId) {
-      setCreateError('Select a role.');
+    if (!userForm.roleId) {
+      setFormError('Please select a role.');
       return;
     }
 
-    setCreating(true);
+    const selectedRole = roles.find((r) => String(r.id) === userForm.roleId);
+    if (userForm.mode === 'create' && userForm.password.length < 8) {
+      setFormError('Temporary password must be at least 8 characters.');
+      return;
+    }
+    if (
+      selectedRole?.code !== 'ADMIN' &&
+      userForm.accessScope === 'INSTITUTE' &&
+      !userForm.instituteId
+    ) {
+      setFormError(
+        'Access Scope "Specific Institute" requires selecting an Institute.',
+      );
+      return;
+    }
+    if (
+      selectedRole?.code !== 'ADMIN' &&
+      userForm.accessScope === 'DEPARTMENT' &&
+      !userForm.departmentId
+    ) {
+      setFormError(
+        'Access Scope "Specific Department" requires selecting a Department.',
+      );
+      return;
+    }
+    if (
+      selectedRole?.code !== 'ADMIN' &&
+      userForm.accessScope === 'OFFICE_BRANCH' &&
+      !userForm.officeId
+    ) {
+      setFormError(
+        'Access Scope "Specific Office / Branch" requires selecting an Office / Branch.',
+      );
+      return;
+    }
+
+    setSavingForm(true);
     try {
-      const created = await adminApi.createUser({
-        fullName: newUserForm.fullName.trim(),
-        email: newUserForm.email.trim(),
-        password: newUserForm.password,
-        roleId: Number(newUserForm.roleId),
-        departmentId: newUserForm.departmentId
-          ? Number(newUserForm.departmentId)
-          : null,
-        employeeCode: newUserForm.employeeCode.trim() || null,
-        designation: newUserForm.designation.trim() || null,
-        isActive: newUserForm.isActive,
-      });
-      setCreateOpen(false);
-      setNewUserForm((p) => ({
-        ...p,
-        fullName: '',
-        email: '',
-        password: '',
-        employeeCode: '',
-        designation: '',
-        isActive: true,
-      }));
-      setNotice(`Created user ${created.fullName} (${created.email}).`);
+      const instituteId = userForm.instituteId
+        ? Number(userForm.instituteId)
+        : null;
+      const departmentId = userForm.departmentId
+        ? Number(userForm.departmentId)
+        : null;
+      const officeId = userForm.officeId ? Number(userForm.officeId) : null;
+
+      if (userForm.mode === 'create') {
+        const created = await adminApi.createUser({
+          fullName: userForm.fullName.trim(),
+          email: userForm.email.trim(),
+          password: userForm.password,
+          roleId: Number(userForm.roleId),
+          instituteId,
+          departmentId,
+          officeId,
+          accessScope: userForm.accessScope,
+          permissions: userForm.permissions,
+          employeeCode: userForm.employeeCode.trim() || null,
+          designation: userForm.designation.trim() || null,
+          phone: userForm.phone.trim() || null,
+          isActive: userForm.isActive,
+        });
+        setNotice(`Created user ${created.fullName} (${created.email}).`);
+      } else if (userForm.userId) {
+        const updated = await adminApi.updateUser(userForm.userId, {
+          fullName: userForm.fullName.trim(),
+          email: userForm.email.trim(),
+          roleId: Number(userForm.roleId),
+          instituteId,
+          departmentId,
+          officeId,
+          accessScope: userForm.accessScope,
+          permissions: userForm.permissions,
+          employeeCode: userForm.employeeCode.trim() || null,
+          designation: userForm.designation.trim() || null,
+          phone: userForm.phone.trim() || null,
+          isActive: userForm.isActive,
+        });
+        setNotice(`Updated user ${updated.fullName} (${updated.email}).`);
+      }
+
+      setModalOpen(false);
       await loadUsers();
       onMutated?.();
     } catch (err) {
-      setCreateError(
-        err instanceof Error ? err.message : 'Unable to create user',
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to save user account',
       );
     } finally {
-      setCreating(false);
+      setSavingForm(false);
     }
   };
 
@@ -266,6 +611,36 @@ export function AdminUsersPanel({
     }
   };
 
+  const instituteOptions = useMemo(
+    () =>
+      departments.filter(
+        (d) =>
+          d.type === 'INSTITUTE' &&
+          (d.isActive || String(d.id) === userForm.instituteId),
+      ),
+    [departments, userForm.instituteId],
+  );
+
+  const departmentOptions = useMemo(
+    () =>
+      departments.filter(
+        (d) =>
+          d.type === 'DEPARTMENT' &&
+          (d.isActive || String(d.id) === userForm.departmentId),
+      ),
+    [departments, userForm.departmentId],
+  );
+
+  const officeBranchOptions = useMemo(
+    () =>
+      departments.filter(
+        (d) =>
+          (d.type === 'OFFICE' || d.type === 'BRANCH') &&
+          (d.isActive || String(d.id) === userForm.officeId),
+      ),
+    [departments, userForm.officeId],
+  );
+
   const columns = useMemo<Array<DataGridColumn<AdminUser>>>(
     () => [
       {
@@ -279,9 +654,11 @@ export function AdminUsersPanel({
         key: 'user',
         header: 'User & Designation',
         render: (row) => (
-          <div className="min-w-[180px]">
+          <div className="min-w-[175px]">
             <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-slate-900">{row.fullName}</span>
+              <span className="font-semibold text-slate-900">
+                {row.fullName}
+              </span>
               {row.id === currentUser?.userId && (
                 <Badge tone="indigo" size="xs" rounded="md">
                   You
@@ -299,7 +676,7 @@ export function AdminUsersPanel({
       },
       {
         key: 'role',
-        header: 'Role Assignment',
+        header: 'Role',
         render: (row) => (
           <select
             aria-label={`Role for ${row.fullName}`}
@@ -314,7 +691,7 @@ export function AdminUsersPanel({
                 `Updated role for ${row.email} to ${nextRole?.code ?? nextRoleId}.`,
               );
             }}
-            className="rounded border border-slate-300 bg-white px-2 py-1 text-[11.5px] font-medium text-slate-800 disabled:bg-slate-100 focus:border-blue-500 focus:outline-none"
+            className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 disabled:bg-slate-100 focus:border-blue-500 focus:outline-none"
           >
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
@@ -325,33 +702,54 @@ export function AdminUsersPanel({
         ),
       },
       {
-        key: 'department',
-        header: 'Department / Office',
+        key: 'orgUnits',
+        header: 'Department & Office',
         render: (row) => (
-          <select
-            aria-label={`Department for ${row.fullName}`}
-            disabled={savingUserId === row.id}
-            value={row.departmentId ?? ''}
-            onChange={(e) => {
-              const val = e.target.value;
-              const nextDeptId = val ? Number(val) : null;
-              const nextDept = departments.find((d) => d.id === nextDeptId);
-              void handleQuickPatch(
-                row,
-                { departmentId: nextDeptId },
-                `Updated department for ${row.email} to ${nextDept ? nextDept.code : 'Unassigned'}.`,
-              );
-            }}
-            className="max-w-[200px] rounded border border-slate-300 bg-white px-2 py-1 text-[11.5px] text-slate-800 disabled:bg-slate-100 focus:border-blue-500 focus:outline-none"
-          >
-            <option value="">Unassigned</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.code} — {d.name}
-              </option>
-            ))}
-          </select>
+          <div className="min-w-[165px] space-y-0.5 text-[11px]">
+            {row.institute && (
+              <div className="text-slate-600">
+                <span className="font-semibold text-slate-500">Inst:</span>{' '}
+                {row.institute.code} — {row.institute.name}
+              </div>
+            )}
+            <div className="text-slate-800">
+              <span className="font-semibold text-slate-500">Dept:</span>{' '}
+              {row.department
+                ? `${row.department.code} — ${row.department.name}`
+                : '—'}
+            </div>
+            <div className="text-slate-800">
+              <span className="font-semibold text-slate-500">Office:</span>{' '}
+              {row.office ? `${row.office.code} — ${row.office.name}` : '—'}
+            </div>
+          </div>
         ),
+      },
+      {
+        key: 'scope',
+        header: 'Scope & Perms',
+        render: (row) => {
+          const scope =
+            row.accessScope ??
+            getDefaultAccessScopeForRole(row.role?.code ?? 'FACULTY');
+          const permCount = row.permissions
+            ? countEnabledPermissions(row.permissions)
+            : 0;
+          return (
+            <div className="space-y-0.5">
+              <Badge
+                tone={ACCESS_SCOPE_TONES[scope] ?? 'slate'}
+                size="xs"
+                rounded="md"
+              >
+                {ACCESS_SCOPE_LABELS[scope]?.shortLabel ?? scope}
+              </Badge>
+              <p className="text-[10px] text-slate-500">
+                {permCount}/9 permissions
+              </p>
+            </div>
+          );
+        },
       },
       {
         key: 'status',
@@ -413,12 +811,19 @@ export function AdminUsersPanel({
         align: 'center',
         sticky: 'right',
         render: (row) => (
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-center gap-1">
+            <TooltipButton
+              tooltip="Edit User & Access"
+              onClick={() => openEditModal(row)}
+            >
+              <Pencil className="h-3.5 w-3.5 text-blue-600" />
+            </TooltipButton>
             <TooltipButton
               tooltip="Reset Password"
               onClick={() => {
                 setResetTarget(row);
                 setResetPasswordValue('');
+                setResetPasswordMode('manual');
                 setResetError(null);
                 setShowResetPw(false);
               }}
@@ -429,8 +834,16 @@ export function AdminUsersPanel({
         ),
       },
     ],
-    [currentUser?.userId, departments, roles, savingUserId],
+    [
+      currentUser?.userId,
+      handleQuickPatch,
+      openEditModal,
+      roles,
+      savingUserId,
+    ],
   );
+
+  const selectedModalRole = roles.find((r) => String(r.id) === userForm.roleId);
 
   return (
     <div className="space-y-3">
@@ -475,10 +888,10 @@ export function AdminUsersPanel({
             }}
             className="max-w-[190px] rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
           >
-            <option value="">All Departments</option>
+            <option value="">All Org Units</option>
             {departments.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.code} — {d.name}
+                [{d.type}] {d.code} — {d.name}
               </option>
             ))}
           </select>
@@ -508,11 +921,7 @@ export function AdminUsersPanel({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setCreateError(null);
-              setShowCreatePw(false);
-              setCreateOpen(true);
-            }}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -549,46 +958,55 @@ export function AdminUsersPanel({
         }}
       />
 
-      {/* Create User Modal */}
+      {/* Create / Edit User Modal */}
       <Modal
-        open={createOpen}
-        onClose={() => !creating && setCreateOpen(false)}
-        title="Create ERP User Account"
-        subtitle="Creates a user with bcrypt-hashed password and logs the action to audit_logs."
-        maxWidthClass="max-w-lg"
+        open={modalOpen}
+        onClose={() => !savingForm && setModalOpen(false)}
+        title={
+          userForm.mode === 'create'
+            ? 'Create ERP User Account'
+            : `Edit User & Access — ${userForm.fullName}`
+        }
+        subtitle="Configure identity, organization units, access scope, and granular module permissions."
+        maxWidthClass="max-w-2xl"
         footer={
           <>
             <button
               type="button"
-              disabled={creating}
-              onClick={() => setCreateOpen(false)}
+              disabled={savingForm}
+              onClick={() => setModalOpen(false)}
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              form="admin-create-user-form"
-              disabled={creating}
+              form="admin-user-form"
+              disabled={savingForm}
               className="rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {creating ? 'Creating...' : 'Create User'}
+              {savingForm
+                ? 'Saving...'
+                : userForm.mode === 'create'
+                  ? 'Create User'
+                  : 'Save Changes'}
             </button>
           </>
         }
       >
         <form
-          id="admin-create-user-form"
-          onSubmit={handleCreateUser}
-          className="space-y-3"
+          id="admin-user-form"
+          onSubmit={handleSubmitUserModal}
+          className="space-y-3.5"
         >
-          {createError && (
+          {formError && (
             <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-              {createError}
+              {formError}
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Identity Fields */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
                 Full Name *
@@ -596,9 +1014,9 @@ export function AdminUsersPanel({
               <input
                 type="text"
                 required
-                value={newUserForm.fullName}
+                value={userForm.fullName}
                 onChange={(e) =>
-                  setNewUserForm((p) => ({ ...p, fullName: e.target.value }))
+                  setUserForm((p) => ({ ...p, fullName: e.target.value }))
                 }
                 placeholder="e.g. Dr. Neha Verma"
                 className={INPUT_CLASS}
@@ -612,9 +1030,9 @@ export function AdminUsersPanel({
               <input
                 type="email"
                 required
-                value={newUserForm.email}
+                value={userForm.email}
                 onChange={(e) =>
-                  setNewUserForm((p) => ({ ...p, email: e.target.value }))
+                  setUserForm((p) => ({ ...p, email: e.target.value }))
                 }
                 placeholder="name@swarrnim.edu.in"
                 className={INPUT_CLASS}
@@ -623,75 +1041,30 @@ export function AdminUsersPanel({
 
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Role *
-              </label>
-              <select
-                required
-                value={newUserForm.roleId}
-                onChange={(e) =>
-                  setNewUserForm((p) => ({ ...p, roleId: e.target.value }))
-                }
-                className={INPUT_CLASS}
-              >
-                <option value="">Select Role</option>
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.code} — {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Department / Office
-              </label>
-              <select
-                value={newUserForm.departmentId}
-                onChange={(e) =>
-                  setNewUserForm((p) => ({
-                    ...p,
-                    departmentId: e.target.value,
-                  }))
-                }
-                className={INPUT_CLASS}
-              >
-                <option value="">None / University-wide</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} — {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Employee Code
+                Employee Code{' '}
+                <span className="font-normal text-slate-400">(Optional)</span>
               </label>
               <input
                 type="text"
-                value={newUserForm.employeeCode}
+                value={userForm.employeeCode}
                 onChange={(e) =>
-                  setNewUserForm((p) => ({
-                    ...p,
-                    employeeCode: e.target.value,
-                  }))
+                  setUserForm((p) => ({ ...p, employeeCode: e.target.value }))
                 }
-                placeholder="e.g. SSIU-FAC-002"
+                placeholder="Optional (e.g. EMP-104)"
                 className={INPUT_CLASS}
               />
             </div>
 
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Designation
+                Designation{' '}
+                <span className="font-normal text-slate-400">(Optional)</span>
               </label>
               <input
                 type="text"
-                value={newUserForm.designation}
+                value={userForm.designation}
                 onChange={(e) =>
-                  setNewUserForm((p) => ({ ...p, designation: e.target.value }))
+                  setUserForm((p) => ({ ...p, designation: e.target.value }))
                 }
                 placeholder="e.g. Associate Professor"
                 className={INPUT_CLASS}
@@ -699,46 +1072,337 @@ export function AdminUsersPanel({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Temporary Password (min 8 chars) *
-            </label>
-            <div className="relative">
-              <input
-                type={showCreatePw ? 'text' : 'password'}
-                required
-                minLength={8}
-                value={newUserForm.password}
-                onChange={(e) =>
-                  setNewUserForm((p) => ({ ...p, password: e.target.value }))
-                }
-                placeholder="Enter temporary password"
-                className={`${INPUT_CLASS} pr-9`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowCreatePw((v) => !v)}
-                className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
-              >
-                {showCreatePw ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
+          {/* Organization Units (Separated) */}
+          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/60 p-2.5">
+            <p className="text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+              Organizational Unit Assignments
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Institute{' '}
+                  <span className="font-normal text-slate-400">(Optional)</span>
+                </label>
+                <select
+                  value={userForm.instituteId}
+                  onChange={(e) =>
+                    setUserForm((p) => ({ ...p, instituteId: e.target.value }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="">None</option>
+                  {instituteOptions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Department
+                </label>
+                <select
+                  value={userForm.departmentId}
+                  onChange={(e) =>
+                    setUserForm((p) => ({ ...p, departmentId: e.target.value }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="">None</option>
+                  {departmentOptions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Office / Branch
+                </label>
+                <select
+                  value={userForm.officeId}
+                  onChange={(e) =>
+                    setUserForm((p) => ({ ...p, officeId: e.target.value }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="">None</option>
+                  {officeBranchOptions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      [{d.type}] {d.code} — {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Temporary Password (Create Mode) */}
+          {userForm.mode === 'create' && (
+            <PasswordGeneratorField
+              label="Temporary Password (min 8 chars)"
+              required
+              mode={userForm.passwordMode}
+              onModeChange={(mode) =>
+                setUserForm((p) => ({ ...p, passwordMode: mode }))
+              }
+              value={userForm.password}
+              onChange={(val) =>
+                setUserForm((p) => ({ ...p, password: val }))
+              }
+              visible={showCreatePw}
+              onToggleVisible={() => setShowCreatePw((v) => !v)}
+            />
+          )}
+
+          {/* Role, Access Scope & Permissions */}
+          <div className="space-y-2.5 rounded-md border border-slate-200 bg-white p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
+                <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase">
+                  Access &amp; Permissions
+                </span>
+              </div>
+              {selectedModalRole && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUserForm((p) => ({
+                      ...p,
+                      accessScope: getDefaultAccessScopeForRole(
+                        selectedModalRole.code,
+                      ),
+                      permissions: getDefaultPermissionsForRole(
+                        selectedModalRole.code,
+                      ),
+                    }))
+                  }
+                  className="text-[10.5px] font-semibold text-blue-600 hover:underline"
+                >
+                  Reset to {selectedModalRole.code} defaults
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  ERP Role *
+                </label>
+                <select
+                  required
+                  disabled={
+                    userForm.mode === 'edit' &&
+                    userForm.userId === currentUser?.userId
+                  }
+                  value={userForm.roleId}
+                  onChange={(e) => handleRoleChangeInModal(e.target.value)}
+                  className={`${INPUT_CLASS} disabled:bg-slate-100`}
+                >
+                  <option value="">Select Role</option>
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.code} — {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Access Scope *
+                </label>
+                <select
+                  value={userForm.accessScope}
+                  onChange={(e) =>
+                    setUserForm((p) => ({
+                      ...p,
+                      accessScope: e.target.value as AccessScope,
+                    }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  {ACCESS_SCOPES.map((sc) => (
+                    <option key={sc} value={sc}>
+                      {ACCESS_SCOPE_LABELS[sc].label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-0.5 text-[10px] text-slate-500">
+                  {ACCESS_SCOPE_LABELS[userForm.accessScope].description}
+                </p>
+              </div>
+            </div>
+
+            {/* Module Permissions Matrix */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="rounded border border-slate-200 bg-slate-50/70 p-2">
+                <p className="mb-1 text-[10.5px] font-bold text-slate-700">
+                  Notesheets Module
+                </p>
+                <div className="space-y-1 text-[11px] text-slate-700">
+                  {(
+                    [
+                      ['view', 'View'],
+                      ['create', 'Create'],
+                      ['approve', 'Approve / Endorse'],
+                      ['export', 'Export / PDF'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={userForm.permissions.notesheets[key]}
+                        onChange={(e) =>
+                          setUserForm((p) => ({
+                            ...p,
+                            permissions: {
+                              ...p.permissions,
+                              notesheets: {
+                                ...p.permissions.notesheets,
+                                [key]: e.target.checked,
+                              },
+                            },
+                          }))
+                        }
+                        className="rounded border-slate-300"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded border border-slate-200 bg-slate-50/70 p-2">
+                <p className="mb-1 text-[10.5px] font-bold text-slate-700">
+                  Reports &amp; Audit
+                </p>
+                <div className="space-y-1 text-[11px] text-slate-700">
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={userForm.permissions.reports.view}
+                      onChange={(e) =>
+                        setUserForm((p) => ({
+                          ...p,
+                          permissions: {
+                            ...p.permissions,
+                            reports: {
+                              ...p.permissions.reports,
+                              view: e.target.checked,
+                            },
+                          },
+                        }))
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    <span>View Reports</span>
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={userForm.permissions.reports.export}
+                      onChange={(e) =>
+                        setUserForm((p) => ({
+                          ...p,
+                          permissions: {
+                            ...p.permissions,
+                            reports: {
+                              ...p.permissions.reports,
+                              export: e.target.checked,
+                            },
+                          },
+                        }))
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    <span>Export Reports</span>
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={userForm.permissions.audit.view}
+                      onChange={(e) =>
+                        setUserForm((p) => ({
+                          ...p,
+                          permissions: {
+                            ...p.permissions,
+                            audit: { view: e.target.checked },
+                          },
+                        }))
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    <span>View Audit Trail</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="rounded border border-slate-200 bg-slate-50/70 p-2">
+                <p className="mb-1 text-[10.5px] font-bold text-slate-700">
+                  Administration
+                </p>
+                <div className="space-y-1 text-[11px] text-slate-700">
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={userForm.permissions.users.manage}
+                      onChange={(e) =>
+                        setUserForm((p) => ({
+                          ...p,
+                          permissions: {
+                            ...p.permissions,
+                            users: { manage: e.target.checked },
+                          },
+                        }))
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    <span>Manage Users</span>
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={userForm.permissions.organization.setup}
+                      onChange={(e) =>
+                        setUserForm((p) => ({
+                          ...p,
+                          permissions: {
+                            ...p.permissions,
+                            organization: { setup: e.target.checked },
+                          },
+                        }))
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    <span>Org Setup</span>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
 
           <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
             <input
               type="checkbox"
-              checked={newUserForm.isActive}
+              disabled={
+                userForm.mode === 'edit' &&
+                userForm.userId === currentUser?.userId
+              }
+              checked={userForm.isActive}
               onChange={(e) =>
-                setNewUserForm((p) => ({ ...p, isActive: e.target.checked }))
+                setUserForm((p) => ({ ...p, isActive: e.target.checked }))
               }
               className="rounded border-slate-300"
             />
-            Account Active Immediately
+            {userForm.mode === 'create'
+              ? 'Account Active Immediately'
+              : 'Account Active'}
           </label>
         </form>
       </Modal>
@@ -785,33 +1449,17 @@ export function AdminUsersPanel({
               {resetError}
             </div>
           )}
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              New Password (minimum 8 characters)
-            </label>
-            <div className="relative">
-              <input
-                type={showResetPw ? 'text' : 'password'}
-                required
-                minLength={8}
-                value={resetPasswordValue}
-                onChange={(e) => setResetPasswordValue(e.target.value)}
-                placeholder="Enter new password"
-                className={`${INPUT_CLASS} pr-9`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowResetPw((v) => !v)}
-                className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
-              >
-                {showResetPw ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-          </div>
+
+          <PasswordGeneratorField
+            label="New Password (minimum 8 characters)"
+            required
+            mode={resetPasswordMode}
+            onModeChange={setResetPasswordMode}
+            value={resetPasswordValue}
+            onChange={setResetPasswordValue}
+            visible={showResetPw}
+            onToggleVisible={() => setShowResetPw((v) => !v)}
+          />
         </form>
       </Modal>
     </div>

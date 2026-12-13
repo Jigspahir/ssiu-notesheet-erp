@@ -1,6 +1,8 @@
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { TABLE_NAMES } from '../../../common/constants';
 import { BaseTenantEntity } from '../../../common/entities';
+import { AccessScope } from '../../../common/enums';
+import type { UserModulePermissions } from '../../../common/utils';
 import { Department } from './department.entity';
 import { Role } from './role.entity';
 import { University } from './university.entity';
@@ -22,12 +24,39 @@ export class User extends BaseTenantEntity {
   role: Role;
 
   @Index()
+  @Column({ name: 'institute_id', type: 'int', unsigned: true, nullable: true })
+  instituteId: number | null;
+
+  @ManyToOne(() => Department, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'institute_id' })
+  institute: Department | null;
+
+  @Index()
   @Column({ name: 'department_id', type: 'int', unsigned: true, nullable: true })
   departmentId: number | null;
 
   @ManyToOne(() => Department, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'department_id' })
   department: Department | null;
+
+  @Index()
+  @Column({ name: 'office_id', type: 'int', unsigned: true, nullable: true })
+  officeId: number | null;
+
+  @ManyToOne(() => Department, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'office_id' })
+  office: Department | null;
+
+  @Column({
+    name: 'access_scope',
+    type: 'enum',
+    enum: AccessScope,
+    nullable: true,
+  })
+  accessScope: AccessScope | null;
+
+  @Column({ type: 'json', nullable: true })
+  permissions: UserModulePermissions | null;
 
   @Column({ name: 'employee_code', type: 'varchar', length: 50, nullable: true })
   employeeCode: string | null;

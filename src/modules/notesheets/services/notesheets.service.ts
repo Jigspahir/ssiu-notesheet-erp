@@ -378,7 +378,12 @@ export class NotesheetsService {
         universityId: scopedFilter.universityId,
       });
 
-    if (scopedFilter.departmentId) {
+    if (scopedFilter.instituteId && !scopedFilter.departmentId) {
+      qb.andWhere(
+        '(notesheet.instituteId = :scopeInstituteId OR notesheet.departmentId = :scopeInstituteId)',
+        { scopeInstituteId: scopedFilter.instituteId },
+      );
+    } else if (scopedFilter.departmentId) {
       qb.andWhere('notesheet.departmentId = :departmentId', {
         departmentId: scopedFilter.departmentId,
       });
@@ -1430,13 +1435,21 @@ export class NotesheetsService {
     scope: TenantScope,
   ): number {
     if (!scope.isUniversityWide && !scope.isSuperAdmin) {
+      if (scope.accessScope === 'INSTITUTE') {
+        const resolvedInstDept =
+          requestedDepartmentId ?? scope.departmentId ?? scope.instituteId;
+        if (resolvedInstDept && resolvedInstDept > 0) {
+          return resolvedInstDept;
+        }
+      }
       return scope.departmentId!;
     }
 
-    const resolved = requestedDepartmentId ?? actor.departmentId;
+    const resolved =
+      requestedDepartmentId ?? actor.departmentId ?? actor.officeId ?? actor.instituteId;
     if (!resolved || resolved <= 0) {
       throw new BadRequestException(
-        'departmentId is required when user has no default department',
+        'departmentId is required when user has no default department or office',
       );
     }
     return resolved;

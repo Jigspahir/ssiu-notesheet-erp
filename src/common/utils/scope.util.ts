@@ -1,15 +1,15 @@
 import { ForbiddenException } from '@nestjs/common';
 import {
-  DEPARTMENT_SCOPED_ROLES,
   SCOPE_FIELD_NAMES,
   SUPER_ADMIN_ROLES,
-  UNIVERSITY_WIDE_ROLES,
 } from '../constants';
+import { AccessScope } from '../enums';
 import {
   AuthenticatedRequest,
   AuthenticatedUser,
   TenantScope,
 } from '../interfaces';
+import { getDefaultAccessScopeForRole } from './permissions.util';
 
 function parsePositiveInt(raw: unknown, fieldName: string): number {
   const num = Number(raw);
@@ -57,7 +57,10 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
   if (SUPER_ADMIN_ROLES.has(user.role)) {
     return {
       universityId: user.universityId,
+      accessScope: AccessScope.ALL_UNIVERSITY,
+      instituteId: null,
       departmentId: null,
+      officeId: null,
       isUniversityWide: true,
       isSuperAdmin: true,
     };
@@ -67,31 +70,75 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
     throw new ForbiddenException('User is not assigned to a valid university');
   }
 
-  if (UNIVERSITY_WIDE_ROLES.has(user.role)) {
+  const effectiveScope =
+    user.accessScope ?? getDefaultAccessScopeForRole(user.role);
+
+  if (effectiveScope === AccessScope.ALL_UNIVERSITY) {
     return {
       universityId: user.universityId,
-      departmentId: null,
+      accessScope: AccessScope.ALL_UNIVERSITY,
+      instituteId: user.instituteId ?? null,
+      departmentId: user.departmentId ?? null,
+      officeId: user.officeId ?? null,
       isUniversityWide: true,
       isSuperAdmin: false,
     };
   }
 
-  if (DEPARTMENT_SCOPED_ROLES.has(user.role)) {
-    if (!user.departmentId || user.departmentId <= 0) {
+  if (effectiveScope === AccessScope.INSTITUTE) {
+    const resolvedInstituteId = user.instituteId ?? user.departmentId ?? null;
+    if (!resolvedInstituteId || resolvedInstituteId <= 0) {
       throw new ForbiddenException(
-        `Role '${user.role}' requires a valid department assignment`,
+        `Role '${user.role}' with Institute scope requires a valid institute assignment`,
       );
     }
 
     return {
       universityId: user.universityId,
-      departmentId: user.departmentId,
+      accessScope: AccessScope.INSTITUTE,
+      instituteId: resolvedInstituteId,
+      departmentId: user.departmentId ?? null,
+      officeId: user.officeId ?? null,
       isUniversityWide: false,
       isSuperAdmin: false,
     };
   }
 
-  throw new ForbiddenException(`Unsupported role '${user.role}' for tenant scoping`);
+  if (effectiveScope === AccessScope.OFFICE_BRANCH) {
+    const resolvedOfficeId = user.officeId ?? user.departmentId ?? null;
+    if (!resolvedOfficeId || resolvedOfficeId <= 0) {
+      throw new ForbiddenException(
+        `Role '${user.role}' with Office / Branch scope requires a valid office or branch assignment`,
+      );
+    }
+
+    return {
+      universityId: user.universityId,
+      accessScope: AccessScope.OFFICE_BRANCH,
+      instituteId: user.instituteId ?? null,
+      departmentId: resolvedOfficeId,
+      officeId: resolvedOfficeId,
+      isUniversityWide: false,
+      isSuperAdmin: false,
+    };
+  }
+
+  const resolvedDepartmentId = user.departmentId ?? user.officeId ?? null;
+  if (!resolvedDepartmentId || resolvedDepartmentId <= 0) {
+    throw new ForbiddenException(
+      `Role '${user.role}' requires a valid department assignment`,
+    );
+  }
+
+  return {
+    universityId: user.universityId,
+    accessScope: AccessScope.DEPARTMENT,
+    instituteId: user.instituteId ?? null,
+    departmentId: resolvedDepartmentId,
+    officeId: user.officeId ?? null,
+    isUniversityWide: false,
+    isSuperAdmin: false,
+  };
 }
 
 export function enforceRequestScope(
@@ -110,7 +157,10 @@ export function enforceRequestScope(
   if (baseScope.isSuperAdmin) {
     const resolvedScope: TenantScope = {
       universityId: suppliedUniversityIds[0] ?? baseScope.universityId,
+      accessScope: AccessScope.ALL_UNIVERSITY,
+      instituteId: null,
       departmentId: suppliedDepartmentIds[0] ?? null,
+      officeId: null,
       isUniversityWide: suppliedDepartmentIds.length === 0,
       isSuperAdmin: true,
     };
@@ -126,11 +176,14 @@ export function enforceRequestScope(
     }
   }
 
-  if (!baseScope.isUniversityWide) {
+  if (
+    !baseScope.isUniversityWide &&
+    baseScope.accessScope !== AccessScope.INSTITUTE
+  ) {
     for (const suppliedDepartmentId of suppliedDepartmentIds) {
       if (suppliedDepartmentId !== baseScope.departmentId) {
         throw new ForbiddenException(
-          'Access denied: cannot access or mutate data outside your department',
+          'Access denied: cannot access or mutate data outside your assigned unit',
         );
       }
     }
@@ -142,7 +195,11 @@ export function enforceRequestScope(
 
 export function assertEntityInScope(
   scope: TenantScope,
-  record: { universityId: number; departmentId?: number | null },
+  record: {
+    universityId: number;
+    instituteId?: number | null;
+    departmentId?: number | null;
+  },
   resourceLabel = 'Record',
 ): void {
   if (scope.isSuperAdmin) {
@@ -155,13 +212,29 @@ export function assertEntityInScope(
     );
   }
 
+  if (scope.isUniversityWide) {
+    return;
+  }
+
+  if (scope.accessScope === AccessScope.INSTITUTE && scope.instituteId) {
+    const matchesInstitute =
+      record.instituteId === scope.instituteId ||
+      record.departmentId === scope.instituteId ||
+      (scope.departmentId !== null && record.departmentId === scope.departmentId);
+    if (!matchesInstitute) {
+      throw new ForbiddenException(
+        `${resourceLabel} does not belong to your institute`,
+      );
+    }
+    return;
+  }
+
   if (
-    !scope.isUniversityWide &&
     record.departmentId !== undefined &&
     record.departmentId !== scope.departmentId
   ) {
     throw new ForbiddenException(
-      `${resourceLabel} does not belong to your department`,
+      `${resourceLabel} does not belong to your department or office`,
     );
   }
 }
@@ -169,16 +242,30 @@ export function assertEntityInScope(
 export function buildScopedFilter(
   scope: TenantScope,
   requestedDepartmentId?: number | null,
-): { universityId: number; departmentId?: number } {
-  const filter: { universityId: number; departmentId?: number } = {
+): { universityId: number; instituteId?: number; departmentId?: number } {
+  const filter: {
+    universityId: number;
+    instituteId?: number;
+    departmentId?: number;
+  } = {
     universityId: scope.universityId,
   };
 
-  if (!scope.isUniversityWide && !scope.isSuperAdmin) {
-    filter.departmentId = scope.departmentId!;
-  } else if (requestedDepartmentId && requestedDepartmentId > 0) {
-    filter.departmentId = requestedDepartmentId;
+  if (scope.isUniversityWide || scope.isSuperAdmin) {
+    if (requestedDepartmentId && requestedDepartmentId > 0) {
+      filter.departmentId = requestedDepartmentId;
+    }
+    return filter;
   }
 
+  if (scope.accessScope === AccessScope.INSTITUTE && scope.instituteId) {
+    filter.instituteId = scope.instituteId;
+    if (requestedDepartmentId && requestedDepartmentId > 0) {
+      filter.departmentId = requestedDepartmentId;
+    }
+    return filter;
+  }
+
+  filter.departmentId = scope.departmentId!;
   return filter;
 }

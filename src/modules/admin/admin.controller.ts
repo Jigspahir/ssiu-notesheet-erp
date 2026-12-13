@@ -27,6 +27,7 @@ import {
   CreateAdminUserDto,
   GetAdminActivityReportQueryDto,
   ListAdminAuditLogsQueryDto,
+  ListAdminDepartmentsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
   ListAdminUsersQueryDto,
   UpdateAdminDepartmentDto,
@@ -92,9 +93,10 @@ export class AdminController {
 
   @Get('departments')
   listDepartments(
+    @Query() query: ListAdminDepartmentsQueryDto,
     @CurrentTenantScope() scope: TenantScope,
   ): Promise<Department[]> {
-    return this.adminService.listDepartments(scope);
+    return this.adminService.listDepartments(scope, query);
   }
 
   @Post('departments')
@@ -114,6 +116,46 @@ export class AdminController {
 
   @Patch('departments/:id')
   updateDepartment(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateAdminDepartmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Department> {
+    return this.adminService.updateDepartment(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Get('org-units')
+  listOrgUnits(
+    @Query() query: ListAdminDepartmentsQueryDto,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<Department[]> {
+    return this.adminService.listDepartments(scope, query);
+  }
+
+  @Post('org-units')
+  createOrgUnit(
+    @Body() dto: CreateAdminDepartmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Department> {
+    return this.adminService.createDepartment(
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Patch('org-units/:id')
+  updateOrgUnit(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateAdminDepartmentDto,
     @CurrentUser() user: AuthenticatedUser,

@@ -6,19 +6,28 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import {
-  DEPARTMENT_SCOPED_ROLES,
   NOTESHEET_WORKFLOW_ORDER,
   TABLE_NAMES,
 } from '../../common/constants';
-import { AuditAction, DepartmentType, RoleCode } from '../../common/enums';
+import {
+  AccessScope,
+  AuditAction,
+  DepartmentType,
+  RoleCode,
+} from '../../common/enums';
 import {
   AuthenticatedUser,
   RequestMeta,
   TenantScope,
 } from '../../common/interfaces';
-import { escapeLikePattern } from '../../common/utils';
+import {
+  escapeLikePattern,
+  getDefaultAccessScopeForRole,
+  normalizeUserPermissions,
+  UserModulePermissions,
+} from '../../common/utils';
 import { AuditService } from '../audit-logs';
 import {
   AuditLog,
@@ -34,6 +43,7 @@ import {
   CreateAdminUserDto,
   GetAdminActivityReportQueryDto,
   ListAdminAuditLogsQueryDto,
+  ListAdminDepartmentsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
   ListAdminUsersQueryDto,
   UpdateAdminDepartmentDto,
@@ -111,11 +121,22 @@ export interface AdminOverviewResult {
   systemInfo: Record<string, unknown>;
 }
 
+export interface AdminSafeUserOrgUnit {
+  id: number;
+  code: string;
+  name: string;
+  type: DepartmentType;
+}
+
 export interface AdminSafeUser {
   id: number;
   universityId: number;
   roleId: number;
+  instituteId: number | null;
   departmentId: number | null;
+  officeId: number | null;
+  accessScope: AccessScope;
+  permissions: UserModulePermissions;
   employeeCode: string | null;
   fullName: string;
   email: string;
@@ -131,12 +152,9 @@ export interface AdminSafeUser {
     name: string;
     hierarchyLevel: number;
   } | null;
-  department: {
-    id: number;
-    code: string;
-    name: string;
-    type: DepartmentType;
-  } | null;
+  institute: AdminSafeUserOrgUnit | null;
+  department: AdminSafeUserOrgUnit | null;
+  office: AdminSafeUserOrgUnit | null;
 }
 
 export interface PaginatedAdminResult<T> {
@@ -170,12 +188,30 @@ export class AdminService {
     private readonly auditService: AuditService,
   ) {}
 
+  private toUnitSummary(
+    unit: Department | null | undefined,
+  ): AdminSafeUserOrgUnit | null {
+    return unit
+      ? {
+          id: unit.id,
+          code: unit.code,
+          name: unit.name,
+          type: unit.type,
+        }
+      : null;
+  }
+
   private toSafeUser(user: User): AdminSafeUser {
+    const roleCode = user.role?.code ?? RoleCode.FACULTY;
     return {
       id: user.id,
       universityId: user.universityId,
       roleId: user.roleId,
-      departmentId: user.departmentId,
+      instituteId: user.instituteId ?? null,
+      departmentId: user.departmentId ?? null,
+      officeId: user.officeId ?? null,
+      accessScope: user.accessScope ?? getDefaultAccessScopeForRole(roleCode),
+      permissions: normalizeUserPermissions(user.permissions, roleCode),
       employeeCode: user.employeeCode,
       fullName: user.fullName,
       email: user.email,
@@ -193,14 +229,9 @@ export class AdminService {
             hierarchyLevel: user.role.hierarchyLevel,
           }
         : null,
-      department: user.department
-        ? {
-            id: user.department.id,
-            code: user.department.code,
-            name: user.department.name,
-            type: user.department.type,
-          }
-        : null,
+      institute: this.toUnitSummary(user.institute),
+      department: this.toUnitSummary(user.department),
+      office: this.toUnitSummary(user.office),
     };
   }
 
@@ -228,9 +259,67 @@ export class AdminService {
       where: { id: departmentId, universityId },
     });
     if (!dept) {
-      throw new NotFoundException(`Department #${departmentId} not found`);
+      throw new NotFoundException(`Organizational unit #${departmentId} not found`);
     }
     return dept;
+  }
+
+  private async resolveScopeAndUnits(params: {
+    role: Role;
+    universityId: number;
+    accessScope: AccessScope;
+    instituteId: number | null;
+    departmentId: number | null;
+    officeId: number | null;
+  }): Promise<{
+    institute: Department | null;
+    department: Department | null;
+    office: Department | null;
+  }> {
+    const { role, universityId, accessScope, instituteId, departmentId, officeId } =
+      params;
+
+    if (
+      role.code !== RoleCode.ADMIN &&
+      accessScope === AccessScope.INSTITUTE &&
+      !instituteId
+    ) {
+      throw new BadRequestException(
+        `Access scope '${AccessScope.INSTITUTE}' requires an Institute assignment`,
+      );
+    }
+    if (
+      role.code !== RoleCode.ADMIN &&
+      accessScope === AccessScope.DEPARTMENT &&
+      !departmentId
+    ) {
+      throw new BadRequestException(
+        `Access scope '${AccessScope.DEPARTMENT}' requires a Department assignment`,
+      );
+    }
+    if (
+      role.code !== RoleCode.ADMIN &&
+      accessScope === AccessScope.OFFICE_BRANCH &&
+      !officeId
+    ) {
+      throw new BadRequestException(
+        `Access scope '${AccessScope.OFFICE_BRANCH}' requires an Office / Branch assignment`,
+      );
+    }
+
+    const [institute, department, office] = await Promise.all([
+      instituteId
+        ? this.resolveDepartmentInTenant(instituteId, universityId)
+        : Promise.resolve(null),
+      departmentId
+        ? this.resolveDepartmentInTenant(departmentId, universityId)
+        : Promise.resolve(null),
+      officeId
+        ? this.resolveDepartmentInTenant(officeId, universityId)
+        : Promise.resolve(null),
+    ]);
+
+    return { institute, department, office };
   }
 
   async listUsers(
@@ -243,7 +332,9 @@ export class AdminService {
     const qb = this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.role', 'role')
+      .leftJoinAndSelect('user.institute', 'institute')
       .leftJoinAndSelect('user.department', 'department')
+      .leftJoinAndSelect('user.office', 'office')
       .where('user.universityId = :universityId', {
         universityId: scope.universityId,
       });
@@ -252,9 +343,10 @@ export class AdminService {
       qb.andWhere('user.roleId = :roleId', { roleId: query.roleId });
     }
     if (query.departmentId) {
-      qb.andWhere('user.departmentId = :departmentId', {
-        departmentId: query.departmentId,
-      });
+      qb.andWhere(
+        '(user.departmentId = :departmentId OR user.instituteId = :departmentId OR user.officeId = :departmentId)',
+        { departmentId: query.departmentId },
+      );
     }
     if (query.isActive !== undefined) {
       qb.andWhere('user.isActive = :isActive', { isActive: query.isActive });
@@ -291,19 +383,17 @@ export class AdminService {
   ): Promise<AdminSafeUser> {
     const email = dto.email.trim().toLowerCase();
     const role = await this.resolveRoleInTenant(dto.roleId, scope.universityId);
+    const accessScope = dto.accessScope ?? getDefaultAccessScopeForRole(role.code);
+    const permissions = normalizeUserPermissions(dto.permissions, role.code);
 
-    if (DEPARTMENT_SCOPED_ROLES.has(role.code) && !dto.departmentId) {
-      throw new BadRequestException(
-        `Role '${role.code}' requires a department assignment`,
-      );
-    }
-
-    const department = dto.departmentId
-      ? await this.resolveDepartmentInTenant(
-          dto.departmentId,
-          scope.universityId,
-        )
-      : null;
+    const { institute, department, office } = await this.resolveScopeAndUnits({
+      role,
+      universityId: scope.universityId,
+      accessScope,
+      instituteId: dto.instituteId ?? null,
+      departmentId: dto.departmentId ?? null,
+      officeId: dto.officeId ?? null,
+    });
 
     const existingEmail = await this.userRepository.findOne({
       where: { universityId: scope.universityId, email },
@@ -334,7 +424,11 @@ export class AdminService {
         userRepo.create({
           universityId: scope.universityId,
           roleId: role.id,
+          instituteId: institute?.id ?? null,
           departmentId: department?.id ?? null,
+          officeId: office?.id ?? null,
+          accessScope,
+          permissions,
           employeeCode,
           fullName: dto.fullName.trim(),
           email,
@@ -355,10 +449,17 @@ export class AdminService {
           newValues: {
             fullName: saved.fullName,
             email: saved.email,
+            employeeCode: saved.employeeCode,
             roleId: saved.roleId,
             roleCode: role.code,
+            instituteId: saved.instituteId,
+            instituteCode: institute?.code ?? null,
             departmentId: saved.departmentId,
             departmentCode: department?.code ?? null,
+            officeId: saved.officeId,
+            officeCode: office?.code ?? null,
+            accessScope: saved.accessScope,
+            permissions: saved.permissions,
             isActive: saved.isActive,
           },
           ipAddress: meta?.ipAddress ?? null,
@@ -372,7 +473,7 @@ export class AdminService {
 
     const created = await this.userRepository.findOne({
       where: { id: createdId },
-      relations: { role: true, department: true },
+      relations: { role: true, institute: true, department: true, office: true },
     });
     if (!created) {
       throw new NotFoundException(`User #${createdId} not found`);
@@ -391,7 +492,7 @@ export class AdminService {
       const userRepo = manager.getRepository(User);
       const user = await userRepo.findOne({
         where: { id, universityId: scope.universityId },
-        relations: { role: true, department: true },
+        relations: { role: true, institute: true, department: true, office: true },
       });
       if (!user) {
         throw new NotFoundException(`User #${id} not found`);
@@ -418,45 +519,128 @@ export class AdminService {
         );
       }
 
+      const nextEmail =
+        dto.email !== undefined ? dto.email.trim().toLowerCase() : user.email;
+      if (nextEmail !== user.email) {
+        const duplicateEmail = await userRepo.findOne({
+          where: {
+            universityId: scope.universityId,
+            email: nextEmail,
+            id: Not(user.id),
+          },
+        });
+        if (duplicateEmail) {
+          throw new ConflictException(
+            `A user with email '${nextEmail}' already exists`,
+          );
+        }
+      }
+
+      const nextEmployeeCode =
+        dto.employeeCode !== undefined
+          ? dto.employeeCode?.trim() || null
+          : user.employeeCode;
+      if (nextEmployeeCode && nextEmployeeCode !== user.employeeCode) {
+        const duplicateCode = await userRepo.findOne({
+          where: {
+            universityId: scope.universityId,
+            employeeCode: nextEmployeeCode,
+            id: Not(user.id),
+          },
+        });
+        if (duplicateCode) {
+          throw new ConflictException(
+            `Employee code '${nextEmployeeCode}' is already assigned`,
+          );
+        }
+      }
+
       const nextDepartmentId =
         dto.departmentId !== undefined ? dto.departmentId : user.departmentId;
+      let nextInstituteId =
+        dto.instituteId !== undefined ? dto.instituteId : user.instituteId;
+      let nextOfficeId =
+        dto.officeId !== undefined ? dto.officeId : user.officeId;
 
-      if (nextRole && DEPARTMENT_SCOPED_ROLES.has(nextRole.code) && !nextDepartmentId) {
-        throw new BadRequestException(
-          `Role '${nextRole.code}' requires a department assignment`,
-        );
+      const roleChanged = nextRole.id !== user.roleId;
+      const nextAccessScope =
+        dto.accessScope ??
+        (roleChanged
+          ? getDefaultAccessScopeForRole(nextRole.code)
+          : user.accessScope ?? getDefaultAccessScopeForRole(nextRole.code));
+
+      if (
+        nextAccessScope === AccessScope.INSTITUTE &&
+        !nextInstituteId &&
+        dto.instituteId === undefined &&
+        user.department
+      ) {
+        nextInstituteId =
+          user.department.type === DepartmentType.INSTITUTE
+            ? user.department.id
+            : user.department.parentId ?? null;
       }
 
-      let nextDepartment = user.department;
-      if (dto.departmentId !== undefined) {
-        nextDepartment =
-          dto.departmentId !== null
-            ? await this.resolveDepartmentInTenant(
-                dto.departmentId,
-                scope.universityId,
-              )
-            : null;
+      if (
+        nextAccessScope === AccessScope.OFFICE_BRANCH &&
+        !nextOfficeId &&
+        dto.officeId === undefined &&
+        user.department &&
+        (user.department.type === DepartmentType.OFFICE ||
+          user.department.type === DepartmentType.BRANCH)
+      ) {
+        nextOfficeId = user.department.id;
       }
+
+      const nextPermissions =
+        dto.permissions !== undefined
+          ? normalizeUserPermissions(dto.permissions, nextRole.code)
+          : roleChanged
+            ? normalizeUserPermissions(undefined, nextRole.code)
+            : normalizeUserPermissions(user.permissions, nextRole.code);
+
+      const { institute: nextInstitute, department: nextDepartment, office: nextOffice } =
+        await this.resolveScopeAndUnits({
+          role: nextRole,
+          universityId: scope.universityId,
+          accessScope: nextAccessScope,
+          instituteId: nextInstituteId,
+          departmentId: nextDepartmentId,
+          officeId: nextOfficeId,
+        });
 
       const oldValues: Record<string, unknown> = {
         fullName: user.fullName,
+        email: user.email,
+        employeeCode: user.employeeCode,
         roleId: user.roleId,
         roleCode: user.role?.code ?? null,
+        instituteId: user.instituteId,
+        instituteCode: user.institute?.code ?? null,
         departmentId: user.departmentId,
         departmentCode: user.department?.code ?? null,
+        officeId: user.officeId,
+        officeCode: user.office?.code ?? null,
+        accessScope: user.accessScope ?? getDefaultAccessScopeForRole(user.role.code),
+        permissions: user.permissions,
         designation: user.designation,
         isActive: user.isActive,
       };
 
+      user.email = nextEmail;
+      user.employeeCode = nextEmployeeCode;
       if (dto.fullName !== undefined) user.fullName = dto.fullName.trim();
-      if (dto.roleId !== undefined) {
-        user.roleId = nextRole.id;
-        user.role = nextRole;
-      }
-      if (dto.departmentId !== undefined) {
-        user.departmentId = nextDepartment?.id ?? null;
-        user.department = nextDepartment;
-      }
+      user.roleId = nextRole.id;
+      user.role = nextRole;
+      user.instituteId = nextInstitute?.id ?? null;
+      user.institute = nextInstitute;
+      user.departmentId = nextDepartment?.id ?? null;
+      user.department = nextDepartment;
+      user.officeId = nextOffice?.id ?? null;
+      user.office = nextOffice;
+      user.accessScope = nextAccessScope;
+      user.permissions = nextPermissions;
+
       if (dto.designation !== undefined) {
         user.designation = dto.designation?.trim() || null;
       }
@@ -482,10 +666,18 @@ export class AdminService {
           oldValues,
           newValues: {
             fullName: user.fullName,
+            email: user.email,
+            employeeCode: user.employeeCode,
             roleId: user.roleId,
             roleCode: nextRole?.code ?? null,
+            instituteId: user.instituteId,
+            instituteCode: nextInstitute?.code ?? null,
             departmentId: user.departmentId,
             departmentCode: nextDepartment?.code ?? null,
+            officeId: user.officeId,
+            officeCode: nextOffice?.code ?? null,
+            accessScope: user.accessScope,
+            permissions: user.permissions,
             designation: user.designation,
             isActive: user.isActive,
             passwordReset: Boolean(dto.password),
@@ -499,7 +691,7 @@ export class AdminService {
 
     const updated = await this.userRepository.findOne({
       where: { id, universityId: scope.universityId },
-      relations: { role: true, department: true },
+      relations: { role: true, institute: true, department: true, office: true },
     });
     if (!updated) {
       throw new NotFoundException(`User #${id} not found`);
@@ -517,12 +709,32 @@ export class AdminService {
     });
   }
 
-  async listDepartments(scope: TenantScope): Promise<Department[]> {
-    return this.departmentRepository.find({
-      where: { universityId: scope.universityId },
-      relations: { parent: true },
-      order: { type: 'ASC', name: 'ASC' },
-    });
+  async listDepartments(
+    scope: TenantScope,
+    query?: ListAdminDepartmentsQueryDto,
+  ): Promise<Department[]> {
+    const qb = this.departmentRepository
+      .createQueryBuilder('dept')
+      .leftJoinAndSelect('dept.parent', 'parent')
+      .where('dept.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+
+    if (query?.type) {
+      qb.andWhere('dept.type = :type', { type: query.type });
+    }
+    if (query?.isActive !== undefined) {
+      qb.andWhere('dept.isActive = :isActive', { isActive: query.isActive });
+    }
+    if (query?.search?.trim()) {
+      const search = `%${escapeLikePattern(query.search.trim())}%`;
+      qb.andWhere(
+        "(dept.code LIKE :search ESCAPE '\\\\' OR dept.name LIKE :search ESCAPE '\\\\')",
+        { search },
+      );
+    }
+
+    return qb.orderBy('dept.type', 'ASC').addOrderBy('dept.name', 'ASC').getMany();
   }
 
   async createDepartment(
@@ -537,7 +749,7 @@ export class AdminService {
     });
     if (existing) {
       throw new ConflictException(
-        `Department with code '${code}' already exists`,
+        `Organizational unit with code '${code}' already exists`,
       );
     }
 
@@ -578,7 +790,11 @@ export class AdminService {
         manager,
       );
 
-      return saved;
+      const loaded = await deptRepo.findOne({
+        where: { id: saved.id },
+        relations: { parent: true },
+      });
+      return loaded ?? saved;
     });
   }
 
@@ -595,23 +811,44 @@ export class AdminService {
         where: { id, universityId: scope.universityId },
       });
       if (!dept) {
-        throw new NotFoundException(`Department #${id} not found`);
+        throw new NotFoundException(`Organizational unit #${id} not found`);
+      }
+
+      const nextCode =
+        dto.code !== undefined ? dto.code.trim().toUpperCase() : dept.code;
+      if (nextCode !== dept.code) {
+        const duplicateCode = await deptRepo.findOne({
+          where: {
+            universityId: scope.universityId,
+            code: nextCode,
+            id: Not(dept.id),
+          },
+        });
+        if (duplicateCode) {
+          throw new ConflictException(
+            `Organizational unit with code '${nextCode}' already exists`,
+          );
+        }
       }
 
       if (dto.parentId) {
         if (dto.parentId === dept.id) {
-          throw new BadRequestException('Department cannot be its own parent');
+          throw new BadRequestException(
+            'Organizational unit cannot be its own parent',
+          );
         }
         await this.resolveDepartmentInTenant(dto.parentId, scope.universityId);
       }
 
       const oldValues = {
+        code: dept.code,
         name: dept.name,
         type: dept.type,
         parentId: dept.parentId,
         isActive: dept.isActive,
       };
 
+      dept.code = nextCode;
       if (dto.name !== undefined) dept.name = dto.name.trim();
       if (dto.type !== undefined) dept.type = dto.type;
       if (dto.parentId !== undefined) dept.parentId = dto.parentId;
@@ -628,6 +865,7 @@ export class AdminService {
           recordId: saved.id,
           oldValues,
           newValues: {
+            code: saved.code,
             name: saved.name,
             type: saved.type,
             parentId: saved.parentId,
@@ -639,7 +877,11 @@ export class AdminService {
         manager,
       );
 
-      return saved;
+      const loaded = await deptRepo.findOne({
+        where: { id: saved.id },
+        relations: { parent: true },
+      });
+      return loaded ?? saved;
     });
   }
 

@@ -1,5 +1,13 @@
-import { Building2, Plus, ServerCog } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Building2, Pencil, Plus, Search, ServerCog } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import type { BadgeTone } from '../../../constants/notesheet.constants';
 import {
   Badge,
   DataGrid,
@@ -7,6 +15,7 @@ import {
   type DataGridColumn,
 } from '../../../shared/components';
 import type { DepartmentType } from '../../../types/notesheet.types';
+import { DEPARTMENT_TYPE_META } from '../../../utils/permissions';
 import {
   adminApi,
   type AdminDepartmentRecord,
@@ -22,7 +31,35 @@ interface AdminDepartmentsSettingsPanelProps {
 }
 
 const INPUT_CLASS =
-  'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none';
+  'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none';
+
+const UNIT_TYPE_BADGE_TONE: Record<DepartmentType, BadgeTone> = {
+  INSTITUTE: 'indigo',
+  DEPARTMENT: 'blue',
+  OFFICE: 'amber',
+  BRANCH: 'purple',
+};
+
+const UNIT_TYPES: DepartmentType[] = ['INSTITUTE', 'DEPARTMENT', 'OFFICE', 'BRANCH'];
+
+interface UnitModalState {
+  mode: 'create' | 'edit';
+  unitId?: number;
+  code: string;
+  name: string;
+  type: DepartmentType;
+  parentId: string;
+  isActive: boolean;
+}
+
+const EMPTY_UNIT_FORM: UnitModalState = {
+  mode: 'create',
+  code: '',
+  name: '',
+  type: 'DEPARTMENT',
+  parentId: '',
+  isActive: true,
+};
 
 export function AdminDepartmentsSettingsPanel({
   onMutated,
@@ -36,15 +73,16 @@ export function AdminDepartmentsSettingsPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [addOpen, setAddOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
+  // Filters
+  const [typeFilter, setTypeFilter] = useState<'' | DepartmentType>('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'inactive'>('');
+  const [search, setSearch] = useState('');
+
+  // Create / Edit modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [deptForm, setDeptForm] = useState({
-    code: '',
-    name: '',
-    type: 'DEPARTMENT' as DepartmentType,
-    parentId: '',
-  });
+  const [unitForm, setUnitForm] = useState<UnitModalState>(EMPTY_UNIT_FORM);
   const hydratedOverviewRef = useRef(false);
 
   const loadData = useCallback(async () => {
@@ -61,7 +99,7 @@ export function AdminDepartmentsSettingsPanel({
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to load departments and system configuration',
+          : 'Unable to load organizational units and system configuration',
       );
     } finally {
       setLoading(false);
@@ -85,55 +123,136 @@ export function AdminDepartmentsSettingsPanel({
     }
   }, [initialLoading, initialOverview, loadData, managedByOverview]);
 
-  const handleCreateDepartment = async (e: FormEvent) => {
+  const openCreateModal = () => {
+    setFormError(null);
+    setUnitForm({
+      ...EMPTY_UNIT_FORM,
+      type: typeFilter || 'DEPARTMENT',
+    });
+    setModalOpen(true);
+  };
+
+  const openEditModal = useCallback((row: AdminDepartmentRecord) => {
+    setFormError(null);
+    setUnitForm({
+      mode: 'edit',
+      unitId: row.id,
+      code: row.code,
+      name: row.name,
+      type: row.type,
+      parentId: row.parentId ? String(row.parentId) : '',
+      isActive: row.isActive,
+    });
+    setModalOpen(true);
+  }, []);
+
+  const handleSaveUnit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!deptForm.code.trim() || !deptForm.name.trim()) {
-      setFormError('Department code and name are required.');
+
+    const trimmedCode = unitForm.code.trim().toUpperCase();
+    const trimmedName = unitForm.name.trim();
+    if (!trimmedCode || !trimmedName) {
+      setFormError('Unit code and name are required.');
       return;
     }
-    setCreating(true);
+
+    setSaving(true);
     try {
-      const created = await adminApi.createDepartment({
-        code: deptForm.code.trim().toUpperCase(),
-        name: deptForm.name.trim(),
-        type: deptForm.type,
-        parentId: deptForm.parentId ? Number(deptForm.parentId) : null,
-      });
-      setAddOpen(false);
-      setDeptForm({ code: '', name: '', type: 'DEPARTMENT', parentId: '' });
-      setNotice(`Added department ${created.code} — ${created.name}.`);
+      const parentId = unitForm.parentId ? Number(unitForm.parentId) : null;
+      if (unitForm.mode === 'create') {
+        const created = await adminApi.createDepartment({
+          code: trimmedCode,
+          name: trimmedName,
+          type: unitForm.type,
+          parentId,
+          isActive: unitForm.isActive,
+        });
+        setNotice(
+          `Created ${DEPARTMENT_TYPE_META[created.type].label.toLowerCase()} ${created.code} — ${created.name}.`,
+        );
+      } else if (unitForm.unitId) {
+        const updated = await adminApi.updateDepartment(unitForm.unitId, {
+          code: trimmedCode,
+          name: trimmedName,
+          type: unitForm.type,
+          parentId,
+          isActive: unitForm.isActive,
+        });
+        setNotice(
+          `Updated ${DEPARTMENT_TYPE_META[updated.type].label.toLowerCase()} ${updated.code} — ${updated.name}.`,
+        );
+      }
+      setModalOpen(false);
       await loadData();
       onMutated?.();
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Unable to create department',
+        err instanceof Error ? err.message : 'Unable to save organizational unit',
       );
     } finally {
-      setCreating(false);
+      setSaving(false);
     }
   };
 
-  const handleToggleDepartment = async (dept: AdminDepartmentRecord) => {
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await adminApi.updateDepartment(dept.id, {
-        isActive: !dept.isActive,
-      });
-      setDepartments((prev) =>
-        prev.map((d) => (d.id === updated.id ? { ...d, isActive: updated.isActive } : d)),
-      );
-      setNotice(
-        `${updated.isActive ? 'Activated' : 'Deactivated'} department ${updated.code}.`,
-      );
-      onMutated?.();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to update department',
-      );
+  const handleToggleDepartment = useCallback(
+    async (dept: AdminDepartmentRecord) => {
+      setError(null);
+      setNotice(null);
+      try {
+        const updated = await adminApi.updateDepartment(dept.id, {
+          isActive: !dept.isActive,
+        });
+        setDepartments((prev) =>
+          prev.map((d) =>
+            d.id === updated.id ? { ...d, isActive: updated.isActive } : d,
+          ),
+        );
+        setNotice(
+          `${updated.isActive ? 'Activated' : 'Deactivated'} ${updated.code} (${updated.name}).`,
+        );
+        onMutated?.();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Unable to update organizational unit',
+        );
+      }
+    },
+    [onMutated],
+  );
+
+  const countsByType = useMemo(() => {
+    const map: Record<DepartmentType, number> = {
+      INSTITUTE: 0,
+      DEPARTMENT: 0,
+      OFFICE: 0,
+      BRANCH: 0,
+    };
+    for (const d of departments) {
+      if (d.type in map) {
+        map[d.type] += 1;
+      }
     }
-  };
+    return map;
+  }, [departments]);
+
+  const filteredUnits = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return departments.filter((d) => {
+      if (typeFilter && d.type !== typeFilter) return false;
+      if (statusFilter === 'active' && !d.isActive) return false;
+      if (statusFilter === 'inactive' && d.isActive) return false;
+      if (
+        q &&
+        !d.code.toLowerCase().includes(q) &&
+        !d.name.toLowerCase().includes(q) &&
+        !(d.parent?.name.toLowerCase().includes(q) || d.parent?.code.toLowerCase().includes(q))
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [departments, search, statusFilter, typeFilter]);
 
   const deptColumns = useMemo<Array<DataGridColumn<AdminDepartmentRecord>>>(
     () => [
@@ -145,7 +264,7 @@ export function AdminDepartmentsSettingsPanel({
       },
       {
         key: 'name',
-        header: 'Department / Institute / Office Name',
+        header: 'Organizational Unit Name',
         render: (row) => (
           <span className="font-medium text-slate-900">{row.name}</span>
         ),
@@ -154,17 +273,23 @@ export function AdminDepartmentsSettingsPanel({
         key: 'type',
         header: 'Type',
         render: (row) => (
-          <Badge tone="slate" size="xs" rounded="md">
+          <Badge
+            tone={UNIT_TYPE_BADGE_TONE[row.type] ?? 'slate'}
+            size="xs"
+            rounded="md"
+          >
             {row.type}
           </Badge>
         ),
       },
       {
         key: 'parent',
-        header: 'Parent Institute',
+        header: 'Parent Institute / Unit',
         className: 'text-[11.5px] text-slate-600',
         render: (row) =>
-          row.parent ? `${row.parent.code} — ${row.parent.name}` : '—',
+          row.parent
+            ? `${row.parent.code} — ${row.parent.name}`
+            : 'University-wide',
       },
       {
         key: 'status',
@@ -186,11 +311,38 @@ export function AdminDepartmentsSettingsPanel({
           </button>
         ),
       },
+      {
+        key: 'actions',
+        header: 'Actions',
+        align: 'center',
+        sticky: 'right',
+        render: (row) => (
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => openEditModal(row)}
+              title={`Edit ${row.code}`}
+              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+            >
+              <Pencil className="h-3 w-3" />
+              Edit
+            </button>
+          </div>
+        ),
+      },
     ],
-    [],
+    [handleToggleDepartment, openEditModal],
   );
 
-  const instituteOptions = departments.filter((d) => d.type === 'INSTITUTE');
+  const parentOptions = useMemo(
+    () =>
+      departments.filter(
+        (d) =>
+          d.id !== unitForm.unitId &&
+          (d.type === 'INSTITUTE' || d.type === 'OFFICE' || !d.parentId),
+      ),
+    [departments, unitForm.unitId],
+  );
 
   return (
     <div className="space-y-4">
@@ -205,43 +357,95 @@ export function AdminDepartmentsSettingsPanel({
         </div>
       )}
 
-      {/* Departments Management */}
+      {/* Organizational Units Management */}
       <section className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-blue-600" />
             <div>
               <h2 className="text-xs font-bold tracking-wide text-slate-900 uppercase">
-                Departments, Institutes &amp; Offices
+                Organizational Units (Institutes, Departments, Offices &amp; Branches)
               </h2>
               <p className="text-[11px] text-slate-500">
-                Manage academic departments and administrative offices scoped to{' '}
-                {systemInfo?.university?.code ?? 'SSIU'}.
+                Create, edit, link parent institutes, and activate/deactivate
+                units dynamically for {systemInfo?.university?.code ?? 'SSIU'}.
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={() => {
-              setFormError(null);
-              setAddOpen(true);
-            }}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Department
+            Add Unit
           </button>
+        </div>
+
+        {/* Type Filter Pills & Search */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-100 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTypeFilter('')}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                typeFilter === ''
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              All ({departments.length})
+            </button>
+            {UNIT_TYPES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTypeFilter(t)}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                  typeFilter === t
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {DEPARTMENT_TYPE_META[t].plural} ({countsByType[t]})
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px]">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search code or unit..."
+                className="w-full rounded-md border border-slate-300 bg-white py-1 pr-2.5 pl-8 text-xs focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as '' | 'active' | 'inactive')
+              }
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
+            >
+              <option value="">All Statuses</option>
+              <option value="active">Active Only</option>
+              <option value="inactive">Inactive Only</option>
+            </select>
+          </div>
         </div>
 
         <DataGrid
           compact
           columns={deptColumns}
-          data={departments}
+          data={filteredUnits}
           rowKey={(row) => row.id}
           loading={loading}
-          emptyTitle="No departments configured"
-          emptyDescription="Add an institute, department, or administrative office."
+          emptyTitle="No organizational units match"
+          emptyDescription="Add an institute, department, office, or branch, or clear filters."
         />
       </section>
 
@@ -346,37 +550,41 @@ export function AdminDepartmentsSettingsPanel({
       </section>
 
       <Modal
-        open={addOpen}
-        onClose={() => !creating && setAddOpen(false)}
-        title="Add Department / Office"
-        subtitle="Creates a new department/office in defaultdb and records an audit_logs entry."
+        open={modalOpen}
+        onClose={() => !saving && setModalOpen(false)}
+        title={
+          unitForm.mode === 'create'
+            ? 'Add Organizational Unit'
+            : `Edit Unit (${unitForm.code})`
+        }
+        subtitle="Changes are persisted immediately and recorded in audit_logs."
         maxWidthClass="max-w-md"
         footer={
           <>
             <button
               type="button"
-              disabled={creating}
-              onClick={() => setAddOpen(false)}
+              disabled={saving}
+              onClick={() => setModalOpen(false)}
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              form="admin-create-dept-form"
-              disabled={creating}
+              form="admin-unit-form"
+              disabled={saving}
               className="rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {creating ? 'Saving...' : 'Create Department'}
+              {saving
+                ? 'Saving...'
+                : unitForm.mode === 'create'
+                  ? 'Create Unit'
+                  : 'Save Changes'}
             </button>
           </>
         }
       >
-        <form
-          id="admin-create-dept-form"
-          onSubmit={handleCreateDepartment}
-          className="space-y-3"
-        >
+        <form id="admin-unit-form" onSubmit={handleSaveUnit} className="space-y-3">
           {formError && (
             <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
               {formError}
@@ -386,79 +594,93 @@ export function AdminDepartmentsSettingsPanel({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Code *
+                Unit Code *
               </label>
               <input
                 type="text"
                 required
-                value={deptForm.code}
+                value={unitForm.code}
                 onChange={(e) =>
-                  setDeptForm((p) => ({
+                  setUnitForm((p) => ({
                     ...p,
                     code: e.target.value.toUpperCase(),
                   }))
                 }
-                placeholder="e.g. IT"
+                placeholder="e.g. IT, ACC_OFF, BR_WEST"
                 className={INPUT_CLASS}
               />
             </div>
 
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                Type
+                Unit Type *
               </label>
               <select
-                value={deptForm.type}
+                value={unitForm.type}
                 onChange={(e) =>
-                  setDeptForm((p) => ({
+                  setUnitForm((p) => ({
                     ...p,
                     type: e.target.value as DepartmentType,
                   }))
                 }
                 className={INPUT_CLASS}
               >
-                <option value="DEPARTMENT">DEPARTMENT</option>
-                <option value="INSTITUTE">INSTITUTE</option>
-                <option value="OFFICE">OFFICE</option>
+                {UNIT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {DEPARTMENT_TYPE_META[t].label} ({t})
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Department / Office Name *
+              Unit Name *
             </label>
             <input
               type="text"
               required
-              value={deptForm.name}
+              value={unitForm.name}
               onChange={(e) =>
-                setDeptForm((p) => ({ ...p, name: e.target.value }))
+                setUnitForm((p) => ({ ...p, name: e.target.value }))
               }
-              placeholder="e.g. Information Technology"
+              placeholder="e.g. School of Engineering / Accounts Office"
               className={INPUT_CLASS}
             />
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Parent Institute (Optional)
+              Parent Institute / Unit (Optional)
             </label>
             <select
-              value={deptForm.parentId}
+              value={unitForm.parentId}
               onChange={(e) =>
-                setDeptForm((p) => ({ ...p, parentId: e.target.value }))
+                setUnitForm((p) => ({ ...p, parentId: e.target.value }))
               }
               className={INPUT_CLASS}
             >
-              <option value="">None (Top-level)</option>
-              {instituteOptions.map((inst) => (
+              <option value="">None (University-wide / Top-level)</option>
+              {parentOptions.map((inst) => (
                 <option key={inst.id} value={inst.id}>
-                  {inst.code} — {inst.name}
+                  [{inst.type}] {inst.code} — {inst.name}
                 </option>
               ))}
             </select>
           </div>
+
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={unitForm.isActive}
+              onChange={(e) =>
+                setUnitForm((p) => ({ ...p, isActive: e.target.checked }))
+              }
+              className="rounded border-slate-300"
+            />
+            Active in ERP selectors
+          </label>
         </form>
       </Modal>
     </div>

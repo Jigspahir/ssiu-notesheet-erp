@@ -88,7 +88,9 @@ export class AuthService {
       .addSelect('user.passwordHash')
       .innerJoinAndSelect('user.role', 'role')
       .innerJoinAndSelect('user.university', 'university')
+      .leftJoinAndSelect('user.institute', 'institute')
       .leftJoinAndSelect('user.department', 'department')
+      .leftJoinAndSelect('user.office', 'office')
       .where('LOWER(user.email) = LOWER(:email)', { email: dto.email.trim() });
 
     if (dto.universityCode?.trim()) {

@@ -55,9 +55,9 @@ export function AdminDashboardPage() {
     },
     {
       id: 'departments' as const,
-      label: 'Departments & Offices',
+      label: 'Organization Units',
       value: counts ? String(counts.totalDepartments) : '—',
-      sub: 'Configured organizational units',
+      sub: 'Institutes, Depts, Offices & Branches',
       icon: Building2,
       accent: 'border-indigo-200 bg-indigo-50 text-indigo-600',
       tab: 'settings' as const,
@@ -216,7 +216,7 @@ export function AdminDashboardPage() {
             }`}
           >
             <Settings className="h-3.5 w-3.5" />
-            Departments &amp; System Settings
+            Organization &amp; System Settings
           </button>
         </div>
 
