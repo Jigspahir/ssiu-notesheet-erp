@@ -1,11 +1,13 @@
 import {
   BarChart3,
   FilePenLine,
+  GraduationCap,
   LayoutDashboard,
   ScrollText,
   Settings,
   ShieldCheck,
   Ticket,
+  UserCircle2,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -19,6 +21,7 @@ export interface NavItem {
   icon: LucideIcon;
   keywords?: readonly string[];
   allowedRoles?: readonly RoleCode[];
+  excludedRoles?: readonly RoleCode[];
 }
 
 export interface NavSection {
@@ -36,10 +39,35 @@ export const ROLE_PORTAL_LABELS: Record<RoleCode, string> = {
   VICE_PRESIDENT: 'VICE PRESIDENT PORTAL',
   ACADEMIC_HEAD: 'ACADEMIC HEAD PORTAL',
   ACCOUNTS: 'ACCOUNTS PORTAL',
+  STUDENT: 'STUDENT PORTAL',
 };
 
 // Centralized sidebar configuration. Future ERP modules can append sections/items here.
 export const SIDEBAR_SECTIONS: readonly NavSection[] = [
+  {
+    id: 'student-module',
+    title: 'STUDENT PORTAL',
+    items: [
+      {
+        id: 'student-dashboard',
+        label: 'Dashboard',
+        to: '/student/dashboard',
+        end: true,
+        icon: LayoutDashboard,
+        keywords: ['dashboard', 'home', 'student', 'mentor'],
+        allowedRoles: ['STUDENT'],
+      },
+      {
+        id: 'student-profile',
+        label: 'My Profile',
+        to: '/student/profile',
+        end: true,
+        icon: UserCircle2,
+        keywords: ['profile', 'student', 'enrollment', 'mentor'],
+        allowedRoles: ['STUDENT'],
+      },
+    ],
+  },
   {
     id: 'notesheet-module',
     title: 'NOTESHEET',
@@ -51,6 +79,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         end: true,
         icon: LayoutDashboard,
         keywords: ['dashboard', 'home', 'overview', 'summary', 'kpi'],
+        excludedRoles: ['STUDENT'],
       },
       {
         id: 'notesheet-queue',
@@ -59,6 +88,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         end: true,
         icon: FilePenLine,
         keywords: ['notesheets', 'inbox', 'queue', 'registry', 'approvals'],
+        excludedRoles: ['STUDENT'],
       },
       {
         id: 'notesheet-verify',
@@ -66,6 +96,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/verify',
         icon: ShieldCheck,
         keywords: ['verify', 'qr', 'verification', 'authenticity'],
+        excludedRoles: ['STUDENT'],
       },
     ],
   },
@@ -79,6 +110,14 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/users',
         icon: Users,
         keywords: ['users', 'roles', 'accounts', 'passwords', 'staff', 'admin'],
+        allowedRoles: ['ADMIN'],
+      },
+      {
+        id: 'admin-students',
+        label: 'Students',
+        to: '/admin/students',
+        icon: GraduationCap,
+        keywords: ['students', 'enrollment', 'mentor', 'csv', 'import', 'admin'],
         allowedRoles: ['ADMIN'],
       },
       {

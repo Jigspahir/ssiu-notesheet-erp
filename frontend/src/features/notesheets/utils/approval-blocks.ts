@@ -77,7 +77,7 @@ function formatChangeSummaryReadable(
   return parts.join('; ');
 }
 
-const STAGE_TITLES: Record<Exclude<RoleCode, 'ADMIN'>, string> = {
+const STAGE_TITLES: Record<Exclude<RoleCode, 'ADMIN' | 'STUDENT'>, string> = {
   FACULTY: 'Initiated By (Faculty / Staff)',
   HOD: 'Head of Department (HOD)',
   HOI: 'Principal / Head of Institute (HOI)',
@@ -173,7 +173,7 @@ export function buildApprovalBlocksFromNotesheet(notesheet: Notesheet): {
   reviewerRoles.forEach((role, idx) => {
     const stepNumber = idx + 2;
     const roleIdx = WORKFLOW_CHAIN.indexOf(role);
-    const title = STAGE_TITLES[role as Exclude<RoleCode, 'ADMIN'>];
+    const title = STAGE_TITLES[role as Exclude<RoleCode, 'ADMIN' | 'STUDENT'>];
     const isSelfVp = role === 'VICE_PRESIDENT' && initiatorRole === 'VICE_PRESIDENT';
 
     if (roleIdx < initiatorIdx && !isSelfVp) {

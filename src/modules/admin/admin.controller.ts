@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -8,8 +9,12 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Request, Response } from 'express';
 import { CurrentTenantScope, CurrentUser, Roles } from '../../common/decorators';
 import { RoleCode } from '../../common/enums';
 import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
@@ -23,13 +28,18 @@ import {
 import {
   AdminActivityReportResult,
   AdminOverviewResult,
+  AdminSafeStudent,
+  AdminSafeStudentMentor,
   AdminSafeUser,
   AdminService,
   AdminTicketsWorkReportResult,
+  BulkStudentImportSummary,
   PaginatedAdminResult,
 } from './admin.service';
 import {
+  BulkImportStudentsDto,
   CreateAdminDepartmentDto,
+  CreateAdminStudentDto,
   CreateAdminUserDto,
   GetAdminActivityReportQueryDto,
   GetAdminTicketsWorkReportQueryDto,
@@ -37,11 +47,14 @@ import {
   ListAdminDepartmentsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
   ListAdminProfileChangeRequestsQueryDto,
+  ListAdminStudentsQueryDto,
   ListAdminUsersQueryDto,
   UpdateAdminDepartmentDto,
   UpdateAdminProfileChangeRequestDto,
+  UpdateAdminStudentDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
+import { parseStudentImportCsv } from './helpers/csv-import.helper';
 
 @Controller('admin')
 @Roles(RoleCode.ADMIN)
@@ -244,6 +257,115 @@ export class AdminController {
     @Req() req: Request,
   ): Promise<ProfileChangeRequest> {
     return this.adminService.updateProfileChangeRequest(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Get('students/template')
+  downloadStudentTemplate(@Res() res: Response): void {
+    const csv = [
+      'enrollment_no,full_name,email,phone,institute_code,department_code,semester,batch_year,mentor_email,password',
+      '24SSIU001,Aarav Patel,aarav.patel@swarrnim.edu.in,9876543210,SSCIT,CSE,3,2024-28,ananya.mehta@swarrnim.edu.in,Student@123',
+      '24SSIU002,Diya Shah,diya.shah@swarrnim.edu.in,9876543211,SSCIT,CSE,3,2024-28,ananya.mehta@swarrnim.edu.in,Student@123',
+    ].join('\n');
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="student-import-template.csv"',
+    });
+    res.send(csv);
+  }
+
+  @Get('students/mentors')
+  listStudentMentors(
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<AdminSafeStudentMentor[]> {
+    return this.adminService.listStudentMentors(scope);
+  }
+
+  @Get('students')
+  listStudents(
+    @Query() query: ListAdminStudentsQueryDto,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<PaginatedAdminResult<AdminSafeStudent>> {
+    return this.adminService.listStudents(query, scope);
+  }
+
+  @Post('students')
+  createStudent(
+    @Body() dto: CreateAdminStudentDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<AdminSafeStudent> {
+    return this.adminService.createStudent(
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post('students/bulk-import')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  bulkImportStudents(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: BulkImportStudentsDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<BulkStudentImportSummary> {
+    if (file?.buffer) {
+      const parsed = parseStudentImportCsv(file.buffer);
+      return this.adminService.bulkImportStudents(
+        parsed,
+        user,
+        scope,
+        extractRequestMeta(req),
+      );
+    }
+    if (Array.isArray(dto?.rows) && dto.rows.length > 0) {
+      const normalized = dto.rows.map((r, i) => ({
+        rowNumber: r.rowNumber ?? i + 2,
+        enrollmentNo: r.enrollmentNo ?? '',
+        fullName: r.fullName ?? '',
+        email: r.email ?? '',
+        phone: r.phone,
+        instituteCode: r.instituteCode,
+        departmentCode: r.departmentCode,
+        semester: r.semester,
+        batchYear: r.batchYear,
+        mentorEmail: r.mentorEmail,
+        password: r.password ?? '',
+      }));
+      return this.adminService.bulkImportStudents(
+        normalized,
+        user,
+        scope,
+        extractRequestMeta(req),
+      );
+    }
+    throw new BadRequestException(
+      'Upload a CSV file (field "file") or provide non-empty rows',
+    );
+  }
+
+  @Patch('students/:id')
+  updateStudent(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateAdminStudentDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<AdminSafeStudent> {
+    return this.adminService.updateStudent(
       id,
       dto,
       user,

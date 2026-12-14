@@ -122,12 +122,16 @@ export class NotificationsService implements OnModuleInit {
     const safeLimit = Math.min(Math.max(1, Number(limit) || 30), 100);
     const [items, unreadCount] = await Promise.all([
       this.notificationRepository.find({
-        where: { userId: actor.userId },
+        where: { userId: actor.userId, universityId: actor.universityId },
         order: { createdAt: 'DESC', id: 'DESC' },
         take: safeLimit,
       }),
       this.notificationRepository.count({
-        where: { userId: actor.userId, isRead: false },
+        where: {
+          userId: actor.userId,
+          universityId: actor.universityId,
+          isRead: false,
+        },
       }),
     ]);
 
@@ -145,12 +149,21 @@ export class NotificationsService implements OnModuleInit {
     await this.ensureNotificationsTable();
 
     await this.notificationRepository.update(
-      { id, userId: actor.userId, isRead: false },
+      {
+        id,
+        userId: actor.userId,
+        universityId: actor.universityId,
+        isRead: false,
+      },
       { isRead: true },
     );
 
     const unreadCount = await this.notificationRepository.count({
-      where: { userId: actor.userId, isRead: false },
+      where: {
+        userId: actor.userId,
+        universityId: actor.universityId,
+        isRead: false,
+      },
     });
 
     return {
@@ -167,7 +180,11 @@ export class NotificationsService implements OnModuleInit {
     await this.ensureNotificationsTable();
 
     const result = await this.notificationRepository.update(
-      { userId: actor.userId, isRead: false },
+      {
+        userId: actor.userId,
+        universityId: actor.universityId,
+        isRead: false,
+      },
       { isRead: true },
     );
 

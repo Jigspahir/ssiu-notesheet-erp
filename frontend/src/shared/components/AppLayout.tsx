@@ -41,9 +41,11 @@ export function AppLayout() {
       : formatDepartmentLabel(user)
     : '';
 
-  return (
-    <NotificationsProvider>
-      <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
+  const isStudent = user?.role === 'STUDENT';
+  const profilePath = isStudent ? '/student/profile' : '/profile';
+
+  const layoutBody = (
+    <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
       <Sidebar
         user={user}
         collapsed={collapsed}
@@ -67,9 +69,11 @@ export function AppLayout() {
 
               <div className="min-w-0 leading-tight">
                 <p className="truncate text-[12.5px] font-semibold text-slate-900">
-                  {user?.role === 'ADMIN'
-                    ? 'ERP System Administration'
-                    : 'Official Notesheet Module'}
+                  {isStudent
+                    ? 'Student Portal'
+                    : user?.role === 'ADMIN'
+                      ? 'ERP System Administration'
+                      : 'Official Notesheet Module'}
                 </p>
                 {user && (
                   <p className="truncate text-[11px] text-slate-500">
@@ -81,7 +85,7 @@ export function AppLayout() {
 
             {user && (
               <div className="flex items-center gap-2.5">
-                <NotificationBell />
+                {!isStudent && <NotificationBell />}
 
                 <div className="hidden md:block">
                   <Badge
@@ -96,7 +100,7 @@ export function AppLayout() {
                 </div>
 
                 <Link
-                  to="/profile"
+                  to={profilePath}
                   title="My Profile"
                   className="hidden items-center gap-2 border-r border-slate-200/90 pr-2.5 text-right leading-tight transition hover:opacity-80 sm:flex"
                 >
@@ -110,7 +114,7 @@ export function AppLayout() {
                 </Link>
 
                 <Link
-                  to="/profile"
+                  to={profilePath}
                   title="My Profile"
                   aria-label="My Profile"
                   className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1 text-slate-700 hover:bg-slate-50 sm:hidden"
@@ -138,8 +142,13 @@ export function AppLayout() {
           </div>
         </main>
       </div>
-      <NotificationToastHost />
+      {!isStudent && <NotificationToastHost />}
     </div>
-    </NotificationsProvider>
   );
+
+  if (isStudent) {
+    return layoutBody;
+  }
+
+  return <NotificationsProvider>{layoutBody}</NotificationsProvider>;
 }

@@ -56,6 +56,7 @@ const ROLE_DASHBOARD_SUBTITLES: Record<RoleCode, string> = {
     'Verify sanctioned financial notesheets, review payment purposes, and record payment disbursement.',
   ADMIN:
     'Monitor university-wide notesheet workflows, departmental queues, and document verification activity.',
+  STUDENT: 'Student Portal',
 };
 
 const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
@@ -67,6 +68,7 @@ const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
   ACADEMIC_HEAD: 'Academic oversight queue',
   ACCOUNTS: 'Accounts disbursement queue',
   ADMIN: 'Assigned to admin queue',
+  STUDENT: 'Student portal',
 };
 
 function getEffectiveNotesheetAmount(row: Notesheet): number {

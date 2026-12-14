@@ -9,6 +9,7 @@ import {
   AuthenticatedUser,
   JwtPayload,
   RequestMeta,
+  TenantContext,
   TenantScope,
 } from '../../common/interfaces';
 import { resolveTenantScope, toAuthenticatedUser } from '../../common/utils';
@@ -32,8 +33,12 @@ export class AuthService {
     private readonly auditService: AuditService,
   ) {}
 
-  async login(dto: LoginDto, meta?: RequestMeta): Promise<LoginResult> {
-    const user = await this.validateCredentials(dto);
+  async login(
+    dto: LoginDto,
+    meta?: RequestMeta,
+    tenant?: TenantContext,
+  ): Promise<LoginResult> {
+    const user = await this.validateCredentials(dto, tenant);
     const now = new Date();
 
     await this.dataSource.transaction(async (manager) => {
@@ -82,7 +87,17 @@ export class AuthService {
     };
   }
 
-  private async validateCredentials(dto: LoginDto): Promise<User> {
+  private async validateCredentials(
+    dto: LoginDto,
+    tenant?: TenantContext,
+  ): Promise<User> {
+    const rawIdentifier = (dto.identifier ?? dto.email ?? '').trim();
+    if (!rawIdentifier) {
+      throw new UnauthorizedException(
+        'Email or Enrollment Number and password are required',
+      );
+    }
+
     const query = this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
@@ -91,36 +106,56 @@ export class AuthService {
       .leftJoinAndSelect('user.institute', 'institute')
       .leftJoinAndSelect('user.department', 'department')
       .leftJoinAndSelect('user.office', 'office')
-      .where('LOWER(user.email) = LOWER(:email)', { email: dto.email.trim() });
+      .where(
+        '(LOWER(user.email) = LOWER(:ident) OR (user.enrollmentNo IS NOT NULL AND LOWER(user.enrollmentNo) = LOWER(:ident)))',
+        { ident: rawIdentifier },
+      );
+
+    if (tenant) {
+      query.andWhere('university.id = :tenantUniversityId', {
+        tenantUniversityId: tenant.id,
+      });
+    }
 
     if (dto.universityCode?.trim()) {
-      query.andWhere('university.code = :universityCode', {
-        universityCode: dto.universityCode.trim(),
+      const codeUpper = dto.universityCode.trim().toUpperCase();
+      if (tenant && codeUpper !== tenant.code.toUpperCase()) {
+        throw new UnauthorizedException(
+          'University code does not match this portal domain',
+        );
+      }
+      query.andWhere('UPPER(university.code) = :universityCode', {
+        universityCode: codeUpper,
       });
     }
 
     const matches = await query.getMany();
     if (matches.length === 0) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid credentials');
     }
     if (matches.length > 1) {
       throw new UnauthorizedException(
-        'Multiple universities match this email; specify universityCode',
+        'Multiple universities match this identifier; specify universityCode',
       );
     }
 
     const user = matches[0];
-    if (!user.isActive || !user.university?.isActive || !user.role) {
+    if (!user.isActive) {
+      throw new UnauthorizedException(
+        'Account is deactivated. Please contact administration.',
+      );
+    }
+    if (!user.university?.isActive || !user.role) {
       throw new UnauthorizedException('Account or university is inactive');
     }
 
     if (!user.passwordHash) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid credentials');
     }
 
     const passwordValid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!passwordValid) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid credentials');
     }
 
     return user;

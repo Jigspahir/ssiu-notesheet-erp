@@ -6,7 +6,8 @@ export type RoleCode =
   | 'RO_OFFICE'
   | 'VICE_PRESIDENT'
   | 'ACADEMIC_HEAD'
-  | 'ACCOUNTS';
+  | 'ACCOUNTS'
+  | 'STUDENT';
 
 export type DepartmentType = 'INSTITUTE' | 'DEPARTMENT' | 'OFFICE' | 'BRANCH';
 
@@ -152,8 +153,32 @@ export interface AuthenticatedUser {
   assignmentEffectiveFrom?: string | null;
   canViewPriorHistory?: boolean;
   canRouteDirectRegistrar?: boolean;
+  isSuperAdmin?: boolean;
   email: string;
   fullName: string;
+}
+
+export interface TenantBranding {
+  id: number;
+  slug: string;
+  code: string;
+  name: string;
+  shortName: string | null;
+  logoUrl: string | null;
+  tagline: string | null;
+  isActive: boolean;
+}
+
+export interface SuperAdminTenantItem extends TenantBranding {
+  domain: string | null;
+  address: string | null;
+  createdAt: string;
+  updatedAt: string;
+  stats: {
+    usersCount: number;
+    departmentsCount: number;
+    notesheetsCount: number;
+  };
 }
 
 export interface TenantScope {
@@ -256,8 +281,10 @@ export interface Notesheet {
   university?: {
     id: number;
     code: string;
+    slug?: string;
     name: string;
     shortName?: string | null;
+    logoUrl?: string | null;
   } | null;
   outwardNumber: string | null;
   inwardNumber: string | null;

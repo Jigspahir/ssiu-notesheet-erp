@@ -22,6 +22,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   VICE_PRESIDENT: 'Vice President (Final Sanction)',
   ACADEMIC_HEAD: 'Academic Head (Supervision)',
   ACCOUNTS: 'Accounts Department',
+  STUDENT: 'Student',
 };
 
 export const WORKFLOW_CHAIN: readonly RoleCode[] = [

@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import swarrnimSquareLogo from '../../../assets/swarrnim-square-logo.png';
+import { TenantLogo } from '../../../components/TenantLogo';
+import { useTenant } from '../../../context/TenantContext';
 import {
   BUDGET_STATUS_OPTIONS,
   HISTORY_ACTION_LABELS,
@@ -90,6 +91,7 @@ function getVerificationStageSummary(
 }
 
 export function NotesheetVerifyPage() {
+  const { tenant } = useTenant();
   const { code: routeCode } = useParams<{ code: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -1002,14 +1004,14 @@ export function NotesheetVerifyPage() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-12 max-w-5xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <img
-              src={swarrnimSquareLogo}
-              alt="Swarrnim Startup & Innovation University"
+            <TenantLogo
+              tenant={tenant}
+              variant="square"
               className="h-8 w-8 shrink-0 rounded-md bg-white object-contain sm:h-9 sm:w-9 print:block"
             />
             <div className="leading-tight">
               <p className="text-xs font-extrabold tracking-wide text-slate-900">
-                SWARRNIM UNIVERSITY ERP
+                {(tenant?.shortName || tenant?.name || 'SWARRNIM UNIVERSITY').toUpperCase()} ERP
               </p>
               <p className="text-[10px] font-medium text-slate-500">
                 Public Document Authenticity Verification

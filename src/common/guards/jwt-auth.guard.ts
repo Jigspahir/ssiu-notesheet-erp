@@ -76,6 +76,12 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('User account is inactive or unavailable');
     }
 
+    if (request.tenant && request.tenant.id !== user.universityId) {
+      throw new UnauthorizedException(
+        'Session does not belong to this university portal',
+      );
+    }
+
     request.user = toAuthenticatedUser(user);
     return true;
   }

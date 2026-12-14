@@ -1,11 +1,16 @@
 import { Body, Controller, Get, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import {
+  CurrentTenant,
   CurrentTenantScope,
   CurrentUser,
   Public,
 } from '../../common/decorators';
-import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
+import type {
+  AuthenticatedUser,
+  TenantContext,
+  TenantScope,
+} from '../../common/interfaces';
 import { extractRequestMeta } from '../../common/utils';
 import { AuthService, LoginResult } from './auth.service';
 import { LoginDto } from './dto/login.dto';
@@ -19,8 +24,9 @@ export class AuthController {
   async login(
     @Body() dto: LoginDto,
     @Req() req: Request,
+    @CurrentTenant() tenant?: TenantContext,
   ): Promise<LoginResult> {
-    return this.authService.login(dto, extractRequestMeta(req));
+    return this.authService.login(dto, extractRequestMeta(req), tenant);
   }
 
   @Get('me')

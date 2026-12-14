@@ -5,6 +5,7 @@ import {
   getStoredToken,
   notifyUnauthorizedSession,
 } from '../../../services/api-client';
+import { getActiveTenantSlug } from '../../../utils/tenant';
 import type {
   AttachmentCategory,
   BudgetStatus,
@@ -315,8 +316,14 @@ async function triggerAuthorizedDownload(
   errorPrefix: string,
 ): Promise<void> {
   const token = getStoredToken();
+  const headers: Record<string, string> = {
+    'X-Tenant-Slug': getActiveTenantSlug(),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const response = await fetch(buildApiUrl(endpointPath), {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers,
   });
   if (!response.ok) {
     if (response.status === 401) {

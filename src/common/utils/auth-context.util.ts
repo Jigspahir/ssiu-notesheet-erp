@@ -43,6 +43,7 @@ export function toAuthenticatedUser(user: User): AuthenticatedUser {
       : null,
     canViewPriorHistory: Boolean(user.canViewPriorHistory),
     canRouteDirectRegistrar: Boolean(user.canRouteDirectRegistrar),
+    isSuperAdmin: Boolean(user.isSuperAdmin),
     email: user.email,
     fullName: user.fullName,
   };

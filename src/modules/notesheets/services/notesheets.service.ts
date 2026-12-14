@@ -780,6 +780,7 @@ export class NotesheetsService {
   async verifyByCode(
     code: string,
     actor?: AuthenticatedUser,
+    tenantUniversityId?: number,
   ): Promise<NotesheetVerificationSummary> {
     const normalized = code.trim();
     if (!normalized || normalized.length > 100) {
@@ -788,7 +789,7 @@ export class NotesheetsService {
       );
     }
 
-    const notesheet = await this.notesheetRepository
+    const qb = this.notesheetRepository
       .createQueryBuilder('notesheet')
       .innerJoinAndSelect('notesheet.university', 'university')
       .leftJoinAndSelect('notesheet.institute', 'institute')
@@ -805,7 +806,15 @@ export class NotesheetsService {
       )
       .andWhere('notesheet.status != :draftStatus', {
         draftStatus: NotesheetStatus.DRAFT,
-      })
+      });
+
+    if (tenantUniversityId !== undefined && tenantUniversityId > 0) {
+      qb.andWhere('notesheet.universityId = :tenantUniversityId', {
+        tenantUniversityId,
+      });
+    }
+
+    const notesheet = await qb
       .orderBy('items.srNo', 'ASC')
       .addOrderBy('history.actedAt', 'ASC')
       .addOrderBy('history.id', 'ASC')

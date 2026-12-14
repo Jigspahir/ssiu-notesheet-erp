@@ -644,3 +644,244 @@ export class GetAdminTicketsWorkReportQueryDto {
   @MaxLength(100)
   category?: string;
 }
+
+export class ListAdminStudentsQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  search?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  instituteId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  departmentId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  semester?: number;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === undefined || value === ''
+      ? undefined
+      : value === true || value === 'true',
+  )
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 25;
+}
+
+export class CreateAdminStudentDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
+  fullName: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Enrollment number is required' })
+  @MaxLength(50)
+  enrollmentNo: string;
+
+  @IsEmail()
+  @MaxLength(255)
+  email: string;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(30)
+  phone?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  instituteId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  departmentId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  semester?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(20)
+  batchYear?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(150)
+  program?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  counselorId?: number | null;
+
+  @IsString()
+  @MinLength(6, { message: 'Password must be at least 6 characters' })
+  @MaxLength(128)
+  password: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateAdminStudentDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  enrollmentNo?: string;
+
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(255)
+  email?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(30)
+  phone?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  instituteId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  departmentId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  semester?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(20)
+  batchYear?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MaxLength(150)
+  program?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  counselorId?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
+  @IsString()
+  @MinLength(6, { message: 'Password must be at least 6 characters' })
+  @MaxLength(128)
+  password?: string | null;
+}
+
+export class BulkImportStudentRowDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  rowNumber?: number;
+
+  @IsOptional()
+  @IsString()
+  enrollmentNo?: string;
+
+  @IsOptional()
+  @IsString()
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  instituteCode?: string;
+
+  @IsOptional()
+  @IsString()
+  departmentCode?: string;
+
+  @IsOptional()
+  @IsString()
+  semester?: string;
+
+  @IsOptional()
+  @IsString()
+  batchYear?: string;
+
+  @IsOptional()
+  @IsString()
+  mentorEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  password?: string;
+}
+
+export class BulkImportStudentsDto {
+  @IsOptional()
+  rows?: BulkImportStudentRowDto[];
+}

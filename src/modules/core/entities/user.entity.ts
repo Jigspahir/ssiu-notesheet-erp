@@ -10,6 +10,7 @@ import { University } from './university.entity';
 @Entity({ name: TABLE_NAMES.USERS })
 @Index(['universityId', 'email'], { unique: true })
 @Index(['universityId', 'employeeCode'], { unique: true })
+@Index(['universityId', 'enrollmentNo'], { unique: true })
 export class User extends BaseTenantEntity {
   @ManyToOne(() => University, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'university_id' })
@@ -94,6 +95,20 @@ export class User extends BaseTenantEntity {
   @Column({ name: 'enrollment_no', type: 'varchar', length: 50, nullable: true })
   enrollmentNo: string | null;
 
+  @Column({ type: 'smallint', unsigned: true, nullable: true })
+  semester: number | null;
+
+  @Column({ name: 'batch_year', type: 'varchar', length: 20, nullable: true })
+  batchYear: string | null;
+
+  @Index()
+  @Column({ name: 'counselor_id', type: 'int', unsigned: true, nullable: true })
+  counselorId: number | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'counselor_id' })
+  counselor: User | null;
+
   @Column({ type: 'varchar', length: 150, nullable: true })
   program: string | null;
 
@@ -105,6 +120,9 @@ export class User extends BaseTenantEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
+
+  @Column({ name: 'is_super_admin', type: 'boolean', default: false })
+  isSuperAdmin: boolean;
 
   @Column({ name: 'last_login_at', type: 'datetime', nullable: true })
   lastLoginAt: Date | null;

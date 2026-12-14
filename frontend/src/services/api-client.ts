@@ -1,3 +1,5 @@
+import { getActiveTenantSlug } from '../utils/tenant';
+
 function resolveApiBaseUrl(): string {
   const raw = (
     (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
@@ -35,7 +37,8 @@ export function notifyUnauthorizedSession(path?: string): void {
   const normalized = (path ?? '').toLowerCase();
   if (
     normalized.startsWith('/auth/login') ||
-    normalized.startsWith('/notesheets/verify')
+    normalized.startsWith('/notesheets/verify') ||
+    normalized.startsWith('/tenants/resolve')
   ) {
     return;
   }
@@ -132,7 +135,9 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const token = getStoredToken();
   const isFormData = options.body instanceof FormData;
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = {
+    'X-Tenant-Slug': getActiveTenantSlug(),
+  };
 
   if (token) {
     headers.Authorization = `Bearer ${token}`;

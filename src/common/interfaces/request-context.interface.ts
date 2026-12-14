@@ -32,8 +32,20 @@ export interface AuthenticatedUser {
   assignmentEffectiveFrom?: string | null;
   canViewPriorHistory?: boolean;
   canRouteDirectRegistrar?: boolean;
+  isSuperAdmin?: boolean;
   email: string;
   fullName: string;
+}
+
+export interface TenantContext {
+  id: number;
+  slug: string;
+  code: string;
+  name: string;
+  shortName: string | null;
+  logoUrl: string | null;
+  tagline: string | null;
+  isActive: boolean;
 }
 
 export interface TenantScope {
@@ -50,6 +62,7 @@ export interface TenantScope {
 export interface AuthenticatedRequest extends Request {
   user: AuthenticatedUser;
   tenantScope?: TenantScope;
+  tenant?: TenantContext;
 }
 
 export interface RequestMeta {

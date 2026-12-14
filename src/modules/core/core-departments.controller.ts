@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { CurrentTenantScope, CurrentUser } from '../../common/decorators';
+import { CurrentTenantScope, CurrentUser, Roles } from '../../common/decorators';
 import { DepartmentType, RoleCode } from '../../common/enums';
 import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
 import { Department, User } from './entities';
@@ -20,6 +20,16 @@ export interface CoInitiatorDirectoryItem {
 }
 
 @Controller('departments')
+@Roles(
+  RoleCode.FACULTY,
+  RoleCode.HOD,
+  RoleCode.HOI,
+  RoleCode.RO_OFFICE,
+  RoleCode.VICE_PRESIDENT,
+  RoleCode.ACADEMIC_HEAD,
+  RoleCode.ACCOUNTS,
+  RoleCode.ADMIN,
+)
 export class CoreDepartmentsController {
   constructor(
     @InjectRepository(Department)
@@ -62,7 +72,9 @@ export class CoreDepartmentsController {
       })
       .andWhere('u.isActive = :isActive', { isActive: true })
       .andWhere('u.id != :actorUserId', { actorUserId: actor.userId })
-      .andWhere('role.code != :adminRole', { adminRole: RoleCode.ADMIN })
+      .andWhere('role.code NOT IN (:...excludedRoles)', {
+        excludedRoles: [RoleCode.ADMIN, RoleCode.STUDENT],
+      })
       .orderBy('u.fullName', 'ASC')
       .getMany();
 

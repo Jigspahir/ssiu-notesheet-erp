@@ -2,8 +2,10 @@ import { DepartmentType, RoleCode } from '../../common/enums';
 
 export const SEED_UNIVERSITY = {
   code: 'SSIU',
+  slug: 'ssiu',
   name: 'Swarrnim Startup & Innovation University',
   shortName: 'Swarrnim University',
+  tagline: "India's First University for Startup",
   domain: 'swarrnim.edu.in',
   address: 'Gandhinagar - Bhoyan Rathod, Gujarat, India',
   isActive: true,

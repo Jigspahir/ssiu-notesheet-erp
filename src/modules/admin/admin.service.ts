@@ -45,18 +45,22 @@ import { Notesheet, NotesheetHistory } from '../notesheets/entities';
 import { formatChangeSummaryReadable } from '../notesheets/helpers/notesheet-approval.helper';
 import {
   CreateAdminDepartmentDto,
+  CreateAdminStudentDto,
   CreateAdminUserDto,
   GetAdminActivityReportQueryDto,
   ListAdminAuditLogsQueryDto,
   ListAdminDepartmentsQueryDto,
   ListAdminNotesheetHistoryQueryDto,
   ListAdminProfileChangeRequestsQueryDto,
+  ListAdminStudentsQueryDto,
   ListAdminUsersQueryDto,
   GetAdminTicketsWorkReportQueryDto,
   UpdateAdminDepartmentDto,
   UpdateAdminProfileChangeRequestDto,
+  UpdateAdminStudentDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
+import { ParsedCsvRow } from './helpers/csv-import.helper';
 
 export type ActivityReportCategory =
   | 'LOGIN'
@@ -211,6 +215,63 @@ export interface AdminSafeUser {
   institute: AdminSafeUserOrgUnit | null;
   department: AdminSafeUserOrgUnit | null;
   office: AdminSafeUserOrgUnit | null;
+}
+
+export interface AdminSafeStudentMentor {
+  id: number;
+  fullName: string;
+  email: string;
+  designation: string | null;
+  roleCode: RoleCode | null;
+  roleName: string | null;
+  departmentName: string | null;
+}
+
+export interface AdminSafeStudent {
+  id: number;
+  universityId: number;
+  fullName: string;
+  enrollmentNo: string | null;
+  email: string;
+  phone: string | null;
+  semester: number | null;
+  batchYear: string | null;
+  program: string | null;
+  isActive: boolean;
+  instituteId: number | null;
+  departmentId: number | null;
+  counselorId: number | null;
+  institute: AdminSafeUserOrgUnit | null;
+  department: AdminSafeUserOrgUnit | null;
+  mentor: AdminSafeStudentMentor | null;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface BulkStudentImportSummary {
+  totalRows: number;
+  createdCount: number;
+  skippedCount: number;
+  errorCount: number;
+  created: Array<{
+    rowNumber: number;
+    enrollmentNo: string;
+    fullName: string;
+    email: string;
+  }>;
+  skipped: Array<{
+    rowNumber: number;
+    enrollmentNo: string;
+    email: string;
+    reason: string;
+  }>;
+  errors: Array<{
+    rowNumber: number;
+    enrollmentNo: string;
+    email: string;
+    reason: string;
+  }>;
 }
 
 export interface PaginatedAdminResult<T> {
@@ -411,6 +472,10 @@ export class AdminService {
 
     if (query.roleId) {
       qb.andWhere('user.roleId = :roleId', { roleId: query.roleId });
+    } else {
+      qb.andWhere('(role.code IS NULL OR role.code != :excludedStudentRole)', {
+        excludedStudentRole: RoleCode.STUDENT,
+      });
     }
     if (query.departmentId) {
       qb.andWhere(
@@ -2236,6 +2301,694 @@ export class AdminService {
           ...counts,
         }),
       ),
+    };
+  }
+
+  private toSafeStudent(user: User): AdminSafeStudent {
+    return {
+      id: user.id,
+      universityId: user.universityId,
+      fullName: user.fullName,
+      enrollmentNo: user.enrollmentNo ?? null,
+      email: user.email,
+      phone: user.phone ?? user.mobileNumber ?? null,
+      semester: user.semester ?? null,
+      batchYear: user.batchYear ?? null,
+      program: user.program ?? null,
+      isActive: Boolean(user.isActive),
+      instituteId: user.instituteId ?? null,
+      departmentId: user.departmentId ?? null,
+      counselorId: user.counselorId ?? null,
+      institute: this.toUnitSummary(user.institute),
+      department: this.toUnitSummary(user.department),
+      mentor: user.counselor
+        ? {
+            id: user.counselor.id,
+            fullName: user.counselor.fullName,
+            email: user.counselor.email,
+            designation: user.counselor.designation ?? null,
+            roleCode: user.counselor.role?.code ?? null,
+            roleName: user.counselor.role?.name ?? null,
+            departmentName: user.counselor.department?.name ?? null,
+          }
+        : null,
+      lastLoginAt: user.lastLoginAt ?? null,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
+  }
+
+  private async ensureStudentRole(universityId: number): Promise<Role> {
+    let role = await this.roleRepository.findOne({
+      where: { universityId, code: RoleCode.STUDENT },
+    });
+    if (!role) {
+      role = await this.roleRepository.save(
+        this.roleRepository.create({
+          universityId,
+          code: RoleCode.STUDENT,
+          name: 'Student',
+          description:
+            'Student portal access for academic profile and assigned mentor summary',
+          hierarchyLevel: 8,
+          isSystem: true,
+        }),
+      );
+    }
+    return role;
+  }
+
+  private async resolveMentorInTenant(
+    counselorId: number,
+    universityId: number,
+  ): Promise<User> {
+    const mentor = await this.userRepository.findOne({
+      where: { id: counselorId, universityId, isActive: true },
+      relations: { role: true, department: true },
+    });
+    if (!mentor || mentor.role?.code === RoleCode.STUDENT) {
+      throw new BadRequestException(
+        `Assigned mentor #${counselorId} was not found or is not an active staff/faculty member`,
+      );
+    }
+    return mentor;
+  }
+
+  async listStudentMentors(
+    scope: TenantScope,
+  ): Promise<AdminSafeStudentMentor[]> {
+    const users = await this.userRepository
+      .createQueryBuilder('u')
+      .innerJoinAndSelect('u.role', 'role')
+      .leftJoinAndSelect('u.department', 'department')
+      .where('u.universityId = :universityId', {
+        universityId: scope.universityId,
+      })
+      .andWhere('u.isActive = :isActive', { isActive: true })
+      .andWhere('role.code IN (:...mentorRoles)', {
+        mentorRoles: [
+          RoleCode.FACULTY,
+          RoleCode.HOD,
+          RoleCode.HOI,
+          RoleCode.ACADEMIC_HEAD,
+        ],
+      })
+      .orderBy('u.fullName', 'ASC')
+      .getMany();
+
+    return users.map((u) => ({
+      id: u.id,
+      fullName: u.fullName,
+      email: u.email,
+      designation: u.designation ?? null,
+      roleCode: u.role?.code ?? null,
+      roleName: u.role?.name ?? null,
+      departmentName: u.department?.name ?? null,
+    }));
+  }
+
+  async listStudents(
+    query: ListAdminStudentsQueryDto,
+    scope: TenantScope,
+  ): Promise<PaginatedAdminResult<AdminSafeStudent>> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 25;
+
+    const qb = this.userRepository
+      .createQueryBuilder('user')
+      .innerJoinAndSelect('user.role', 'role', 'role.code = :studentRole', {
+        studentRole: RoleCode.STUDENT,
+      })
+      .leftJoinAndSelect('user.institute', 'institute')
+      .leftJoinAndSelect('user.department', 'department')
+      .leftJoinAndSelect('user.counselor', 'counselor')
+      .leftJoinAndSelect('counselor.role', 'counselorRole')
+      .leftJoinAndSelect('counselor.department', 'counselorDepartment')
+      .where('user.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+
+    if (query.instituteId) {
+      qb.andWhere('user.instituteId = :instituteId', {
+        instituteId: query.instituteId,
+      });
+    }
+    if (query.departmentId) {
+      qb.andWhere('user.departmentId = :departmentId', {
+        departmentId: query.departmentId,
+      });
+    }
+    if (query.semester !== undefined) {
+      qb.andWhere('user.semester = :semester', { semester: query.semester });
+    }
+    if (query.isActive !== undefined) {
+      qb.andWhere('user.isActive = :isActive', { isActive: query.isActive });
+    }
+    if (query.search?.trim()) {
+      const search = `%${escapeLikePattern(query.search.trim())}%`;
+      qb.andWhere(
+        "(user.fullName LIKE :search ESCAPE '\\\\' OR user.email LIKE :search ESCAPE '\\\\' OR user.enrollmentNo LIKE :search ESCAPE '\\\\' OR user.phone LIKE :search ESCAPE '\\\\')",
+        { search },
+      );
+    }
+
+    qb.orderBy('user.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [rows, total] = await qb.getManyAndCount();
+    return {
+      data: rows.map((u) => this.toSafeStudent(u)),
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  async createStudent(
+    dto: CreateAdminStudentDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<AdminSafeStudent> {
+    const email = dto.email.trim().toLowerCase();
+    const enrollmentNo = dto.enrollmentNo.trim().toUpperCase();
+    const studentRole = await this.ensureStudentRole(scope.universityId);
+
+    const [existingEmail, existingEnroll] = await Promise.all([
+      this.userRepository.findOne({
+        where: { universityId: scope.universityId, email },
+      }),
+      this.userRepository.findOne({
+        where: { universityId: scope.universityId, enrollmentNo },
+      }),
+    ]);
+
+    if (existingEmail) {
+      throw new ConflictException(`A user with email '${email}' already exists`);
+    }
+    if (existingEnroll) {
+      throw new ConflictException(
+        `Enrollment number '${enrollmentNo}' is already assigned`,
+      );
+    }
+
+    const [institute, department, mentor] = await Promise.all([
+      dto.instituteId
+        ? this.resolveDepartmentInTenant(dto.instituteId, scope.universityId)
+        : Promise.resolve(null),
+      dto.departmentId
+        ? this.resolveDepartmentInTenant(dto.departmentId, scope.universityId)
+        : Promise.resolve(null),
+      dto.counselorId
+        ? this.resolveMentorInTenant(dto.counselorId, scope.universityId)
+        : Promise.resolve(null),
+    ]);
+
+    const effectiveInstituteId =
+      institute?.id ??
+      (department?.type === DepartmentType.INSTITUTE
+        ? department.id
+        : department?.parentId ?? null);
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const cleanPhone = dto.phone?.trim() || null;
+
+    const saved = await this.userRepository.save(
+      this.userRepository.create({
+        universityId: scope.universityId,
+        roleId: studentRole.id,
+        instituteId: effectiveInstituteId,
+        departmentId: department?.id ?? null,
+        officeId: null,
+        counselorId: mentor?.id ?? null,
+        accessScope: AccessScope.DEPARTMENT,
+        permissions: normalizeUserPermissions(undefined, RoleCode.STUDENT),
+        assignmentEffectiveFrom: new Date(),
+        canViewPriorHistory: false,
+        canRouteDirectRegistrar: false,
+        fullName: dto.fullName.trim(),
+        enrollmentNo,
+        email,
+        phone: cleanPhone,
+        mobileNumber: cleanPhone,
+        semester: dto.semester ?? null,
+        batchYear: dto.batchYear?.trim() || null,
+        program: dto.program?.trim() || null,
+        passwordHash,
+        isActive: dto.isActive ?? true,
+        isSuperAdmin: false,
+      }),
+    );
+
+    await this.auditService.log({
+      universityId: scope.universityId,
+      userId: actor.userId,
+      action: AuditAction.CREATE,
+      tableName: TABLE_NAMES.USERS,
+      recordId: saved.id,
+      newValues: {
+        roleCode: RoleCode.STUDENT,
+        fullName: saved.fullName,
+        enrollmentNo: saved.enrollmentNo,
+        email: saved.email,
+        instituteId: saved.instituteId,
+        departmentId: saved.departmentId,
+        semester: saved.semester,
+        batchYear: saved.batchYear,
+        counselorId: saved.counselorId,
+        isActive: saved.isActive,
+        actorRole: actor.role,
+      },
+      ipAddress: meta?.ipAddress ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+
+    const reloaded = await this.userRepository.findOne({
+      where: { id: saved.id, universityId: scope.universityId },
+      relations: {
+        role: true,
+        institute: true,
+        department: true,
+        counselor: { role: true, department: true },
+      },
+    });
+    if (!reloaded) {
+      throw new NotFoundException(`Student #${saved.id} not found after save`);
+    }
+    return this.toSafeStudent(reloaded);
+  }
+
+  async updateStudent(
+    id: number,
+    dto: UpdateAdminStudentDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<AdminSafeStudent> {
+    const student = await this.userRepository.findOne({
+      where: { id, universityId: scope.universityId },
+      relations: {
+        role: true,
+        institute: true,
+        department: true,
+        counselor: { role: true, department: true },
+      },
+    });
+
+    if (!student || student.role?.code !== RoleCode.STUDENT) {
+      throw new NotFoundException(`Student #${id} not found`);
+    }
+
+    const oldValues = {
+      fullName: student.fullName,
+      enrollmentNo: student.enrollmentNo,
+      email: student.email,
+      phone: student.phone,
+      instituteId: student.instituteId,
+      departmentId: student.departmentId,
+      semester: student.semester,
+      batchYear: student.batchYear,
+      program: student.program,
+      counselorId: student.counselorId,
+      isActive: student.isActive,
+    };
+
+    if (dto.email !== undefined) {
+      const nextEmail = dto.email.trim().toLowerCase();
+      if (nextEmail !== student.email.toLowerCase()) {
+        const dup = await this.userRepository.findOne({
+          where: { universityId: scope.universityId, email: nextEmail },
+        });
+        if (dup && dup.id !== student.id) {
+          throw new ConflictException(
+            `Email '${nextEmail}' is already assigned to another user`,
+          );
+        }
+        student.email = nextEmail;
+      }
+    }
+
+    if (dto.enrollmentNo !== undefined) {
+      const nextEnroll = dto.enrollmentNo.trim().toUpperCase();
+      if (nextEnroll !== (student.enrollmentNo ?? '').toUpperCase()) {
+        const dupEnroll = await this.userRepository.findOne({
+          where: {
+            universityId: scope.universityId,
+            enrollmentNo: nextEnroll,
+          },
+        });
+        if (dupEnroll && dupEnroll.id !== student.id) {
+          throw new ConflictException(
+            `Enrollment number '${nextEnroll}' is already assigned`,
+          );
+        }
+        student.enrollmentNo = nextEnroll;
+      }
+    }
+
+    if (dto.fullName !== undefined) student.fullName = dto.fullName.trim();
+    if (dto.phone !== undefined) {
+      const cleanPhone = dto.phone?.trim() || null;
+      student.phone = cleanPhone;
+      student.mobileNumber = cleanPhone;
+    }
+    if (dto.semester !== undefined) student.semester = dto.semester;
+    if (dto.batchYear !== undefined) {
+      student.batchYear = dto.batchYear?.trim() || null;
+    }
+    if (dto.program !== undefined) {
+      student.program = dto.program?.trim() || null;
+    }
+    if (dto.isActive !== undefined) {
+      student.isActive = dto.isActive;
+    }
+
+    if (dto.instituteId !== undefined) {
+      if (dto.instituteId === null) {
+        student.instituteId = null;
+      } else {
+        const inst = await this.resolveDepartmentInTenant(
+          dto.instituteId,
+          scope.universityId,
+        );
+        student.instituteId = inst.id;
+      }
+    }
+
+    if (dto.departmentId !== undefined) {
+      if (dto.departmentId === null) {
+        student.departmentId = null;
+      } else {
+        const dept = await this.resolveDepartmentInTenant(
+          dto.departmentId,
+          scope.universityId,
+        );
+        student.departmentId = dept.id;
+        if (dto.instituteId === undefined && !student.instituteId && dept.parentId) {
+          student.instituteId = dept.parentId;
+        }
+      }
+    }
+
+    if (dto.counselorId !== undefined) {
+      if (dto.counselorId === null) {
+        student.counselorId = null;
+      } else {
+        const mentor = await this.resolveMentorInTenant(
+          dto.counselorId,
+          scope.universityId,
+        );
+        student.counselorId = mentor.id;
+      }
+    }
+
+    if (dto.password && dto.password.trim()) {
+      student.passwordHash = await bcrypt.hash(dto.password.trim(), 10);
+    }
+
+    await this.userRepository.save(student);
+
+    await this.auditService.log({
+      universityId: scope.universityId,
+      userId: actor.userId,
+      action: AuditAction.UPDATE,
+      tableName: TABLE_NAMES.USERS,
+      recordId: student.id,
+      oldValues,
+      newValues: {
+        fullName: student.fullName,
+        enrollmentNo: student.enrollmentNo,
+        email: student.email,
+        phone: student.phone,
+        instituteId: student.instituteId,
+        departmentId: student.departmentId,
+        semester: student.semester,
+        batchYear: student.batchYear,
+        program: student.program,
+        counselorId: student.counselorId,
+        isActive: student.isActive,
+        passwordReset: Boolean(dto.password?.trim()),
+        actorRole: actor.role,
+      },
+      ipAddress: meta?.ipAddress ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+
+    const reloaded = await this.userRepository.findOne({
+      where: { id: student.id, universityId: scope.universityId },
+      relations: {
+        role: true,
+        institute: true,
+        department: true,
+        counselor: { role: true, department: true },
+      },
+    });
+    if (!reloaded) {
+      throw new NotFoundException(`Student #${student.id} not found`);
+    }
+    return this.toSafeStudent(reloaded);
+  }
+
+  async bulkImportStudents(
+    rawRows: ParsedCsvRow[],
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<BulkStudentImportSummary> {
+    if (!Array.isArray(rawRows) || rawRows.length === 0) {
+      throw new BadRequestException(
+        'No student rows found in CSV file or payload',
+      );
+    }
+    if (rawRows.length > 500) {
+      throw new BadRequestException(
+        'Maximum 500 student rows can be imported in a single batch',
+      );
+    }
+
+    const studentRole = await this.ensureStudentRole(scope.universityId);
+    const [existingUsers, departments] = await Promise.all([
+      this.userRepository.find({
+        where: { universityId: scope.universityId },
+        relations: { role: true },
+      }),
+      this.departmentRepository.find({
+        where: { universityId: scope.universityId, isActive: true },
+      }),
+    ]);
+
+    const existingEmails = new Set(
+      existingUsers.map((u) => u.email.trim().toLowerCase()),
+    );
+    const existingEnrollments = new Set(
+      existingUsers
+        .map((u) => u.enrollmentNo?.trim().toUpperCase())
+        .filter((v): v is string => Boolean(v)),
+    );
+    const mentorByEmail = new Map<string, User>();
+    for (const u of existingUsers) {
+      if (u.isActive && u.role?.code !== RoleCode.STUDENT) {
+        mentorByEmail.set(u.email.trim().toLowerCase(), u);
+      }
+    }
+
+    const instByCode = new Map<string, Department>();
+    const deptByCode = new Map<string, Department>();
+    for (const d of departments) {
+      const code = d.code.trim().toUpperCase();
+      if (d.type === DepartmentType.INSTITUTE) {
+        instByCode.set(code, d);
+      } else {
+        deptByCode.set(code, d);
+      }
+    }
+
+    const created: BulkStudentImportSummary['created'] = [];
+    const skipped: BulkStudentImportSummary['skipped'] = [];
+    const errors: BulkStudentImportSummary['errors'] = [];
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    for (let idx = 0; idx < rawRows.length; idx += 1) {
+      const row = rawRows[idx];
+      const rowNumber = row.rowNumber ?? idx + 2;
+      const enrollmentNo = (row.enrollmentNo ?? '').trim().toUpperCase();
+      const fullName = (row.fullName ?? '').trim();
+      const email = (row.email ?? '').trim().toLowerCase();
+      const password = (row.password ?? '').trim();
+
+      if (!enrollmentNo || !fullName || !email || !password) {
+        errors.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason:
+            'Missing required fields (enrollment_no, full_name, email, password)',
+        });
+        continue;
+      }
+
+      if (!emailPattern.test(email)) {
+        errors.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason: `Invalid email format '${email}'`,
+        });
+        continue;
+      }
+
+      if (password.length < 6) {
+        errors.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason: 'Password must be at least 6 characters',
+        });
+        continue;
+      }
+
+      if (existingEmails.has(email)) {
+        skipped.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason: `Email '${email}' already exists`,
+        });
+        continue;
+      }
+
+      if (existingEnrollments.has(enrollmentNo)) {
+        skipped.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason: `Enrollment '${enrollmentNo}' already exists`,
+        });
+        continue;
+      }
+
+      const instCode = row.instituteCode?.trim().toUpperCase();
+      const deptCode = row.departmentCode?.trim().toUpperCase();
+      let institute = instCode ? instByCode.get(instCode) ?? null : null;
+      const department = deptCode ? deptByCode.get(deptCode) ?? null : null;
+
+      if (instCode && !institute) {
+        errors.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason: `Unknown or inactive institute_code '${instCode}'`,
+        });
+        continue;
+      }
+      if (deptCode && !department) {
+        errors.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason: `Unknown or inactive department_code '${deptCode}'`,
+        });
+        continue;
+      }
+      if (!institute && department?.parentId) {
+        institute =
+          departments.find((d) => d.id === department.parentId) ?? null;
+      }
+
+      let semester: number | null = null;
+      if (row.semester && row.semester.trim() !== '') {
+        const parsedSem = Number(row.semester.trim());
+        if (!Number.isInteger(parsedSem) || parsedSem < 1 || parsedSem > 12) {
+          errors.push({
+            rowNumber,
+            enrollmentNo,
+            email,
+            reason: `Invalid semester '${row.semester}' (expected 1-12)`,
+          });
+          continue;
+        }
+        semester = parsedSem;
+      }
+
+      let counselor: User | null = null;
+      if (row.mentorEmail && row.mentorEmail.trim() !== '') {
+        const mEmail = row.mentorEmail.trim().toLowerCase();
+        counselor = mentorByEmail.get(mEmail) ?? null;
+        if (!counselor) {
+          errors.push({
+            rowNumber,
+            enrollmentNo,
+            email,
+            reason: `Active staff mentor with email '${mEmail}' not found`,
+          });
+          continue;
+        }
+      }
+
+      const passwordHash = await bcrypt.hash(password, 10);
+      const cleanPhone = row.phone?.trim() || null;
+
+      await this.userRepository.save(
+        this.userRepository.create({
+          universityId: scope.universityId,
+          roleId: studentRole.id,
+          instituteId: institute?.id ?? null,
+          departmentId: department?.id ?? null,
+          officeId: null,
+          counselorId: counselor?.id ?? null,
+          accessScope: AccessScope.DEPARTMENT,
+          permissions: normalizeUserPermissions(undefined, RoleCode.STUDENT),
+          assignmentEffectiveFrom: new Date(),
+          canViewPriorHistory: false,
+          canRouteDirectRegistrar: false,
+          fullName,
+          enrollmentNo,
+          email,
+          phone: cleanPhone,
+          mobileNumber: cleanPhone,
+          semester,
+          batchYear: row.batchYear?.trim() || null,
+          passwordHash,
+          isActive: true,
+          isSuperAdmin: false,
+        }),
+      );
+
+      existingEmails.add(email);
+      existingEnrollments.add(enrollmentNo);
+      created.push({ rowNumber, enrollmentNo, fullName, email });
+    }
+
+    await this.auditService.log({
+      universityId: scope.universityId,
+      userId: actor.userId,
+      action: AuditAction.CREATE,
+      tableName: TABLE_NAMES.USERS,
+      recordId: actor.userId,
+      newValues: {
+        bulkStudentImport: true,
+        totalRows: rawRows.length,
+        createdCount: created.length,
+        skippedCount: skipped.length,
+        errorCount: errors.length,
+        actorRole: actor.role,
+      },
+      ipAddress: meta?.ipAddress ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+
+    return {
+      totalRows: rawRows.length,
+      createdCount: created.length,
+      skippedCount: skipped.length,
+      errorCount: errors.length,
+      created,
+      skipped,
+      errors,
     };
   }
 }

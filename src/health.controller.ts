@@ -1,8 +1,9 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { Public } from './common/decorators';
+import { Public, SkipTenantCheck } from './common/decorators';
 
 @Controller(['health', 'api/health'])
+@SkipTenantCheck()
 export class HealthController {
   constructor(private readonly dataSource: DataSource) {}
 

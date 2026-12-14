@@ -3,19 +3,71 @@ import { NestFactory } from '@nestjs/core';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 
-function resolveCorsOrigin(): string | string[] {
+function resolveCorsOrigin():
+  | boolean
+  | ((
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => void) {
   const raw =
     process.env.CORS_ORIGIN ??
     process.env.APP_PUBLIC_URL ??
     'http://localhost:5173';
-  const origins = raw
+  const configured = raw
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
-  if (origins.length === 0) {
-    return 'http://localhost:5173';
-  }
-  return origins.length === 1 ? origins[0] : origins;
+
+  return (origin, callback) => {
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+
+    let originHostname = '';
+    try {
+      originHostname = new URL(origin).hostname.toLowerCase();
+    } catch {
+      callback(null, false);
+      return;
+    }
+
+    if (
+      originHostname === 'localhost' ||
+      originHostname === '127.0.0.1' ||
+      originHostname.endsWith('.localhost')
+    ) {
+      callback(null, true);
+      return;
+    }
+
+    const allowed = configured.some((entry) => {
+      if (entry === '*') return true;
+      if (entry === origin) return true;
+      if (entry.includes('*.')) {
+        const pattern = new RegExp(
+          `^${entry.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\\\*/g, '[a-z0-9-]+')}$`,
+          'i',
+        );
+        return pattern.test(origin);
+      }
+      try {
+        const entryHost = new URL(entry).hostname.toLowerCase();
+        // Allow tenant subdomains on configured root/erp domains (e.g. parul.jaymurlidhargroup.co.in)
+        const baseDomain = entryHost.startsWith('erp.')
+          ? entryHost.slice(4)
+          : entryHost;
+        return (
+          originHostname === entryHost ||
+          originHostname.endsWith(`.${baseDomain}`)
+        );
+      } catch {
+        return false;
+      }
+    });
+
+    callback(null, allowed);
+  };
 }
 
 async function bootstrap(): Promise<void> {
@@ -31,7 +83,7 @@ async function bootstrap(): Promise<void> {
     origin: resolveCorsOrigin(),
     credentials: true,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Slug'],
   });
   app.useGlobalPipes(
     new ValidationPipe({

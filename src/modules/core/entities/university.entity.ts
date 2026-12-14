@@ -8,11 +8,21 @@ export class University extends BaseTimestampEntity {
   @Column({ type: 'varchar', length: 50 })
   code: string;
 
+  @Index({ unique: true })
+  @Column({ type: 'varchar', length: 80 })
+  slug: string;
+
   @Column({ type: 'varchar', length: 255 })
   name: string;
 
   @Column({ name: 'short_name', type: 'varchar', length: 100, nullable: true })
   shortName: string | null;
+
+  @Column({ name: 'logo_url', type: 'varchar', length: 500, nullable: true })
+  logoUrl: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  tagline: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   domain: string | null;

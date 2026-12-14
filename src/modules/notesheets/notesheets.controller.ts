@@ -21,13 +21,18 @@ import {
   MAX_ATTACHMENT_SIZE_BYTES,
 } from '../../common/constants';
 import {
+  CurrentTenant,
   CurrentTenantScope,
   CurrentUser,
   Public,
   Roles,
 } from '../../common/decorators';
 import { RoleCode } from '../../common/enums';
-import type { AuthenticatedUser, TenantScope } from '../../common/interfaces';
+import type {
+  AuthenticatedUser,
+  TenantContext,
+  TenantScope,
+} from '../../common/interfaces';
 import { extractRequestMeta } from '../../common/utils';
 import {
   CreateLinkAttachmentDto,
@@ -72,8 +77,9 @@ export class NotesheetsController {
   verifyByQuery(
     @Query('code') code: string,
     @CurrentUser() user?: AuthenticatedUser,
+    @CurrentTenant() tenant?: TenantContext,
   ): Promise<NotesheetVerificationSummary> {
-    return this.notesheetsService.verifyByCode(code ?? '', user);
+    return this.notesheetsService.verifyByCode(code ?? '', user, tenant?.id);
   }
 
   @Public()
@@ -81,8 +87,9 @@ export class NotesheetsController {
   verify(
     @Param('code') code: string,
     @CurrentUser() user?: AuthenticatedUser,
+    @CurrentTenant() tenant?: TenantContext,
   ): Promise<NotesheetVerificationSummary> {
-    return this.notesheetsService.verifyByCode(code, user);
+    return this.notesheetsService.verifyByCode(code, user, tenant?.id);
   }
 
   @Post()

@@ -1,7 +1,8 @@
 import { Menu, Search, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import swarrnimLogo from '../../assets/swarrnim-logo.png';
+import { TenantLogo } from '../../components/TenantLogo';
+import { useTenant } from '../../context/TenantContext';
 import {
   ROLE_PORTAL_LABELS,
   SIDEBAR_SECTIONS,
@@ -24,6 +25,7 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const { tenant } = useTenant();
   const { pathname } = useLocation();
   const [menuQuery, setMenuQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -50,6 +52,13 @@ export function Sidebar({
     return SIDEBAR_SECTIONS.map((section) => ({
       ...section,
       items: section.items.filter((item) => {
+        if (
+          item.excludedRoles &&
+          user &&
+          item.excludedRoles.includes(user.role)
+        ) {
+          return false;
+        }
         if (
           item.allowedRoles &&
           user &&
@@ -89,27 +98,27 @@ export function Sidebar({
       >
         {!isCollapsed ? (
           <Link
-            to="/dashboard"
+            to={user?.role === 'STUDENT' ? '/student/dashboard' : '/dashboard'}
             onClick={isMobileDrawer ? onCloseMobile : undefined}
-            title="Swarrnim Startup & Innovation University"
+            title={tenant?.name ?? 'University ERP'}
             className="flex min-w-0 flex-1 items-center"
           >
-            <img
-              src={swarrnimLogo}
-              alt="Swarrnim Startup & Innovation University"
+            <TenantLogo
+              tenant={tenant}
+              variant="wide"
               className="h-11 w-auto max-w-[195px] object-contain"
             />
           </Link>
         ) : (
           <Link
-            to="/dashboard"
-            title="Swarrnim Startup & Innovation University"
+            to={user?.role === 'STUDENT' ? '/student/dashboard' : '/dashboard'}
+            title={tenant?.name ?? 'University ERP'}
             className="flex h-9 w-9 items-center justify-center overflow-hidden"
           >
-            <img
-              src={swarrnimLogo}
-              alt="Swarrnim Startup & Innovation University"
-              className="h-full w-full object-cover object-left"
+            <TenantLogo
+              tenant={tenant}
+              variant="square"
+              className="h-full w-full object-contain"
             />
           </Link>
         )}
@@ -139,32 +148,34 @@ export function Sidebar({
       {/* Quick Search & Active Role Badge */}
       {!isCollapsed && (
         <div className="space-y-2 border-b border-slate-100 px-3 py-2.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={menuQuery}
-              onChange={(e) => setMenuQuery(e.target.value)}
-              placeholder="Search menu..."
-              aria-label="Search sidebar menu"
-              className="w-full rounded-md border border-slate-200 bg-slate-50/70 py-1 pr-7 pl-7.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-orange-400 focus:bg-white focus:outline-none"
-            />
-            {menuQuery ? (
-              <button
-                type="button"
-                onClick={() => setMenuQuery('')}
-                aria-label="Clear search"
-                className="absolute top-1.5 right-2 text-slate-400 hover:text-slate-600"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <kbd className="pointer-events-none absolute top-1.5 right-1.5 rounded border border-slate-200 bg-white px-1 py-0.5 text-[10px] leading-none font-medium text-slate-400">
-                /
-              </kbd>
-            )}
-          </div>
+          {user?.role !== 'STUDENT' && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={menuQuery}
+                onChange={(e) => setMenuQuery(e.target.value)}
+                placeholder="Search menu..."
+                aria-label="Search sidebar menu"
+                className="w-full rounded-md border border-slate-200 bg-slate-50/70 py-1 pr-7 pl-7.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-orange-400 focus:bg-white focus:outline-none"
+              />
+              {menuQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setMenuQuery('')}
+                  aria-label="Clear search"
+                  className="absolute top-1.5 right-2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <kbd className="pointer-events-none absolute top-1.5 right-1.5 rounded border border-slate-200 bg-white px-1 py-0.5 text-[10px] leading-none font-medium text-slate-400">
+                  /
+                </kbd>
+              )}
+            </div>
+          )}
 
           {user && (
             <div className="flex items-center justify-center gap-1.5 rounded-md border border-amber-200/90 bg-amber-50/90 px-2.5 py-1 text-[11px] font-bold tracking-wide text-amber-800">

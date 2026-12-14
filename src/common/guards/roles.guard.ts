@@ -20,12 +20,17 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
+    const superAdminOnly = this.reflector.getAllAndOverride<boolean>(
+      METADATA_KEYS.SUPER_ADMIN_ONLY,
+      [context.getHandler(), context.getClass()],
+    );
+
     const requiredRoles = this.reflector.getAllAndOverride<RoleCode[]>(
       METADATA_KEYS.ROLES,
       [context.getHandler(), context.getClass()],
     );
 
-    if (!requiredRoles || requiredRoles.length === 0) {
+    if (!superAdminOnly && (!requiredRoles || requiredRoles.length === 0)) {
       return true;
     }
 
@@ -34,7 +39,17 @@ export class RolesGuard implements CanActivate {
       throw new UnauthorizedException('Authentication context is missing');
     }
 
-    if (!requiredRoles.includes(request.user.role)) {
+    if (superAdminOnly && !request.user.isSuperAdmin) {
+      throw new ForbiddenException(
+        'Platform Super Admin access is required for this resource',
+      );
+    }
+
+    if (
+      requiredRoles &&
+      requiredRoles.length > 0 &&
+      !requiredRoles.includes(request.user.role)
+    ) {
       throw new ForbiddenException(
         `Role '${request.user.role}' is not authorized for this resource`,
       );

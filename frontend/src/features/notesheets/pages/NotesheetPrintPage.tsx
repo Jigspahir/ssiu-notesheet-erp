@@ -2,7 +2,8 @@ import { ArrowLeft, Download, Loader2, Printer } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import swarrnimSquareLogo from '../../../assets/swarrnim-square-logo.png';
+import { TenantLogo } from '../../../components/TenantLogo';
+import { useTenant } from '../../../context/TenantContext';
 import {
   ATTACHMENT_CATEGORY_OPTIONS,
   BUDGET_STATUS_OPTIONS,
@@ -118,6 +119,7 @@ function formatPrintRemarkText(text: string): string {
 }
 
 export function NotesheetPrintPage() {
+  const { tenant } = useTenant();
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const isPriorHistoryView = searchParams.get('scope') === 'prior';
@@ -240,8 +242,8 @@ export function NotesheetPrintPage() {
   const documentNoLabel = notesheet.outwardNumber ?? `Draft #${notesheet.id}`;
 
   return (
-    <div className="space-y-4 print:space-y-0">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs print:hidden">
+    <div className="w-full max-w-full min-w-0 space-y-3 sm:space-y-4 print:space-y-0">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-xs sm:gap-3 sm:px-4 print:hidden">
         <div className="flex flex-wrap items-center gap-3">
           <Link
             to={`/notesheets/${notesheet.id}${isPriorHistoryView ? '?scope=prior' : ''}`}
@@ -289,40 +291,55 @@ export function NotesheetPrintPage() {
       </div>
 
       {/* Printable Official Document Sheet */}
-      <article className="notesheet-print-frame box-border mx-auto max-w-4xl border border-slate-900 bg-white p-5 text-black shadow-sm print:w-full print:max-w-none print:border print:border-black print:bg-white print:p-3 print:shadow-none">
-        <table className="w-full border-collapse bg-white">
+      <article className="notesheet-print-frame box-border mx-auto w-full max-w-4xl min-w-0 overflow-hidden border border-slate-900 bg-white p-2.5 text-black shadow-sm sm:p-5 print:w-full print:max-w-none print:overflow-visible print:border print:border-black print:bg-white print:p-3 print:shadow-none">
+        <table className="w-full table-fixed border-collapse bg-white print:table-auto">
           <tbody>
             <tr>
-              <td className="bg-white p-0 align-top">
-                <div className="space-y-2.5 bg-white print:space-y-2">
+              <td className="min-w-0 bg-white p-0 align-top">
+                <div className="min-w-0 w-full space-y-2.5 bg-white print:space-y-2">
                   {/* 1. Top Bordered 3-Column Header Grid */}
                   <header>
                     <table className="w-full print-avoid-break table-fixed border-collapse border border-slate-700 bg-white">
                       <colgroup>
-                        <col className="w-[88px]" />
+                        <col className="w-[58px] sm:w-[88px] print:w-[88px]" />
                         <col />
-                        <col className="w-[88px]" />
+                        <col className="w-[58px] sm:w-[88px] print:w-[88px]" />
                       </colgroup>
                       <tbody>
                         <tr>
-                          <td className="border border-slate-300 bg-white p-1.5 text-center align-middle">
-                            <div className="mx-auto flex h-16 w-16 items-center justify-center bg-white [print-color-adjust:exact] [-webkit-print-color-adjust:exact]">
-                              <img
-                                src={swarrnimSquareLogo}
-                                alt="Swarrnim Startup & Innovation University"
-                                className="h-16 w-16 object-contain [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
+                          <td className="border border-slate-300 bg-white p-1 text-center align-middle sm:p-1.5">
+                            <div className="mx-auto flex h-11 w-11 items-center justify-center bg-white sm:h-16 sm:w-16 print:h-16 print:w-16 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]">
+                              <TenantLogo
+                                tenant={
+                                  notesheet.university
+                                    ? {
+                                        slug:
+                                          notesheet.university.slug ??
+                                          tenant?.slug ??
+                                          'ssiu',
+                                        code: notesheet.university.code,
+                                        name: notesheet.university.name,
+                                        logoUrl:
+                                          notesheet.university.logoUrl ??
+                                          tenant?.logoUrl ??
+                                          null,
+                                      }
+                                    : tenant
+                                }
+                                variant="square"
+                                className="h-11 w-11 object-contain sm:h-16 sm:w-16 print:h-16 print:w-16 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
                               />
                             </div>
                           </td>
-                          <td className="border border-slate-300 bg-white px-3 py-1.5 text-center align-middle">
-                            <p className="text-[14px] font-bold tracking-wide text-slate-950 print:text-[13px]">
+                          <td className="min-w-0 border border-slate-300 bg-white px-2 py-1.5 text-center align-middle sm:px-3">
+                            <p className="text-[11px] leading-tight font-bold tracking-wide text-slate-950 break-words sm:text-[14px] print:text-[13px]">
                               {universityName}
                             </p>
-                            <p className="mt-0.5 text-[11.5px] font-bold text-slate-800 print:text-[11px]">
+                            <p className="mt-0.5 text-[10px] font-bold text-slate-800 break-words sm:text-[11.5px] print:text-[11px]">
                               {instituteName}
                             </p>
-                            <div className="mt-1.5">
-                              <span className="inline-block border-y border-slate-700 bg-slate-100 px-3.5 py-0.5 text-[10.5px] font-extrabold tracking-widest text-slate-900 uppercase [print-color-adjust:exact] [-webkit-print-color-adjust:exact]">
+                            <div className="mt-1 sm:mt-1.5">
+                              <span className="inline-block border-y border-slate-700 bg-slate-100 px-2 py-0.5 text-[9.5px] font-extrabold tracking-widest text-slate-900 uppercase sm:px-3.5 sm:text-[10.5px] print:px-3.5 print:text-[10.5px] [print-color-adjust:exact] [-webkit-print-color-adjust:exact]">
                                 OFFICIAL NOTESHEET
                               </span>
                             </div>
@@ -333,9 +350,9 @@ export function NotesheetPrintPage() {
                                 <img
                                   src={qrDataUrl}
                                   alt={`Verify ${verifyId}`}
-                                  className="h-16 w-16 border border-slate-400 bg-white"
+                                  className="h-11 w-11 border border-slate-400 bg-white sm:h-16 sm:w-16 print:h-16 print:w-16"
                                 />
-                                <span className="mt-0.5 text-[8.5px] font-medium text-slate-600">
+                                <span className="mt-0.5 text-[7.5px] leading-tight font-medium text-slate-600 sm:text-[8.5px] print:text-[8.5px]">
                                   Scan to Verify
                                 </span>
                               </div>
@@ -346,110 +363,170 @@ export function NotesheetPrintPage() {
                     </table>
                   </header>
 
-                  {/* 2. Metadata 4-Column Excel Grid */}
+                  {/* 2. Metadata Grid (Stacked 2-Col on Mobile, 4-Col Excel Grid on Desktop/Print) */}
                   <section>
-                    <table className="w-full table-fixed border-collapse border border-slate-700 bg-white text-[10px] leading-tight">
-                      <colgroup>
-                        <col className="w-[19%]" />
-                        <col className="w-[34%]" />
-                        <col className="w-[16%]" />
-                        <col className="w-[31%]" />
-                      </colgroup>
-                      <tbody>
-                        {[
-                          {
-                            l1: 'Notesheet Number:',
-                            v1:
-                              notesheet.outwardNumber ??
-                              'DRAFT (NOT SUBMITTED)',
-                            v1Class:
-                              'font-semibold text-slate-900 whitespace-nowrap',
-                            l2: 'Date:',
-                            v2: notesheetDateLabel,
-                            v2Class: 'text-slate-800 tabular-nums',
-                          },
-                          {
-                            l1: 'R.O Inward Number:',
-                            v1: notesheet.inwardNumber ?? 'Not Assigned Yet',
-                            v1Class: 'text-slate-800 whitespace-nowrap',
-                            l2: 'Priority:',
-                            v2: priorityLabel,
-                            v2Class: 'text-slate-800',
-                          },
-                          {
-                            l1: 'Initiated By:',
-                            v1: `${
-                              notesheet.initiatorUser?.fullName ??
-                              `User #${notesheet.initiatorUserId}`
-                            }${
-                              notesheet.initiatorUser?.designation
-                                ? ` (${notesheet.initiatorUser.designation})`
-                                : ''
-                            }`,
-                            v1Class: 'text-slate-800',
-                            l2: 'Status:',
-                            v2: statusLabel,
-                            v2IsStatus: true,
-                            v2Class: 'font-bold text-slate-950',
-                          },
-                          {
-                            l1: 'Department / Office:',
-                            v1: departmentLabel,
-                            v1Class: 'text-slate-800',
-                            l2: 'Verification ID:',
-                            v2: verifyId,
-                            v2Class:
-                              'font-semibold text-slate-900 whitespace-nowrap',
-                          },
-                          {
-                            l1: 'Document Version:',
-                            v1: `v${notesheet.version}`,
-                            v1Class: 'text-slate-800',
-                            l2: 'Notesheet Type:',
-                            v2: notesheetTypeLabel,
-                            v2Class: 'text-slate-800',
-                          },
-                        ].map((row) => {
-                          const statusTheme = row.v2IsStatus
-                            ? getPrintStatusTheme(notesheet.status)
-                            : null;
-                          return (
-                            <tr key={row.l1}>
-                              <th
-                                scope="row"
-                                className="border border-slate-300 bg-slate-50/80 px-2 py-0.5 text-left align-top font-semibold whitespace-nowrap text-slate-700 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
-                              >
-                                {row.l1}
-                              </th>
-                              <td
-                                className={`border border-slate-300 bg-white px-2 py-0.5 align-top ${row.v1Class}`}
-                              >
-                                {row.v1}
-                              </td>
-                              <th
-                                scope="row"
-                                className="border border-slate-300 bg-slate-50/80 px-2 py-0.5 text-left align-top font-semibold whitespace-nowrap text-slate-700 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
-                              >
-                                {row.l2}
-                              </th>
-                              <td
-                                className={`border border-slate-300 bg-white px-2 py-0.5 align-top ${row.v2Class}`}
-                              >
-                                {statusTheme ? (
-                                  <span
-                                    className={`inline-block border px-1.5 py-0 text-[9px] font-extrabold tracking-wide uppercase [print-color-adjust:exact] [-webkit-print-color-adjust:exact] ${statusTheme.badgeClass}`}
-                                  >
-                                    {row.v2}
-                                  </span>
-                                ) : (
-                                  row.v2
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                    {(() => {
+                      const metadataRows = [
+                        {
+                          l1: 'Notesheet Number:',
+                          v1:
+                            notesheet.outwardNumber ?? 'DRAFT (NOT SUBMITTED)',
+                          v1Class:
+                            'font-semibold text-slate-900 sm:whitespace-nowrap print:whitespace-nowrap',
+                          l2: 'Date:',
+                          v2: notesheetDateLabel,
+                          v2Class: 'text-slate-800 tabular-nums',
+                        },
+                        {
+                          l1: 'R.O Inward Number:',
+                          v1: notesheet.inwardNumber ?? 'Not Assigned Yet',
+                          v1Class:
+                            'text-slate-800 sm:whitespace-nowrap print:whitespace-nowrap',
+                          l2: 'Priority:',
+                          v2: priorityLabel,
+                          v2Class: 'text-slate-800',
+                        },
+                        {
+                          l1: 'Initiated By:',
+                          v1: `${
+                            notesheet.initiatorUser?.fullName ??
+                            `User #${notesheet.initiatorUserId}`
+                          }${
+                            notesheet.initiatorUser?.designation
+                              ? ` (${notesheet.initiatorUser.designation})`
+                              : ''
+                          }`,
+                          v1Class: 'text-slate-800',
+                          l2: 'Status:',
+                          v2: statusLabel,
+                          v2IsStatus: true,
+                          v2Class: 'font-bold text-slate-950',
+                        },
+                        {
+                          l1: 'Department / Office:',
+                          v1: departmentLabel,
+                          v1Class: 'text-slate-800',
+                          l2: 'Verification ID:',
+                          v2: verifyId,
+                          v2Class:
+                            'font-semibold text-slate-900 sm:whitespace-nowrap print:whitespace-nowrap',
+                        },
+                        {
+                          l1: 'Document Version:',
+                          v1: `v${notesheet.version}`,
+                          v1Class: 'text-slate-800',
+                          l2: 'Notesheet Type:',
+                          v2: notesheetTypeLabel,
+                          v2Class: 'text-slate-800',
+                        },
+                      ];
+
+                      const mobileEntries = metadataRows.flatMap((row) => [
+                        {
+                          label: row.l1,
+                          value: row.v1,
+                          isStatus: false,
+                          valueClass: row.v1Class,
+                        },
+                        {
+                          label: row.l2,
+                          value: row.v2,
+                          isStatus: Boolean(row.v2IsStatus),
+                          valueClass: row.v2Class,
+                        },
+                      ]);
+
+                      return (
+                        <>
+                          <table className="w-full table-fixed border-collapse border border-slate-700 bg-white text-[10px] leading-snug sm:hidden print:hidden">
+                            <colgroup>
+                              <col className="w-[40%]" />
+                              <col className="w-[60%]" />
+                            </colgroup>
+                            <tbody>
+                              {mobileEntries.map((entry) => {
+                                const statusTheme = entry.isStatus
+                                  ? getPrintStatusTheme(notesheet.status)
+                                  : null;
+                                return (
+                                  <tr key={entry.label}>
+                                    <th
+                                      scope="row"
+                                      className="border border-slate-300 bg-slate-50/80 px-2 py-1 text-left align-top font-semibold break-words text-slate-700"
+                                    >
+                                      {entry.label}
+                                    </th>
+                                    <td
+                                      className={`min-w-0 border border-slate-300 bg-white px-2 py-1 align-top break-words [overflow-wrap:anywhere] ${entry.valueClass}`}
+                                    >
+                                      {statusTheme ? (
+                                        <span
+                                          className={`inline-block max-w-full border px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide break-words uppercase ${statusTheme.badgeClass}`}
+                                        >
+                                          {entry.value}
+                                        </span>
+                                      ) : (
+                                        entry.value
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+
+                          <table className="hidden w-full table-fixed border-collapse border border-slate-700 bg-white text-[10px] leading-tight sm:table print:table">
+                            <colgroup>
+                              <col className="w-[19%]" />
+                              <col className="w-[34%]" />
+                              <col className="w-[16%]" />
+                              <col className="w-[31%]" />
+                            </colgroup>
+                            <tbody>
+                              {metadataRows.map((row) => {
+                                const statusTheme = row.v2IsStatus
+                                  ? getPrintStatusTheme(notesheet.status)
+                                  : null;
+                                return (
+                                  <tr key={row.l1}>
+                                    <th
+                                      scope="row"
+                                      className="border border-slate-300 bg-slate-50/80 px-2 py-0.5 text-left align-top font-semibold whitespace-nowrap text-slate-700 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
+                                    >
+                                      {row.l1}
+                                    </th>
+                                    <td
+                                      className={`border border-slate-300 bg-white px-2 py-0.5 align-top break-words ${row.v1Class}`}
+                                    >
+                                      {row.v1}
+                                    </td>
+                                    <th
+                                      scope="row"
+                                      className="border border-slate-300 bg-slate-50/80 px-2 py-0.5 text-left align-top font-semibold whitespace-nowrap text-slate-700 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
+                                    >
+                                      {row.l2}
+                                    </th>
+                                    <td
+                                      className={`border border-slate-300 bg-white px-2 py-0.5 align-top break-words ${row.v2Class}`}
+                                    >
+                                      {statusTheme ? (
+                                        <span
+                                          className={`inline-block border px-1.5 py-0 text-[9px] font-extrabold tracking-wide uppercase [print-color-adjust:exact] [-webkit-print-color-adjust:exact] ${statusTheme.badgeClass}`}
+                                        >
+                                          {row.v2}
+                                        </span>
+                                      ) : (
+                                        row.v2
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </>
+                      );
+                    })()}
                   </section>
 
                   {/* 2.5 Executive Sanction & Amount Progression Callout Strip */}
@@ -477,7 +554,7 @@ export function NotesheetPrintPage() {
                             Sanction &amp; Final Approval Summary
                           </span>
                           <span
-                            className={`border px-2 py-0.5 text-[9px] font-extrabold tracking-wide whitespace-nowrap uppercase ${statusTheme.badgeClass} ${
+                            className={`max-w-full border px-2 py-0.5 text-[9px] font-extrabold tracking-wide break-words uppercase sm:whitespace-nowrap print:whitespace-nowrap ${statusTheme.badgeClass} ${
                               isSanctioned ? 'border-2' : ''
                             }`}
                           >
@@ -552,45 +629,45 @@ export function NotesheetPrintPage() {
                   })()}
 
                   {/* 3. Subject & Narrative Sections (1 & 2) */}
-                  <section className="space-y-2.5 bg-white text-[10.5px] leading-snug print:space-y-2">
+                  <section className="min-w-0 space-y-2.5 bg-white text-[10.5px] leading-snug print:space-y-2">
                     <table className="w-full print-avoid-break table-fixed border-collapse border border-slate-700 bg-white">
                       <colgroup>
-                        <col className="w-[19%]" />
+                        <col className="w-[74px] sm:w-[19%] print:w-[19%]" />
                         <col />
                       </colgroup>
                       <tbody>
                         <tr>
                           <th
                             scope="row"
-                            className="border-r border-slate-300 bg-slate-100/90 px-2.5 py-1 text-left align-top text-[10px] font-bold tracking-wide text-slate-900 uppercase [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
+                            className="border-r border-slate-300 bg-slate-100/90 px-2 py-1 text-left align-top text-[10px] font-bold tracking-wide text-slate-900 uppercase sm:px-2.5 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
                           >
                             Subject:
                           </th>
-                          <td className="bg-white px-2.5 py-1 align-top text-[11px] font-bold text-slate-950">
+                          <td className="min-w-0 bg-white px-2 py-1 align-top text-[11px] font-bold break-words [overflow-wrap:anywhere] text-slate-950 sm:px-2.5">
                             {notesheet.subject}
                           </td>
                         </tr>
                       </tbody>
                     </table>
 
-                    <div className="print-avoid-break border border-slate-700 bg-white">
+                    <div className="print-avoid-break min-w-0 border border-slate-700 bg-white">
                       <h2 className={SECTION_BAR_CLASS}>
                         1. Proposal &amp; Requirement Summary
                       </h2>
-                      <p className="bg-white px-2.5 py-1.5 whitespace-pre-wrap text-slate-900">
+                      <p className="min-w-0 bg-white px-2.5 py-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-slate-900">
                         {notesheet.description}
                       </p>
                     </div>
 
-                    <div className="print-avoid-break border border-slate-700 bg-white">
+                    <div className="print-avoid-break min-w-0 border border-slate-700 bg-white">
                       <h2 className={SECTION_BAR_CLASS}>
                         2. Purpose &amp; Academic / Administrative Justification
                       </h2>
-                      <p className="bg-white px-2.5 py-1.5 whitespace-pre-wrap text-slate-900">
+                      <p className="min-w-0 bg-white px-2.5 py-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-slate-900">
                         {notesheet.detailedJustification}
                       </p>
                       {notesheet.requestedAction && (
-                        <div className="border-t border-slate-300 bg-white px-2.5 py-1 text-[10px] text-slate-900">
+                        <div className="min-w-0 border-t border-slate-300 bg-white px-2.5 py-1 text-[10px] break-words [overflow-wrap:anywhere] text-slate-900">
                           <strong className="text-slate-950">
                             Requested Action / Sanction Sought:
                           </strong>{' '}
@@ -625,10 +702,11 @@ export function NotesheetPrintPage() {
                           );
 
                           return (
-                            <div className="bg-white">
+                            <div className="min-w-0 bg-white">
                               {(generalItems.length > 0 ||
                                 expertItems.length === 0) && (
-                                <table className="w-full border-collapse bg-white text-[10.5px]">
+                                <div className="overflow-x-auto print:overflow-visible">
+                                <table className="w-full min-w-[480px] border-collapse bg-white text-[10.5px] sm:min-w-0 print:min-w-0">
                                   <thead>
                                     <tr>
                                       <th className={`w-14 border-r border-slate-300 px-2 py-1 text-center ${TABLE_TH_BASE}`}>
@@ -676,10 +754,12 @@ export function NotesheetPrintPage() {
                                     ))}
                                   </tbody>
                                 </table>
+                                </div>
                               )}
 
                               {expertItems.length > 0 && (
-                                <table className="w-full border-collapse bg-white text-[10px]">
+                                <div className="overflow-x-auto print:overflow-visible">
+                                <table className="w-full min-w-[600px] border-collapse bg-white text-[10px] sm:min-w-0 print:min-w-0">
                                   <thead>
                                     <tr>
                                       <th className={`w-10 border-r border-slate-300 px-1.5 py-1 text-center ${TABLE_TH_BASE}`}>
@@ -753,6 +833,7 @@ export function NotesheetPrintPage() {
                                     ))}
                                   </tbody>
                                 </table>
+                                </div>
                               )}
 
                               {expertItems.length > 0 && (() => {
@@ -853,7 +934,8 @@ export function NotesheetPrintPage() {
                               })()}
 
                               {hasFundTransferValues(notesheet.fundTransferDetails) && (
-                                <table className="w-full break-inside-avoid border-collapse border-x border-b border-black bg-white text-[10px]">
+                                <div className="overflow-x-auto print:overflow-visible">
+                                <table className="w-full min-w-[520px] break-inside-avoid border-collapse border-x border-b border-black bg-white text-[10px] sm:min-w-0 print:min-w-0">
                                   <thead>
                                     <tr>
                                       <th
@@ -918,6 +1000,7 @@ export function NotesheetPrintPage() {
                                     </tr>
                                   </tbody>
                                 </table>
+                                </div>
                               )}
                             </div>
                           );
@@ -986,7 +1069,7 @@ export function NotesheetPrintPage() {
                                 </div>
 
                                 {block.status === 'SIGNED' ? (
-                                  <div className="space-y-0.5 text-[10px] leading-tight text-black">
+                                  <div className="min-w-0 space-y-0.5 text-[10px] leading-tight break-words text-black">
                                     <p className="font-bold text-slate-950">
                                       {block.actorName ?? 'Authorized Signatory'}{' '}
                                       ({block.role})
@@ -995,7 +1078,7 @@ export function NotesheetPrintPage() {
                                       Designation:{' '}
                                       {block.actorDesignation ?? block.role}
                                     </p>
-                                    <p className="whitespace-nowrap text-slate-900 tabular-nums">
+                                    <p className="text-slate-900 tabular-nums sm:whitespace-nowrap print:whitespace-nowrap">
                                       Signed: {formatDateTime(block.actedAt)}
                                     </p>
                                     <p
@@ -1005,17 +1088,17 @@ export function NotesheetPrintPage() {
                                           : 'text-emerald-800'
                                       }`}
                                     >
-                                      <span className="whitespace-nowrap">
+                                      <span className="break-words sm:whitespace-nowrap print:whitespace-nowrap">
                                         {signedLabel}
                                       </span>
                                       {block.signatureTag && (
-                                        <span className="font-mono text-[8.5px] whitespace-nowrap">
+                                        <span className="font-mono text-[8.5px] break-all sm:whitespace-nowrap sm:break-normal print:whitespace-nowrap print:break-normal">
                                           ({block.signatureTag})
                                         </span>
                                       )}
                                     </p>
                                     {block.remarks && (
-                                      <p className="italic text-slate-700">
+                                      <p className="italic break-words text-slate-700">
                                         Remarks: {block.remarks}
                                       </p>
                                     )}
@@ -1078,13 +1161,13 @@ export function NotesheetPrintPage() {
                         notesheet.status === 'COMPLETED' ? (
                           <div className="divide-y divide-slate-200 bg-white">
                             {notesheet.routingNotes && (
-                              <div className="grid grid-cols-[136px_1fr] items-baseline gap-2 bg-white px-2 py-1">
+                              <div className="grid grid-cols-1 items-baseline gap-1.5 bg-white px-2 py-1 sm:grid-cols-[136px_1fr] sm:gap-2 print:grid-cols-[136px_1fr] print:gap-2">
                                 <span>
                                   <span className="inline-block border border-slate-500 bg-white px-1.5 py-0.5 text-[8px] font-bold tracking-wide whitespace-nowrap text-slate-800 uppercase">
                                     ROUTING NOTES
                                   </span>
                                 </span>
-                                <p className="text-slate-800">
+                                <p className="min-w-0 break-words [overflow-wrap:anywhere] text-slate-800">
                                   {formatPrintRemarkText(notesheet.routingNotes)}
                                 </p>
                               </div>
@@ -1109,7 +1192,7 @@ export function NotesheetPrintPage() {
                               return (
                                 <div
                                   key={i}
-                                  className="grid grid-cols-[136px_1fr] items-baseline gap-2 bg-white px-2 py-1"
+                                  className="grid grid-cols-1 items-baseline gap-1.5 bg-white px-2 py-1 sm:grid-cols-[136px_1fr] sm:gap-2 print:grid-cols-[136px_1fr] print:gap-2"
                                 >
                                   <span>
                                     <span
@@ -1119,13 +1202,13 @@ export function NotesheetPrintPage() {
                                     </span>
                                   </span>
                                   <p
-                                    className={
+                                    className={`min-w-0 break-words [overflow-wrap:anywhere] ${
                                       isFinalSanction
                                         ? 'font-semibold text-slate-950'
                                         : 'text-slate-800'
-                                    }
+                                    }`}
                                   >
-                                    <span className="font-bold whitespace-nowrap text-slate-950">
+                                    <span className="font-bold text-slate-950 sm:whitespace-nowrap print:whitespace-nowrap">
                                       [v{r.version} | {r.role ?? 'SYSTEM'} &mdash;{' '}
                                       {r.actorName ?? 'User'}]:
                                     </span>{' '}
@@ -1142,14 +1225,14 @@ export function NotesheetPrintPage() {
                               const roActorName =
                                 roBlock?.actorName ?? 'Registrar Office';
                               return (
-                                <div className="grid grid-cols-[136px_1fr] items-baseline gap-2 bg-white px-2 py-1">
+                                <div className="grid grid-cols-1 items-baseline gap-1.5 bg-white px-2 py-1 sm:grid-cols-[136px_1fr] sm:gap-2 print:grid-cols-[136px_1fr] print:gap-2">
                                   <span>
                                     <span className="inline-block border border-emerald-700 bg-white px-1.5 py-0.5 text-[8px] font-bold tracking-wide whitespace-nowrap text-emerald-900 uppercase [print-color-adjust:exact] [-webkit-print-color-adjust:exact]">
                                       POST-SANCTION ROUTING
                                     </span>
                                   </span>
-                                  <p className="text-slate-800">
-                                    <span className="font-bold whitespace-nowrap text-slate-950">
+                                  <p className="min-w-0 break-words [overflow-wrap:anywhere] text-slate-800">
+                                    <span className="font-bold text-slate-950 sm:whitespace-nowrap print:whitespace-nowrap">
                                       [v{notesheet.version} | RO_OFFICE &mdash;{' '}
                                       {roActorName}]:
                                     </span>{' '}
@@ -1208,7 +1291,8 @@ export function NotesheetPrintPage() {
                               </div>
                             )}
                             {attachments.length > 0 && (
-                              <table className="w-full border-collapse bg-white text-[10.5px]">
+                              <div className="overflow-x-auto print:overflow-visible">
+                              <table className="w-full min-w-[540px] border-collapse bg-white text-[10.5px] sm:min-w-0 print:min-w-0">
                                 <thead>
                                   <tr>
                                     <th className={`border-r border-slate-300 px-2 py-1 text-left ${TABLE_TH_BASE}`}>
@@ -1271,6 +1355,7 @@ export function NotesheetPrintPage() {
                                   })}
                                 </tbody>
                               </table>
+                              </div>
                             )}
                           </div>
                         );

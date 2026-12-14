@@ -59,6 +59,7 @@ export function getDefaultAccessScopeForRole(role: RoleCode): AccessScope {
       return 'INSTITUTE';
     case 'HOD':
     case 'FACULTY':
+    case 'STUDENT':
     default:
       return 'DEPARTMENT';
   }
@@ -103,6 +104,14 @@ export function getDefaultPermissionsForRole(role: RoleCode): UserModulePermissi
     case 'HOD':
       return {
         notesheets: { view: true, create: true, approve: true, export: true },
+        reports: { view: false, export: false },
+        users: { manage: false },
+        audit: { view: false },
+        organization: { setup: false },
+      };
+    case 'STUDENT':
+      return {
+        notesheets: { view: false, create: false, approve: false, export: false },
         reports: { view: false, export: false },
         users: { manage: false },
         audit: { view: false },

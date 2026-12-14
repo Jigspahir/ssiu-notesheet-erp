@@ -26,7 +26,11 @@ interface AuthContextValue {
   isLoading: boolean;
   sessionNotice: string | null;
   clearSessionNotice: () => void;
-  login: (email: string, password: string, universityCode?: string) => Promise<void>;
+  login: (
+    emailOrEnrollment: string,
+    password: string,
+    universityCode?: string,
+  ) => Promise<AuthenticatedUser>;
   logout: () => void;
 }
 
@@ -133,21 +137,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSessionState, user]);
 
   const login = useCallback(
-    async (email: string, password: string, universityCode?: string) => {
+    async (
+      emailOrEnrollment: string,
+      password: string,
+      universityCode?: string,
+    ): Promise<AuthenticatedUser> => {
       clearSessionState(null);
+      const trimmed = emailOrEnrollment.trim();
       const res = await apiRequest<{
         accessToken: string;
         user: AuthenticatedUser;
         scope: TenantScope;
       }>('/auth/login', {
         method: 'POST',
-        body: { email, password, universityCode },
+        body: {
+          email: trimmed,
+          identifier: trimmed,
+          password,
+          universityCode,
+        },
       });
 
       setStoredToken(res.accessToken);
       setUser(res.user);
       setScope(res.scope);
       setSessionNotice(null);
+      return res.user;
     },
     [clearSessionState],
   );

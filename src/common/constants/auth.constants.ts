@@ -18,6 +18,8 @@ export const SUPER_ADMIN_ROLES: ReadonlySet<RoleCode> = new Set([
 export const METADATA_KEYS = {
   IS_PUBLIC: 'isPublic',
   ROLES: 'roles',
+  SKIP_TENANT_CHECK: 'skipTenantCheck',
+  SUPER_ADMIN_ONLY: 'superAdminOnly',
 } as const;
 
 export const SCOPE_FIELD_NAMES = {

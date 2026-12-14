@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import swarrnimSquareLogo from '../assets/swarrnim-square-logo.png';
+import { useTenant } from '../context/TenantContext';
+import { TenantLogo } from './TenantLogo';
 
 const FADE_OUT_DELAY_MS = 620;
 const UNMOUNT_DELAY_MS = 840;
 const HARD_FALLBACK_TIMEOUT_MS = 1280;
 
 export function BrandSplashOverlay() {
+  const { tenant } = useTenant();
   const [fadingOut, setFadingOut] = useState(false);
   const [mounted, setMounted] = useState(true);
 
@@ -55,11 +57,9 @@ export function BrandSplashOverlay() {
     >
       <div className="flex flex-col items-center gap-3 px-4 text-center">
         <div className="brand-splash-logo relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
-          <img
-            src={swarrnimSquareLogo}
-            alt="Swarrnim Startup & Innovation University"
-            loading="eager"
-            decoding="sync"
+          <TenantLogo
+            tenant={tenant}
+            variant="square"
             className="h-20 w-20 object-contain sm:h-24 sm:w-24"
           />
           <span

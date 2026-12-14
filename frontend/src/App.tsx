@@ -2,12 +2,15 @@ import { Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { BrandSplashOverlay } from './components/BrandSplashOverlay';
+import { UniversityNotFoundPage } from './components/UniversityNotFoundPage';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { TenantProvider, useTenant } from './context/TenantContext';
 import {
   AdminDashboardPage,
   AdminLogsPage,
   AdminReportsPage,
   AdminSettingsPage,
+  AdminStudentsPage,
   AdminTicketsPage,
   AdminUsersPage,
 } from './features/admin';
@@ -21,6 +24,7 @@ import {
   NotesheetsListPage,
   NotesheetVerifyPage,
 } from './features/notesheets';
+import { StudentDashboardPage, StudentProfilePage } from './features/student';
 import { AppLayout } from './shared/components';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -60,6 +64,9 @@ function VerifyLayoutGate() {
   }
 
   if (isAuthenticated) {
+    if (user?.role === 'STUDENT') {
+      return <Navigate to="/student/dashboard" replace />;
+    }
     return <AppLayout key={user?.userId ?? 'anon'} />;
   }
 
@@ -68,25 +75,70 @@ function VerifyLayoutGate() {
 
 function RoleBasedDashboard() {
   const { user } = useAuth();
+  if (user?.role === 'STUDENT') {
+    return <Navigate to="/student/dashboard" replace />;
+  }
   if (user?.role === 'ADMIN') {
     return <AdminDashboardPage />;
   }
   return <NotesheetDashboardPage />;
 }
 
+function StudentOnlyRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role !== 'STUDENT') {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <>{children}</>;
+}
+
+function StaffOnlyRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role === 'STUDENT') {
+    return <Navigate to="/student/dashboard" replace />;
+  }
+  return <>{children}</>;
+}
+
 function AdminOnlyRoute({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  if (user?.role === 'STUDENT') {
+    return <Navigate to="/student/dashboard" replace />;
+  }
   if (user?.role !== 'ADMIN') {
     return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
 }
 
+function TenantGate({ children }: { children: ReactNode }) {
+  const { loading, notFound, tenantSlug, notFoundMessage } = useTenant();
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-xs text-slate-500">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
+        Loading university portal...
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <UniversityNotFoundPage slug={tenantSlug} message={notFoundMessage} />
+    );
+  }
+
+  return <>{children}</>;
+}
+
 export function App() {
   return (
-    <AuthProvider>
-      <BrandSplashOverlay />
-      <BrowserRouter>
+    <TenantProvider>
+      <TenantGate>
+        <AuthProvider>
+          <BrandSplashOverlay />
+          <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
 
@@ -106,17 +158,83 @@ export function App() {
           >
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<RoleBasedDashboard />} />
-            <Route path="profile" element={<ProfilePage />} />
-            <Route path="notesheets" element={<NotesheetsListPage />} />
-            <Route path="notesheets/new" element={<NotesheetFormPage />} />
-            <Route path="notesheets/:id" element={<NotesheetDetailPage />} />
-            <Route path="notesheets/:id/edit" element={<NotesheetFormPage />} />
-            <Route path="notesheets/:id/print" element={<NotesheetPrintPage />} />
+            <Route
+              path="student/dashboard"
+              element={
+                <StudentOnlyRoute>
+                  <StudentDashboardPage />
+                </StudentOnlyRoute>
+              }
+            />
+            <Route
+              path="student/profile"
+              element={
+                <StudentOnlyRoute>
+                  <StudentProfilePage />
+                </StudentOnlyRoute>
+              }
+            />
+            <Route
+              path="profile"
+              element={
+                <StaffOnlyRoute>
+                  <ProfilePage />
+                </StaffOnlyRoute>
+              }
+            />
+            <Route
+              path="notesheets"
+              element={
+                <StaffOnlyRoute>
+                  <NotesheetsListPage />
+                </StaffOnlyRoute>
+              }
+            />
+            <Route
+              path="notesheets/new"
+              element={
+                <StaffOnlyRoute>
+                  <NotesheetFormPage />
+                </StaffOnlyRoute>
+              }
+            />
+            <Route
+              path="notesheets/:id"
+              element={
+                <StaffOnlyRoute>
+                  <NotesheetDetailPage />
+                </StaffOnlyRoute>
+              }
+            />
+            <Route
+              path="notesheets/:id/edit"
+              element={
+                <StaffOnlyRoute>
+                  <NotesheetFormPage />
+                </StaffOnlyRoute>
+              }
+            />
+            <Route
+              path="notesheets/:id/print"
+              element={
+                <StaffOnlyRoute>
+                  <NotesheetPrintPage />
+                </StaffOnlyRoute>
+              }
+            />
             <Route
               path="admin/users"
               element={
                 <AdminOnlyRoute>
                   <AdminUsersPage />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/students"
+              element={
+                <AdminOnlyRoute>
+                  <AdminStudentsPage />
                 </AdminOnlyRoute>
               }
             />
@@ -157,7 +275,9 @@ export function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </BrowserRouter>
-    </AuthProvider>
+        </AuthProvider>
+      </TenantGate>
+    </TenantProvider>
   );
 }
 

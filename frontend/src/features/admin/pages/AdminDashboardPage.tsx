@@ -1,6 +1,8 @@
 import {
   BarChart3,
   Building2,
+  Globe2,
+  GraduationCap,
   History,
   ScrollText,
   Settings,
@@ -16,10 +18,19 @@ import { adminApi, type AdminOverviewResult } from '../api/admin.api';
 import { AdminDepartmentsSettingsPanel } from '../components/AdminDepartmentsSettingsPanel';
 import { AdminLogsPanel } from '../components/AdminLogsPanel';
 import { AdminReportsPanel } from '../components/AdminReportsPanel';
+import { AdminStudentsPanel } from '../components/AdminStudentsPanel';
+import { AdminTenantsPanel } from '../components/AdminTenantsPanel';
 import { AdminTicketsPanel } from '../components/AdminTicketsPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 
-type AdminDashboardTab = 'users' | 'tickets' | 'logs' | 'reports' | 'settings';
+type AdminDashboardTab =
+  | 'users'
+  | 'students'
+  | 'tickets'
+  | 'logs'
+  | 'reports'
+  | 'settings'
+  | 'tenants';
 
 export function AdminDashboardPage() {
   const { user } = useAuth();
@@ -186,6 +197,18 @@ export function AdminDashboardPage() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('students')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+              activeTab === 'students'
+                ? 'bg-orange-600 text-white shadow-2xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <GraduationCap className="h-3.5 w-3.5" />
+            Students
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('tickets')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
               activeTab === 'tickets'
@@ -232,6 +255,20 @@ export function AdminDashboardPage() {
             <Settings className="h-3.5 w-3.5" />
             Organization &amp; System Settings
           </button>
+          {user?.isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('tenants')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+                activeTab === 'tenants'
+                  ? 'bg-orange-600 text-white shadow-2xs'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Globe2 className="h-3.5 w-3.5" />
+              Universities (SaaS)
+            </button>
+          )}
         </div>
 
         {activeTab === 'users' && (
@@ -242,6 +279,7 @@ export function AdminDashboardPage() {
             onMutated={() => void loadOverview()}
           />
         )}
+        {activeTab === 'students' && <AdminStudentsPanel />}
         {activeTab === 'tickets' && <AdminTicketsPanel />}
         {activeTab === 'logs' && <AdminLogsPanel />}
         {activeTab === 'reports' && <AdminReportsPanel />}
@@ -253,6 +291,7 @@ export function AdminDashboardPage() {
             onMutated={() => void loadOverview()}
           />
         )}
+        {activeTab === 'tenants' && user?.isSuperAdmin && <AdminTenantsPanel />}
       </section>
     </div>
   );

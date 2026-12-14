@@ -1,14 +1,18 @@
 import { AlertCircle, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import swarrnimSquareLogo from '../../assets/swarrnim-square-logo.png';
 import loginBg from '../../assets/v2-login-bg.jpg';
+import { TenantLogo } from '../../components/TenantLogo';
 import { useAuth } from '../../context/AuthContext';
+import { useTenant } from '../../context/TenantContext';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ENROLLMENT_PATTERN = /^[A-Za-z0-9/_-]{3,50}$/;
 
 export function LoginPage() {
+  const { tenant } = useTenant();
   const {
+    user,
     isAuthenticated,
     isLoading,
     login,
@@ -29,7 +33,12 @@ export function LoginPage() {
   }>({});
 
   if (!isLoading && isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <Navigate
+        to={user?.role === 'STUDENT' ? '/student/dashboard' : '/dashboard'}
+        replace
+      />
+    );
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -38,12 +47,18 @@ export function LoginPage() {
     setForgotNotice(false);
     clearSessionNotice();
 
-    const trimmedEmail = email.trim();
+    const trimmedIdentifier = email.trim();
     const nextFieldErrors: { email?: string; password?: string } = {};
-    if (!trimmedEmail) {
-      nextFieldErrors.email = 'Please enter your official university email.';
-    } else if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      nextFieldErrors.email = 'Enter a valid email address.';
+    if (!trimmedIdentifier) {
+      nextFieldErrors.email =
+        'Please enter your official email or enrollment number.';
+    } else if (trimmedIdentifier.includes('@')) {
+      if (!EMAIL_PATTERN.test(trimmedIdentifier)) {
+        nextFieldErrors.email = 'Enter a valid official email address.';
+      }
+    } else if (!ENROLLMENT_PATTERN.test(trimmedIdentifier)) {
+      nextFieldErrors.email =
+        'Enter a valid email address or enrollment number.';
     }
     if (!password) {
       nextFieldErrors.password = 'Please enter your password.';
@@ -57,9 +72,12 @@ export function LoginPage() {
     setFieldErrors({});
     setSubmitting(true);
     try {
-      await login(trimmedEmail, password);
+      const loggedInUser = await login(trimmedIdentifier, password);
       setPassword('');
-      navigate('/dashboard', { replace: true });
+      navigate(
+        loggedInUser.role === 'STUDENT' ? '/student/dashboard' : '/dashboard',
+        { replace: true },
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
     } finally {
@@ -83,20 +101,23 @@ export function LoginPage() {
         {/* Top University Title */}
         <header className="mb-16 max-w-2xl px-2 text-center sm:mb-20">
           <h1 className="text-base leading-snug font-extrabold tracking-wider text-white uppercase drop-shadow-md sm:text-xl md:text-2xl">
-            SWARRNIM STARTUP &amp; INNOVATION UNIVERSITY
+            {(tenant?.name ?? 'SWARRNIM STARTUP & INNOVATION UNIVERSITY').toUpperCase()}
           </h1>
           <p className="mt-1.5 text-xs font-medium tracking-wide text-slate-100/90 drop-shadow sm:text-sm">
-            India&apos;s First University for Startup
+            {tenant?.tagline ??
+              (tenant?.slug === 'ssiu' || !tenant
+                ? "India's First University for Startup"
+                : 'Official University ERP Portal')}
           </p>
         </header>
 
         {/* Centered Frosted-Glass Sign-In Card */}
         <div className="relative w-full max-w-md rounded-2xl border border-white/20 bg-slate-900/65 px-5 pt-14 pb-7 text-white shadow-2xl backdrop-blur-md sm:px-8">
-          {/* Overlapping circular Swarrnim emblem */}
+          {/* Overlapping circular University emblem */}
           <div className="absolute -top-10 left-1/2 flex h-20 w-20 -translate-x-1/2 items-center justify-center rounded-full border-2 border-white/40 bg-white p-2 shadow-xl ring-4 ring-slate-950/35">
-            <img
-              src={swarrnimSquareLogo}
-              alt="Swarrnim Startup & Innovation University"
+            <TenantLogo
+              tenant={tenant}
+              variant="square"
               className="h-full w-full object-contain"
             />
           </div>
@@ -134,17 +155,21 @@ export function LoginPage() {
                 htmlFor="login-email"
                 className="mb-1.5 block text-xs font-semibold text-slate-100"
               >
-                Official Email
+                Official Email or Enrollment No.
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
                 <input
                   id="login-email"
-                  type="email"
+                  type="text"
                   required
                   disabled={submitting}
-                  autoComplete="email"
-                  placeholder="name@swarrnim.edu.in"
+                  autoComplete="username"
+                  placeholder={
+                    tenant?.slug && tenant.slug !== 'ssiu'
+                      ? `name@${tenant.slug}.edu.in or Enrollment No.`
+                      : 'name@swarrnim.edu.in or Enrollment No.'
+                  }
                   value={email}
                   aria-invalid={Boolean(fieldErrors.email)}
                   onChange={(e) => {
@@ -248,8 +273,8 @@ export function LoginPage() {
 
       {/* Slim Dark Footer */}
       <footer className="relative z-10 border-t border-white/10 bg-slate-950/75 px-4 py-2.5 text-center text-[11px] font-medium text-slate-300 backdrop-blur-sm">
-        &copy; Swarrnim Startup &amp; Innovation University &middot; Official ERP
-        Portal
+        &copy; {tenant?.name ?? 'Swarrnim Startup & Innovation University'}{' '}
+        &middot; Official ERP Portal
       </footer>
     </div>
   );

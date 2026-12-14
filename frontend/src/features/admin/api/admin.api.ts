@@ -1,4 +1,10 @@
-import { apiRequest } from '../../../services/api-client';
+import {
+  apiRequest,
+  buildApiUrl,
+  getStoredToken,
+  notifyUnauthorizedSession,
+} from '../../../services/api-client';
+import { getActiveTenantSlug } from '../../../utils/tenant';
 import type {
   AccessScope,
   DepartmentType,
@@ -6,6 +12,7 @@ import type {
   NotesheetStatus,
   PaginatedResponse,
   RoleCode,
+  SuperAdminTenantItem,
   UserModulePermissions,
 } from '../../../types/notesheet.types';
 
@@ -313,6 +320,73 @@ export interface AdminActivityReportResult {
   activityFeed: AdminActivityFeedRow[];
 }
 
+export interface AdminSafeStudentMentor {
+  id: number;
+  fullName: string;
+  email: string;
+  designation: string | null;
+  roleCode: RoleCode | null;
+  roleName: string | null;
+  departmentName: string | null;
+}
+
+export interface AdminSafeStudent {
+  id: number;
+  universityId: number;
+  fullName: string;
+  enrollmentNo: string | null;
+  email: string;
+  phone: string | null;
+  semester: number | null;
+  batchYear: string | null;
+  program: string | null;
+  isActive: boolean;
+  instituteId: number | null;
+  departmentId: number | null;
+  counselorId: number | null;
+  institute: {
+    id: number;
+    code: string;
+    name: string;
+    type: DepartmentType;
+  } | null;
+  department: {
+    id: number;
+    code: string;
+    name: string;
+    type: DepartmentType;
+  } | null;
+  mentor: AdminSafeStudentMentor | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BulkStudentImportSummary {
+  totalRows: number;
+  createdCount: number;
+  skippedCount: number;
+  errorCount: number;
+  created: Array<{
+    rowNumber: number;
+    enrollmentNo: string;
+    fullName: string;
+    email: string;
+  }>;
+  skipped: Array<{
+    rowNumber: number;
+    enrollmentNo: string;
+    email: string;
+    reason: string;
+  }>;
+  errors: Array<{
+    rowNumber: number;
+    enrollmentNo: string;
+    email: string;
+    reason: string;
+  }>;
+}
+
 export interface AdminActivityReportParams {
   fromDate?: string;
   toDate?: string;
@@ -567,5 +641,146 @@ export const adminApi = {
     return apiRequest<AdminActivityReportResult>('/admin/reports/activity', {
       query: { ...params },
     });
+  },
+
+  listTenants(): Promise<SuperAdminTenantItem[]> {
+    return apiRequest<SuperAdminTenantItem[]>('/tenants');
+  },
+
+  createTenant(payload: {
+    slug: string;
+    code: string;
+    name: string;
+    shortName?: string | null;
+    tagline?: string | null;
+    logoUrl?: string | null;
+    domain?: string | null;
+    address?: string | null;
+    adminFullName: string;
+    adminEmail: string;
+    adminPassword: string;
+    adminEmployeeCode?: string | null;
+    defaultDepartmentName?: string | null;
+    defaultDepartmentCode?: string | null;
+  }): Promise<SuperAdminTenantItem> {
+    return apiRequest<SuperAdminTenantItem>('/tenants', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateTenant(
+    id: number,
+    payload: {
+      slug?: string;
+      code?: string;
+      name?: string;
+      shortName?: string | null;
+      tagline?: string | null;
+      logoUrl?: string | null;
+      domain?: string | null;
+      address?: string | null;
+      isActive?: boolean;
+    },
+  ): Promise<SuperAdminTenantItem> {
+    return apiRequest<SuperAdminTenantItem>(`/tenants/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+  },
+
+  listStudents(params: {
+    search?: string;
+    instituteId?: number;
+    departmentId?: number;
+    semester?: number;
+    isActive?: boolean;
+    page?: number;
+    limit?: number;
+  } = {}): Promise<PaginatedResponse<AdminSafeStudent>> {
+    return apiRequest<PaginatedResponse<AdminSafeStudent>>('/admin/students', {
+      query: { ...params },
+    });
+  },
+
+  listStudentMentors(): Promise<AdminSafeStudentMentor[]> {
+    return apiRequest<AdminSafeStudentMentor[]>('/admin/students/mentors');
+  },
+
+  createStudent(payload: {
+    fullName: string;
+    enrollmentNo: string;
+    email: string;
+    phone?: string | null;
+    instituteId?: number | null;
+    departmentId?: number | null;
+    semester?: number | null;
+    batchYear?: string | null;
+    program?: string | null;
+    counselorId?: number | null;
+    password: string;
+    isActive?: boolean;
+  }): Promise<AdminSafeStudent> {
+    return apiRequest<AdminSafeStudent>('/admin/students', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateStudent(
+    id: number,
+    payload: {
+      fullName?: string;
+      enrollmentNo?: string;
+      email?: string;
+      phone?: string | null;
+      instituteId?: number | null;
+      departmentId?: number | null;
+      semester?: number | null;
+      batchYear?: string | null;
+      program?: string | null;
+      counselorId?: number | null;
+      isActive?: boolean;
+      password?: string | null;
+    },
+  ): Promise<AdminSafeStudent> {
+    return apiRequest<AdminSafeStudent>(`/admin/students/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+  },
+
+  bulkImportStudentsCsv(file: File): Promise<BulkStudentImportSummary> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiRequest<BulkStudentImportSummary>('/admin/students/bulk-import', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  async downloadStudentTemplate(): Promise<void> {
+    const token = getStoredToken();
+    const res = await fetch(buildApiUrl('/admin/students/template'), {
+      headers: {
+        'X-Tenant-Slug': getActiveTenantSlug(),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) {
+      if (res.status === 401) {
+        notifyUnauthorizedSession('/admin/students/template');
+      }
+      throw new Error(`Failed to download template (status ${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'student-import-template.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   },
 };

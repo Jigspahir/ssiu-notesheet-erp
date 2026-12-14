@@ -100,4 +100,12 @@ export const ROLE_DEFINITIONS: readonly RoleMetadata[] = [
     hierarchyLevel: 7,
     isSystem: true,
   },
+  {
+    code: RoleCode.STUDENT,
+    name: 'Student',
+    description:
+      'Student portal access for academic profile and assigned mentor summary',
+    hierarchyLevel: 8,
+    isSystem: true,
+  },
 ] as const;
