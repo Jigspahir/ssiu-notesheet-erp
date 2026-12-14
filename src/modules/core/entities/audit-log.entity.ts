@@ -7,6 +7,18 @@ import { User } from './user.entity';
 
 @Entity({ name: TABLE_NAMES.AUDIT_LOGS })
 @Index(['universityId', 'entityName', 'entityId'])
+@Index('IDX_audit_logs_univ_created', ['universityId', 'createdAt'])
+@Index('IDX_audit_logs_univ_action_created', [
+  'universityId',
+  'action',
+  'createdAt',
+])
+@Index('IDX_audit_logs_univ_actor_action_created', [
+  'universityId',
+  'actorUserId',
+  'action',
+  'createdAt',
+])
 export class AuditLog extends BaseTimestampEntity {
   @Index()
   @Column({ name: 'university_id', type: 'int', unsigned: true, nullable: true })

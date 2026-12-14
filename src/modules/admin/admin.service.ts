@@ -1551,11 +1551,26 @@ export class AdminService {
     const actionType = query.actionType ?? 'ALL';
     const feedLimit = query.limit ?? 200;
     const normalizedSearch = query.search?.trim().toLowerCase() || '';
+    const feedQueryCap = normalizedSearch
+      ? 1000
+      : Math.min(Math.max(feedLimit * 2, 100), 500);
 
     const userQb = this.userRepository
       .createQueryBuilder('user')
-      .leftJoinAndSelect('user.role', 'role')
-      .leftJoinAndSelect('user.department', 'department')
+      .leftJoin('user.role', 'role')
+      .leftJoin('user.department', 'department')
+      .select([
+        'user.id',
+        'user.fullName',
+        'user.email',
+        'user.employeeCode',
+        'user.isActive',
+        'user.lastLoginAt',
+        'role.code',
+        'role.name',
+        'department.code',
+        'department.name',
+      ])
       .where('user.universityId = :universityId', {
         universityId: scope.universityId,
       });
@@ -1572,7 +1587,16 @@ export class AdminService {
       .createQueryBuilder('audit')
       .leftJoin('audit.actorUser', 'actor')
       .leftJoin('actor.role', 'actorRole')
-      .addSelect([
+      .select([
+        'audit.id',
+        'audit.actorUserId',
+        'audit.entityName',
+        'audit.entityId',
+        'audit.action',
+        'audit.oldValues',
+        'audit.newValues',
+        'audit.ipAddress',
+        'audit.createdAt',
         'actor.id',
         'actor.fullName',
         'actor.email',
@@ -1580,6 +1604,9 @@ export class AdminService {
       ])
       .where('audit.universityId = :universityId', {
         universityId: scope.universityId,
+      })
+      .andWhere('audit.action != :workflowTransitionAction', {
+        workflowTransitionAction: AuditAction.WORKFLOW_TRANSITION,
       });
 
     if (fromBound) {
@@ -1596,14 +1623,27 @@ export class AdminService {
         roleCode: query.roleCode,
       });
     }
-    auditQb.orderBy('audit.createdAt', 'DESC').addOrderBy('audit.id', 'DESC');
+    auditQb
+      .orderBy('audit.createdAt', 'DESC')
+      .addOrderBy('audit.id', 'DESC')
+      .take(feedQueryCap);
 
     const historyQb = this.historyRepository
       .createQueryBuilder('history')
       .leftJoin('history.notesheet', 'notesheet')
       .leftJoin('history.actedByUser', 'actor')
       .leftJoin('actor.role', 'actorRole')
-      .addSelect([
+      .select([
+        'history.id',
+        'history.notesheetId',
+        'history.action',
+        'history.fromRole',
+        'history.toRole',
+        'history.version',
+        'history.remarks',
+        'history.changeSummary',
+        'history.actedBy',
+        'history.actedAt',
         'notesheet.id',
         'notesheet.outwardNumber',
         'notesheet.subject',
@@ -1630,22 +1670,131 @@ export class AdminService {
         roleCode: query.roleCode,
       });
     }
-    historyQb.orderBy('history.actedAt', 'DESC').addOrderBy('history.id', 'DESC');
+    historyQb
+      .orderBy('history.actedAt', 'DESC')
+      .addOrderBy('history.id', 'DESC')
+      .take(feedQueryCap);
 
-    const [users, auditRows, historyRows] = await Promise.all([
-      userQb.getMany(),
-      auditQb.getMany(),
-      historyQb.getMany(),
-    ]);
+    const auditAggQb = this.auditLogRepository
+      .createQueryBuilder('audit')
+      .leftJoin('audit.actorUser', 'actor')
+      .leftJoin('actor.role', 'actorRole')
+      .select('audit.actorUserId', 'actorUserId')
+      .addSelect(
+        'SUM(CASE WHEN audit.action = :loginAction THEN 1 ELSE 0 END)',
+        'loginCount',
+      )
+      .addSelect(
+        'MAX(CASE WHEN audit.action = :loginAction THEN audit.createdAt ELSE NULL END)',
+        'lastLoginAt',
+      )
+      .addSelect(
+        'SUM(CASE WHEN audit.action != :loginAction THEN 1 ELSE 0 END)',
+        'changeCount',
+      )
+      .where('audit.universityId = :universityId', {
+        universityId: scope.universityId,
+      })
+      .andWhere('audit.action != :workflowTransitionAction', {
+        workflowTransitionAction: AuditAction.WORKFLOW_TRANSITION,
+      })
+      .setParameter('loginAction', AuditAction.LOGIN);
+
+    if (fromBound) {
+      auditAggQb.andWhere('audit.createdAt >= :fromBound', { fromBound });
+    }
+    if (toBound) {
+      auditAggQb.andWhere('audit.createdAt <= :toBound', { toBound });
+    }
+    if (query.userId) {
+      auditAggQb.andWhere('audit.actorUserId = :userId', { userId: query.userId });
+    }
+    if (query.roleCode) {
+      auditAggQb.andWhere('actorRole.code = :roleCode', {
+        roleCode: query.roleCode,
+      });
+    }
+    auditAggQb.groupBy('audit.actorUserId');
+
+    const historyAggQb = this.historyRepository
+      .createQueryBuilder('history')
+      .leftJoin('history.actedByUser', 'actor')
+      .leftJoin('actor.role', 'actorRole')
+      .select('history.actedBy', 'actedBy')
+      .addSelect('COUNT(history.id)', 'changeCount')
+      .where('history.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+
+    if (fromBound) {
+      historyAggQb.andWhere('history.actedAt >= :fromBound', { fromBound });
+    }
+    if (toBound) {
+      historyAggQb.andWhere('history.actedAt <= :toBound', { toBound });
+    }
+    if (query.userId) {
+      historyAggQb.andWhere('history.actedBy = :userId', { userId: query.userId });
+    }
+    if (query.roleCode) {
+      historyAggQb.andWhere('actorRole.code = :roleCode', {
+        roleCode: query.roleCode,
+      });
+    }
+    historyAggQb.groupBy('history.actedBy');
+
+    const [users, auditRows, historyRows, auditAggRows, historyAggRows] =
+      await Promise.all([
+        userQb.getMany(),
+        auditQb.getMany(),
+        historyQb.getMany(),
+        auditAggQb.getRawMany<{
+          actorUserId: number | null;
+          loginCount: string;
+          lastLoginAt: Date | string | null;
+          changeCount: string;
+        }>(),
+        historyAggQb.getRawMany<{
+          actedBy: number | null;
+          changeCount: string;
+        }>(),
+      ]);
 
     const loginCountByUser = new Map<number, number>();
     const lastLoginInPeriodByUser = new Map<number, Date>();
     const changeCountByUser = new Map<number, number>();
+
+    for (const agg of auditAggRows) {
+      const uid = Number(agg.actorUserId);
+      if (!uid) continue;
+      const logins = Number(agg.loginCount ?? 0) || 0;
+      const changes = Number(agg.changeCount ?? 0) || 0;
+      if (logins > 0) {
+        loginCountByUser.set(uid, logins);
+      }
+      if (changes > 0) {
+        changeCountByUser.set(uid, (changeCountByUser.get(uid) ?? 0) + changes);
+      }
+      if (agg.lastLoginAt) {
+        const dt = new Date(agg.lastLoginAt);
+        if (!Number.isNaN(dt.getTime())) {
+          lastLoginInPeriodByUser.set(uid, dt);
+        }
+      }
+    }
+
+    for (const agg of historyAggRows) {
+      const uid = Number(agg.actedBy);
+      if (!uid) continue;
+      const changes = Number(agg.changeCount ?? 0) || 0;
+      if (changes > 0) {
+        changeCountByUser.set(uid, (changeCountByUser.get(uid) ?? 0) + changes);
+      }
+    }
+
     const allFeedRows: AdminActivityFeedRow[] = [];
 
     for (const row of auditRows) {
       if (row.action === AuditAction.WORKFLOW_TRANSITION) {
-        // Notesheet workflow transitions are surfaced with full diffs via notesheet_history below.
         continue;
       }
 
@@ -1655,24 +1804,6 @@ export class AdminService {
           : row.entityName.startsWith('notesheet')
             ? 'NOTESHEET_CHANGE'
             : 'ADMIN_ACTION';
-
-      if (row.actorUserId) {
-        if (category === 'LOGIN') {
-          loginCountByUser.set(
-            row.actorUserId,
-            (loginCountByUser.get(row.actorUserId) ?? 0) + 1,
-          );
-          const prevLast = lastLoginInPeriodByUser.get(row.actorUserId);
-          if (!prevLast || row.createdAt > prevLast) {
-            lastLoginInPeriodByUser.set(row.actorUserId, row.createdAt);
-          }
-        } else {
-          changeCountByUser.set(
-            row.actorUserId,
-            (changeCountByUser.get(row.actorUserId) ?? 0) + 1,
-          );
-        }
-      }
 
       allFeedRows.push({
         id: `audit-${row.id}`,
@@ -1699,13 +1830,6 @@ export class AdminService {
     }
 
     for (const row of historyRows) {
-      if (row.actedBy) {
-        changeCountByUser.set(
-          row.actedBy,
-          (changeCountByUser.get(row.actedBy) ?? 0) + 1,
-        );
-      }
-
       const diffText = row.changeSummary?.changedFields?.length
         ? formatChangeSummaryReadable(row.changeSummary)
         : null;
@@ -1795,12 +1919,14 @@ export class AdminService {
             (a.totalLogins + a.totalChangesLogged) || a.userId - b.userId,
       );
 
-    const totalLoginsInPeriod = filteredFeed.filter(
-      (r) => r.category === 'LOGIN',
-    ).length;
-    const totalChangesLogged = filteredFeed.filter(
-      (r) => r.category !== 'LOGIN',
-    ).length;
+    const totalLoginsInPeriod =
+      !normalizedSearch && (actionType === 'ALL' || actionType === 'LOGIN')
+        ? Array.from(loginCountByUser.values()).reduce((sum, n) => sum + n, 0)
+        : filteredFeed.filter((r) => r.category === 'LOGIN').length;
+    const totalChangesLogged =
+      !normalizedSearch && actionType === 'ALL'
+        ? Array.from(changeCountByUser.values()).reduce((sum, n) => sum + n, 0)
+        : filteredFeed.filter((r) => r.category !== 'LOGIN').length;
     const activeUsersLoggedIn = users.filter(
       (u) => u.isActive && (loginCountByUser.get(u.id) ?? 0) > 0,
     ).length;
@@ -1869,13 +1995,45 @@ export class AdminService {
   ): Promise<ProfileChangeRequest[]> {
     const qb = this.profileChangeRequestRepository
       .createQueryBuilder('req')
-      .innerJoinAndSelect('req.user', 'user')
-      .leftJoinAndSelect('user.role', 'role')
-      .leftJoinAndSelect('user.institute', 'institute')
-      .leftJoinAndSelect('user.department', 'department')
-      .leftJoinAndSelect('user.office', 'office')
-      .leftJoinAndSelect('req.assignedToUser', 'assignedToUser')
-      .leftJoinAndSelect('req.reviewedByUser', 'reviewedByUser')
+      .innerJoin('req.user', 'user')
+      .leftJoin('user.role', 'role')
+      .leftJoin('user.institute', 'institute')
+      .leftJoin('user.department', 'department')
+      .leftJoin('user.office', 'office')
+      .leftJoin('req.assignedToUser', 'assignedToUser')
+      .leftJoin('req.reviewedByUser', 'reviewedByUser')
+      .select([
+        'req',
+        'user.id',
+        'user.fullName',
+        'user.email',
+        'user.employeeCode',
+        'user.roleId',
+        'user.instituteId',
+        'user.departmentId',
+        'user.officeId',
+        'role.id',
+        'role.code',
+        'role.name',
+        'institute.id',
+        'institute.code',
+        'institute.name',
+        'institute.type',
+        'department.id',
+        'department.code',
+        'department.name',
+        'department.type',
+        'office.id',
+        'office.code',
+        'office.name',
+        'office.type',
+        'assignedToUser.id',
+        'assignedToUser.fullName',
+        'assignedToUser.email',
+        'reviewedByUser.id',
+        'reviewedByUser.fullName',
+        'reviewedByUser.email',
+      ])
       .where('req.universityId = :universityId', {
         universityId: scope.universityId,
       });
@@ -2379,8 +2537,17 @@ export class AdminService {
   ): Promise<AdminSafeStudentMentor[]> {
     const users = await this.userRepository
       .createQueryBuilder('u')
-      .innerJoinAndSelect('u.role', 'role')
-      .leftJoinAndSelect('u.department', 'department')
+      .innerJoin('u.role', 'role')
+      .leftJoin('u.department', 'department')
+      .select([
+        'u.id',
+        'u.fullName',
+        'u.email',
+        'u.designation',
+        'role.code',
+        'role.name',
+        'department.name',
+      ])
       .where('u.universityId = :universityId', {
         universityId: scope.universityId,
       })
@@ -2416,14 +2583,49 @@ export class AdminService {
 
     const qb = this.userRepository
       .createQueryBuilder('user')
-      .innerJoinAndSelect('user.role', 'role', 'role.code = :studentRole', {
+      .innerJoin('user.role', 'role', 'role.code = :studentRole', {
         studentRole: RoleCode.STUDENT,
       })
-      .leftJoinAndSelect('user.institute', 'institute')
-      .leftJoinAndSelect('user.department', 'department')
-      .leftJoinAndSelect('user.counselor', 'counselor')
-      .leftJoinAndSelect('counselor.role', 'counselorRole')
-      .leftJoinAndSelect('counselor.department', 'counselorDepartment')
+      .leftJoin('user.institute', 'institute')
+      .leftJoin('user.department', 'department')
+      .leftJoin('user.counselor', 'counselor')
+      .leftJoin('counselor.role', 'counselorRole')
+      .leftJoin('counselor.department', 'counselorDepartment')
+      .select([
+        'user.id',
+        'user.universityId',
+        'user.fullName',
+        'user.enrollmentNo',
+        'user.email',
+        'user.phone',
+        'user.semester',
+        'user.batchYear',
+        'user.program',
+        'user.isActive',
+        'user.instituteId',
+        'user.departmentId',
+        'user.counselorId',
+        'user.lastLoginAt',
+        'user.createdAt',
+        'user.updatedAt',
+        'role.id',
+        'role.code',
+        'institute.id',
+        'institute.code',
+        'institute.name',
+        'institute.type',
+        'department.id',
+        'department.code',
+        'department.name',
+        'department.type',
+        'counselor.id',
+        'counselor.fullName',
+        'counselor.email',
+        'counselor.designation',
+        'counselorRole.code',
+        'counselorRole.name',
+        'counselorDepartment.name',
+      ])
       .where('user.universityId = :universityId', {
         universityId: scope.universityId,
       });

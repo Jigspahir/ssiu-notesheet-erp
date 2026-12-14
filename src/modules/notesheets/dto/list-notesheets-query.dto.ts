@@ -33,6 +33,12 @@ export class ListNotesheetsQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  instituteId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   departmentId?: number;
 
   @IsOptional()
@@ -60,5 +66,5 @@ export class ListNotesheetsQueryDto {
   @IsInt()
   @Min(1)
   @Max(100)
-  limit?: number = 20;
+  limit?: number = 25;
 }

@@ -1,3 +1,4 @@
+import { clearQueryCache } from '../utils/query-cache';
 import { getActiveTenantSlug } from '../utils/tenant';
 
 function resolveApiBaseUrl(): string {
@@ -60,6 +61,7 @@ export function getStoredToken(): string | null {
 }
 
 export function setStoredToken(token: string | null): void {
+  clearQueryCache();
   if (token) {
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
   } else {
@@ -68,6 +70,7 @@ export function setStoredToken(token: string | null): void {
 }
 
 export function clearClientAuthStorage(): void {
+  clearQueryCache();
   localStorage.removeItem(TOKEN_STORAGE_KEY);
   try {
     sessionStorage.clear();

@@ -40,6 +40,28 @@ export interface FundTransferDetails {
 @Index(['universityId', 'verificationCode'], { unique: true })
 @Index(['universityId', 'status', 'currentStepRole'])
 @Index(['universityId', 'initiatorUserId'])
+@Index('IDX_notesheets_univ_updated', ['universityId', 'updatedAt'])
+@Index('IDX_notesheets_univ_dept_updated', [
+  'universityId',
+  'departmentId',
+  'updatedAt',
+])
+@Index('IDX_notesheets_univ_inst_updated', [
+  'universityId',
+  'instituteId',
+  'updatedAt',
+])
+@Index('IDX_notesheets_univ_step_status', [
+  'universityId',
+  'currentStepRole',
+  'status',
+  'updatedAt',
+])
+@Index('IDX_notesheets_univ_status_created', [
+  'universityId',
+  'status',
+  'createdAt',
+])
 export class Notesheet extends BaseTenantEntity {
   @ManyToOne(() => University, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'university_id' })

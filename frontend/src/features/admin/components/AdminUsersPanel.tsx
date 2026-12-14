@@ -23,6 +23,7 @@ import {
   type FormEvent,
 } from 'react';
 import { useAuth } from '../../../context/AuthContext';
+import { useDebouncedValue } from '../../../utils/use-debounced-value';
 import type { BadgeTone } from '../../../constants/notesheet.constants';
 import {
   Badge,
@@ -275,6 +276,7 @@ export function AdminUsersPanel({
   });
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [roleFilter, setRoleFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'' | 'true' | 'false'>('');
@@ -457,7 +459,7 @@ export function AdminUsersPanel({
     setError(null);
     try {
       const res = await adminApi.listUsers({
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         roleId: roleFilter ? Number(roleFilter) : undefined,
         departmentId: deptFilter ? Number(deptFilter) : undefined,
         isActive: statusFilter === '' ? undefined : statusFilter === 'true',
@@ -471,11 +473,11 @@ export function AdminUsersPanel({
     } finally {
       setLoading(false);
     }
-  }, [deptFilter, page, roleFilter, search, statusFilter]);
+  }, [debouncedSearch, deptFilter, page, roleFilter, statusFilter]);
 
   useEffect(() => {
     const isDefaultQuery =
-      !search.trim() &&
+      !debouncedSearch.trim() &&
       !roleFilter &&
       !deptFilter &&
       statusFilter === '' &&
@@ -499,6 +501,7 @@ export function AdminUsersPanel({
 
     void loadUsers();
   }, [
+    debouncedSearch,
     deptFilter,
     initialLoading,
     initialOverview,
@@ -506,7 +509,6 @@ export function AdminUsersPanel({
     managedByOverview,
     page,
     roleFilter,
-    search,
     statusFilter,
   ]);
 

@@ -6,6 +6,7 @@ import { University } from './university.entity';
 
 @Entity({ name: TABLE_NAMES.DEPARTMENTS })
 @Index(['universityId', 'code'], { unique: true })
+@Index('IDX_departments_univ_active_type', ['universityId', 'isActive', 'type'])
 export class Department extends BaseTenantEntity {
   @ManyToOne(() => University, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'university_id' })

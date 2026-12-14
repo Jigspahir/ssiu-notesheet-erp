@@ -5,6 +5,10 @@ import {
   getStoredToken,
   notifyUnauthorizedSession,
 } from '../../../services/api-client';
+import {
+  cachedFetch,
+  invalidateQueryCache,
+} from '../../../utils/query-cache';
 import { getActiveTenantSlug } from '../../../utils/tenant';
 import type {
   AttachmentCategory,
@@ -31,6 +35,7 @@ export interface ListNotesheetsParams {
   status?: NotesheetStatus;
   notesheetType?: NotesheetType;
   priority?: NotesheetPriority;
+  instituteId?: number;
   departmentId?: number;
   inboxOnly?: boolean;
   scope?: 'active' | 'prior';
@@ -117,6 +122,31 @@ export interface WorkflowActionPayload {
   revisions?: ApproverRevisionPayload;
 }
 
+export interface NotesheetDashboardSummary {
+  pendingCount: number;
+  pendingAmount: number;
+  pendingItems: Notesheet[];
+  inApprovalCount: number;
+  inApprovalAmount: number;
+  sanctionedCount: number;
+  sanctionedAmount: number;
+  draftsCount: number;
+  draftsAmount: number;
+  allTotal: number;
+  totalAmount: number;
+  recentItems: Notesheet[];
+  statusBreakdown: Array<{
+    key: string;
+    count: number;
+    amount: number;
+  }>;
+  stageBreakdown: Array<{
+    key: string;
+    count: number;
+    amount: number;
+  }>;
+}
+
 export interface CreateLinkAttachmentPayload {
   title: string;
   category: AttachmentCategory;
@@ -124,6 +154,12 @@ export interface CreateLinkAttachmentPayload {
 }
 
 export const notesheetsApi = {
+  getDashboardSummary(): Promise<NotesheetDashboardSummary> {
+    return cachedFetch('notesheets:dashboard-summary', 15_000, () =>
+      apiRequest<NotesheetDashboardSummary>('/notesheets/dashboard-summary'),
+    );
+  },
+
   list(params: ListNotesheetsParams = {}): Promise<PaginatedResponse<Notesheet>> {
     return apiRequest<PaginatedResponse<Notesheet>>('/notesheets', {
       query: { ...params },
@@ -136,59 +172,82 @@ export const notesheetsApi = {
     });
   },
 
-  create(payload: UpsertNotesheetPayload): Promise<Notesheet> {
-    return apiRequest<Notesheet>('/notesheets', {
+  async create(payload: UpsertNotesheetPayload): Promise<Notesheet> {
+    const res = await apiRequest<Notesheet>('/notesheets', {
       method: 'POST',
       body: payload,
     });
+    invalidateQueryCache('notesheets:dashboard-summary');
+    return res;
   },
 
-  update(id: number, payload: Partial<UpsertNotesheetPayload>): Promise<Notesheet> {
-    return apiRequest<Notesheet>(`/notesheets/${id}`, {
+  async update(
+    id: number,
+    payload: Partial<UpsertNotesheetPayload>,
+  ): Promise<Notesheet> {
+    const res = await apiRequest<Notesheet>(`/notesheets/${id}`, {
       method: 'PATCH',
       body: payload,
     });
+    invalidateQueryCache('notesheets:dashboard-summary');
+    return res;
   },
 
-  submitDraft(id: number): Promise<Notesheet> {
-    return apiRequest<Notesheet>(`/notesheets/${id}/submit`, {
+  async submitDraft(id: number): Promise<Notesheet> {
+    const res = await apiRequest<Notesheet>(`/notesheets/${id}/submit`, {
       method: 'POST',
     });
+    invalidateQueryCache('notesheets:dashboard-summary');
+    return res;
   },
 
-  performAction(id: number, payload: WorkflowActionPayload): Promise<Notesheet> {
-    return apiRequest<Notesheet>(`/notesheets/${id}/action`, {
+  async performAction(
+    id: number,
+    payload: WorkflowActionPayload,
+  ): Promise<Notesheet> {
+    const res = await apiRequest<Notesheet>(`/notesheets/${id}/action`, {
       method: 'POST',
       body: payload,
     });
+    invalidateQueryCache('notesheets:dashboard-summary');
+    return res;
   },
 
-  recordRoInward(
+  async recordRoInward(
     id: number,
     roInwardNumber?: string,
   ): Promise<Notesheet> {
-    return apiRequest<Notesheet>(`/notesheets/${id}/ro-inward`, {
+    const res = await apiRequest<Notesheet>(`/notesheets/${id}/ro-inward`, {
       method: 'POST',
       body: roInwardNumber?.trim()
         ? { roInwardNumber: roInwardNumber.trim() }
         : {},
     });
+    invalidateQueryCache('notesheets:dashboard-summary');
+    return res;
   },
 
-  recordPayment(
+  async recordPayment(
     id: number,
     payload: RecordPaymentPayload,
   ): Promise<Notesheet> {
-    return apiRequest<Notesheet>(`/notesheets/${id}/payment`, {
+    const res = await apiRequest<Notesheet>(`/notesheets/${id}/payment`, {
       method: 'POST',
       body: payload,
     });
+    invalidateQueryCache('notesheets:dashboard-summary');
+    return res;
   },
 
-  softDelete(id: number): Promise<{ deleted: true; id: number }> {
-    return apiRequest<{ deleted: true; id: number }>(`/notesheets/${id}`, {
-      method: 'DELETE',
-    });
+  async softDelete(id: number): Promise<{ deleted: true; id: number }> {
+    const res = await apiRequest<{ deleted: true; id: number }>(
+      `/notesheets/${id}`,
+      {
+        method: 'DELETE',
+      },
+    );
+    invalidateQueryCache('notesheets:dashboard-summary');
+    return res;
   },
 
   uploadFiles(
@@ -285,27 +344,36 @@ export const notesheetsApi = {
     );
   },
 
-  async listDepartments(): Promise<DepartmentOption[]> {
-    try {
-      const result = await apiRequest<DepartmentOption[]>('/departments');
-      if (Array.isArray(result) && result.length > 0) {
-        return result;
-      }
-    } catch {
-      // Fallback to seeded defaults when /departments endpoint is not exposed yet.
-    }
-    return [...FALLBACK_DEPARTMENTS];
+  listDepartments(): Promise<DepartmentOption[]> {
+    return cachedFetch(
+      'notesheets:departments',
+      180_000,
+      async () => {
+        try {
+          const result = await apiRequest<DepartmentOption[]>('/departments');
+          if (Array.isArray(result) && result.length > 0) {
+            return result;
+          }
+        } catch {
+          // Fallback to seeded defaults when /departments endpoint is not exposed yet.
+        }
+        return [...FALLBACK_DEPARTMENTS];
+      },
+      { persistSession: true },
+    );
   },
 
-  async listCoInitiators(): Promise<CoInitiatorOption[]> {
-    try {
-      const result = await apiRequest<CoInitiatorOption[]>(
-        '/departments/co-initiators',
-      );
-      return Array.isArray(result) ? result : [];
-    } catch {
-      return [];
-    }
+  listCoInitiators(): Promise<CoInitiatorOption[]> {
+    return cachedFetch('notesheets:co-initiators', 60_000, async () => {
+      try {
+        const result = await apiRequest<CoInitiatorOption[]>(
+          '/departments/co-initiators',
+        );
+        return Array.isArray(result) ? result : [];
+      } catch {
+        return [];
+      }
+    });
   },
 };
 

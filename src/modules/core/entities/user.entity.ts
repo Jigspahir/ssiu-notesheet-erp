@@ -11,6 +11,12 @@ import { University } from './university.entity';
 @Index(['universityId', 'email'], { unique: true })
 @Index(['universityId', 'employeeCode'], { unique: true })
 @Index(['universityId', 'enrollmentNo'], { unique: true })
+@Index('IDX_users_univ_role_active', ['universityId', 'roleId', 'isActive'])
+@Index('IDX_users_univ_active_created', [
+  'universityId',
+  'isActive',
+  'createdAt',
+])
 export class User extends BaseTenantEntity {
   @ManyToOne(() => University, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'university_id' })

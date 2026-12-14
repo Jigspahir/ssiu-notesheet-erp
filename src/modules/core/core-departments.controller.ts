@@ -45,7 +45,21 @@ export class CoreDepartmentsController {
   ): Promise<Department[]> {
     const qb = this.departmentRepository
       .createQueryBuilder('dept')
-      .leftJoinAndSelect('dept.parent', 'parent')
+      .leftJoin('dept.parent', 'parent')
+      .select([
+        'dept.id',
+        'dept.universityId',
+        'dept.parentId',
+        'dept.code',
+        'dept.name',
+        'dept.type',
+        'dept.isActive',
+        'dept.allowDirectRegistrar',
+        'parent.id',
+        'parent.code',
+        'parent.name',
+        'parent.type',
+      ])
       .where('dept.universityId = :universityId', {
         universityId: scope.universityId,
       })
@@ -65,8 +79,20 @@ export class CoreDepartmentsController {
   ): Promise<CoInitiatorDirectoryItem[]> {
     const users = await this.userRepository
       .createQueryBuilder('u')
-      .leftJoinAndSelect('u.role', 'role')
-      .leftJoinAndSelect('u.department', 'department')
+      .leftJoin('u.role', 'role')
+      .leftJoin('u.department', 'department')
+      .select([
+        'u.id',
+        'u.fullName',
+        'u.email',
+        'u.designation',
+        'u.instituteId',
+        'u.departmentId',
+        'role.code',
+        'role.name',
+        'department.code',
+        'department.name',
+      ])
       .where('u.universityId = :universityId', {
         universityId: scope.universityId,
       })

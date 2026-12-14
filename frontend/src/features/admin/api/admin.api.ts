@@ -4,6 +4,10 @@ import {
   getStoredToken,
   notifyUnauthorizedSession,
 } from '../../../services/api-client';
+import {
+  cachedFetch,
+  invalidateQueryCache,
+} from '../../../utils/query-cache';
 import { getActiveTenantSlug } from '../../../utils/tenant';
 import type {
   AccessScope,
@@ -488,7 +492,9 @@ export interface AdminOverviewResult {
 
 export const adminApi = {
   getOverview(): Promise<AdminOverviewResult> {
-    return apiRequest<AdminOverviewResult>('/admin/overview');
+    return cachedFetch('admin:overview', 15_000, () =>
+      apiRequest<AdminOverviewResult>('/admin/overview'),
+    );
   },
 
   listUsers(params: {
@@ -504,18 +510,33 @@ export const adminApi = {
     });
   },
 
-  createUser(payload: CreateAdminUserPayload): Promise<AdminUser> {
-    return apiRequest<AdminUser>('/admin/users', {
+  async createUser(payload: CreateAdminUserPayload): Promise<AdminUser> {
+    const res = await apiRequest<AdminUser>('/admin/users', {
       method: 'POST',
       body: payload,
     });
+    invalidateQueryCache([
+      'admin:overview',
+      'admin:student-mentors',
+      'notesheets:co-initiators',
+    ]);
+    return res;
   },
 
-  updateUser(id: number, payload: UpdateAdminUserPayload): Promise<AdminUser> {
-    return apiRequest<AdminUser>(`/admin/users/${id}`, {
+  async updateUser(
+    id: number,
+    payload: UpdateAdminUserPayload,
+  ): Promise<AdminUser> {
+    const res = await apiRequest<AdminUser>(`/admin/users/${id}`, {
       method: 'PATCH',
       body: payload,
     });
+    invalidateQueryCache([
+      'admin:overview',
+      'admin:student-mentors',
+      'notesheets:co-initiators',
+    ]);
+    return res;
   },
 
   listUserAssignmentHistory(
@@ -527,7 +548,12 @@ export const adminApi = {
   },
 
   listRoles(): Promise<AdminRoleOption[]> {
-    return apiRequest<AdminRoleOption[]>('/admin/roles');
+    return cachedFetch(
+      'admin:roles',
+      180_000,
+      () => apiRequest<AdminRoleOption[]>('/admin/roles'),
+      { persistSession: true },
+    );
   },
 
   listDepartments(params: {
@@ -535,28 +561,49 @@ export const adminApi = {
     isActive?: boolean;
     search?: string;
   } = {}): Promise<AdminDepartmentRecord[]> {
-    return apiRequest<AdminDepartmentRecord[]>('/admin/org-units', {
-      query: { ...params },
-    });
+    const cacheKey = `admin:org-units:${params.type ?? 'ALL'}:${
+      params.isActive === undefined ? 'ALL' : String(params.isActive)
+    }:${params.search?.trim() ?? ''}`;
+    return cachedFetch(
+      cacheKey,
+      180_000,
+      () =>
+        apiRequest<AdminDepartmentRecord[]>('/admin/org-units', {
+          query: { ...params },
+        }),
+      { persistSession: true },
+    );
   },
 
-  createDepartment(
+  async createDepartment(
     payload: CreateAdminDepartmentPayload,
   ): Promise<AdminDepartmentRecord> {
-    return apiRequest<AdminDepartmentRecord>('/admin/org-units', {
+    const res = await apiRequest<AdminDepartmentRecord>('/admin/org-units', {
       method: 'POST',
       body: payload,
     });
+    invalidateQueryCache([
+      'admin:org-units',
+      'admin:overview',
+      'notesheets:departments',
+    ]);
+    return res;
   },
 
-  updateDepartment(
+  async updateDepartment(
     id: number,
     payload: UpdateAdminDepartmentPayload,
   ): Promise<AdminDepartmentRecord> {
-    return apiRequest<AdminDepartmentRecord>(`/admin/org-units/${id}`, {
+    const res = await apiRequest<AdminDepartmentRecord>(`/admin/org-units/${id}`, {
       method: 'PATCH',
       body: payload,
     });
+    invalidateQueryCache([
+      'admin:org-units',
+      'admin:overview',
+      'notesheets:departments',
+    ]);
+    return res;
   },
 
   listAuditLogs(params: {
@@ -647,7 +694,7 @@ export const adminApi = {
     return apiRequest<SuperAdminTenantItem[]>('/tenants');
   },
 
-  createTenant(payload: {
+  async createTenant(payload: {
     slug: string;
     code: string;
     name: string;
@@ -663,13 +710,15 @@ export const adminApi = {
     defaultDepartmentName?: string | null;
     defaultDepartmentCode?: string | null;
   }): Promise<SuperAdminTenantItem> {
-    return apiRequest<SuperAdminTenantItem>('/tenants', {
+    const res = await apiRequest<SuperAdminTenantItem>('/tenants', {
       method: 'POST',
       body: payload,
     });
+    invalidateQueryCache(['admin:overview']);
+    return res;
   },
 
-  updateTenant(
+  async updateTenant(
     id: number,
     payload: {
       slug?: string;
@@ -683,10 +732,12 @@ export const adminApi = {
       isActive?: boolean;
     },
   ): Promise<SuperAdminTenantItem> {
-    return apiRequest<SuperAdminTenantItem>(`/tenants/${id}`, {
+    const res = await apiRequest<SuperAdminTenantItem>(`/tenants/${id}`, {
       method: 'PATCH',
       body: payload,
     });
+    invalidateQueryCache(['admin:overview']);
+    return res;
   },
 
   listStudents(params: {
@@ -704,10 +755,12 @@ export const adminApi = {
   },
 
   listStudentMentors(): Promise<AdminSafeStudentMentor[]> {
-    return apiRequest<AdminSafeStudentMentor[]>('/admin/students/mentors');
+    return cachedFetch('admin:student-mentors', 60_000, () =>
+      apiRequest<AdminSafeStudentMentor[]>('/admin/students/mentors'),
+    );
   },
 
-  createStudent(payload: {
+  async createStudent(payload: {
     fullName: string;
     enrollmentNo: string;
     email: string;
@@ -721,13 +774,15 @@ export const adminApi = {
     password: string;
     isActive?: boolean;
   }): Promise<AdminSafeStudent> {
-    return apiRequest<AdminSafeStudent>('/admin/students', {
+    const res = await apiRequest<AdminSafeStudent>('/admin/students', {
       method: 'POST',
       body: payload,
     });
+    invalidateQueryCache('admin:overview');
+    return res;
   },
 
-  updateStudent(
+  async updateStudent(
     id: number,
     payload: {
       fullName?: string;
@@ -744,19 +799,26 @@ export const adminApi = {
       password?: string | null;
     },
   ): Promise<AdminSafeStudent> {
-    return apiRequest<AdminSafeStudent>(`/admin/students/${id}`, {
+    const res = await apiRequest<AdminSafeStudent>(`/admin/students/${id}`, {
       method: 'PATCH',
       body: payload,
     });
+    invalidateQueryCache('admin:overview');
+    return res;
   },
 
-  bulkImportStudentsCsv(file: File): Promise<BulkStudentImportSummary> {
+  async bulkImportStudentsCsv(file: File): Promise<BulkStudentImportSummary> {
     const formData = new FormData();
     formData.append('file', file);
-    return apiRequest<BulkStudentImportSummary>('/admin/students/bulk-import', {
-      method: 'POST',
-      body: formData,
-    });
+    const res = await apiRequest<BulkStudentImportSummary>(
+      '/admin/students/bulk-import',
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+    invalidateQueryCache('admin:overview');
+    return res;
   },
 
   async downloadStudentTemplate(): Promise<void> {

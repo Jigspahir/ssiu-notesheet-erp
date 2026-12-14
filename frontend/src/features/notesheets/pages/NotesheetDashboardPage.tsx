@@ -19,7 +19,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ROLE_LABELS } from '../../../constants/notesheet.constants';
 import { useAuth } from '../../../context/AuthContext';
 import { Badge, StatusBadge, TooltipButton } from '../../../shared/components';
-import type { Notesheet, RoleCode } from '../../../types/notesheet.types';
+import type { RoleCode } from '../../../types/notesheet.types';
 import {
   formatCurrencyINR,
   formatDate,
@@ -28,7 +28,10 @@ import {
   toSafeHttpsUrl,
 } from '../../../utils/formatters';
 import { getNotesheetRoutingStatus } from '../../../utils/routing-status';
-import { notesheetsApi } from '../api/notesheets.api';
+import {
+  notesheetsApi,
+  type NotesheetDashboardSummary,
+} from '../api/notesheets.api';
 
 type PreviewMode = 'pending' | 'recent';
 
@@ -71,43 +74,74 @@ const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
   STUDENT: 'Student portal',
 };
 
-function getEffectiveNotesheetAmount(row: Notesheet): number {
-  if (!row.hasFinancialExpenditure) return 0;
-  const raw =
-    row.status === 'APPROVED' || row.status === 'COMPLETED'
-      ? (row.sanctionedAmount ?? row.requestedAmount ?? 0)
-      : (row.requestedAmount ?? 0);
-  const val = Number(raw);
-  return Number.isFinite(val) && val > 0 ? val : 0;
-}
+const STATUS_BUCKET_META: Record<
+  string,
+  { label: string; barClass: string; dotClass: string }
+> = {
+  APPROVED: {
+    label: 'Sanctioned / Completed',
+    barClass: 'bg-emerald-500',
+    dotClass: 'bg-emerald-500',
+  },
+  IN_REVIEW: {
+    label: 'In Approval / Routing',
+    barClass: 'bg-blue-500',
+    dotClass: 'bg-blue-500',
+  },
+  ON_HOLD: {
+    label: 'On Hold',
+    barClass: 'bg-amber-500',
+    dotClass: 'bg-amber-500',
+  },
+  RETURNED: {
+    label: 'Returned / Rejected',
+    barClass: 'bg-rose-500',
+    dotClass: 'bg-rose-500',
+  },
+  DRAFT: {
+    label: 'Drafts',
+    barClass: 'bg-slate-400',
+    dotClass: 'bg-slate-400',
+  },
+};
 
-function sumNotesheetAmounts(rows: Notesheet[], preferSanctioned = false): number {
-  return rows.reduce((sum, row) => {
-    if (!row.hasFinancialExpenditure) return sum;
-    const raw = preferSanctioned
-      ? (row.sanctionedAmount ?? row.requestedAmount ?? 0)
-      : (row.requestedAmount ?? 0);
-    const val = Number(raw);
-    return Number.isFinite(val) && val > 0 ? sum + val : sum;
-  }, 0);
-}
+const STAGE_BUCKET_META: Record<
+  string,
+  { label: string; barClass: string; dotClass: string }
+> = {
+  FACULTY: {
+    label: 'Faculty / Initiator',
+    barClass: 'bg-slate-500',
+    dotClass: 'bg-slate-500',
+  },
+  HOD: {
+    label: 'HOD Review',
+    barClass: 'bg-sky-500',
+    dotClass: 'bg-sky-500',
+  },
+  HOI: {
+    label: 'HOI Review',
+    barClass: 'bg-indigo-500',
+    dotClass: 'bg-indigo-500',
+  },
+  RO_OFFICE: {
+    label: 'R.O Office Inward / Review',
+    barClass: 'bg-purple-500',
+    dotClass: 'bg-purple-500',
+  },
+  VICE_PRESIDENT: {
+    label: 'Vice President (Final Sanction)',
+    barClass: 'bg-amber-500',
+    dotClass: 'bg-amber-500',
+  },
+  POST_SANCTION: {
+    label: 'Sanctioned -> R.O Follow-Up',
+    barClass: 'bg-emerald-500',
+    dotClass: 'bg-emerald-500',
+  },
+};
 
-interface DashboardStatsState {
-  pendingCount: number;
-  pendingAmount: number;
-  pendingItems: Notesheet[];
-  inApprovalCount: number;
-  inApprovalAmount: number;
-  sanctionedCount: number;
-  sanctionedAmount: number;
-  draftsCount: number;
-  draftsAmount: number;
-  allTotal: number;
-  allItems: Notesheet[];
-  recentItems: Notesheet[];
-}
-
-const INITIAL_STATS: DashboardStatsState = {
+const INITIAL_STATS: NotesheetDashboardSummary = {
   pendingCount: 0,
   pendingAmount: 0,
   pendingItems: [],
@@ -118,15 +152,17 @@ const INITIAL_STATS: DashboardStatsState = {
   draftsCount: 0,
   draftsAmount: 0,
   allTotal: 0,
-  allItems: [],
+  totalAmount: 0,
   recentItems: [],
+  statusBreakdown: [],
+  stageBreakdown: [],
 };
 
 export function NotesheetDashboardPage() {
   const navigate = useNavigate();
   const { user, scope } = useAuth();
 
-  const [stats, setStats] = useState<DashboardStatsState>(INITIAL_STATS);
+  const [stats, setStats] = useState<NotesheetDashboardSummary>(INITIAL_STATS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('pending');
@@ -140,31 +176,10 @@ export function NotesheetDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [inboxRes, inReviewRes, approvedRes, draftsRes, allRes] =
-        await Promise.all([
-          notesheetsApi.list({ inboxOnly: true, limit: 100 }),
-          notesheetsApi.list({ status: 'IN_REVIEW', limit: 100 }),
-          notesheetsApi.list({ status: 'APPROVED', limit: 100 }),
-          notesheetsApi.list({ status: 'DRAFT', limit: 100 }),
-          notesheetsApi.list({ limit: 100 }),
-        ]);
+      const summary = await notesheetsApi.getDashboardSummary();
+      setStats(summary);
 
-      setStats({
-        pendingCount: inboxRes.meta.total,
-        pendingAmount: sumNotesheetAmounts(inboxRes.data),
-        pendingItems: inboxRes.data.slice(0, 6),
-        inApprovalCount: inReviewRes.meta.total,
-        inApprovalAmount: sumNotesheetAmounts(inReviewRes.data),
-        sanctionedCount: approvedRes.meta.total,
-        sanctionedAmount: sumNotesheetAmounts(approvedRes.data, true),
-        draftsCount: draftsRes.meta.total,
-        draftsAmount: sumNotesheetAmounts(draftsRes.data),
-        allTotal: allRes.meta.total,
-        allItems: allRes.data,
-        recentItems: allRes.data.slice(0, 6),
-      });
-
-      if (inboxRes.data.length === 0 && allRes.data.length > 0) {
+      if (summary.pendingItems.length === 0 && summary.recentItems.length > 0) {
         setPreviewMode('recent');
       }
     } catch (err) {
@@ -194,148 +209,52 @@ export function NotesheetDashboardPage() {
   }, [scope?.isUniversityWide, user]);
 
   const { statusBreakdown, stageBreakdown, sampleTotalAmount } = useMemo(() => {
-    const statusMap: Record<string, BreakdownBucket> = {
-      APPROVED: {
-        key: 'APPROVED',
-        label: 'Sanctioned / Completed',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-emerald-500',
-        dotClass: 'bg-emerald-500',
+    const allStatusBuckets: BreakdownBucket[] = stats.statusBreakdown.map(
+      (item) => {
+        const meta = STATUS_BUCKET_META[item.key] ?? {
+          label: item.key,
+          barClass: 'bg-slate-400',
+          dotClass: 'bg-slate-400',
+        };
+        return {
+          key: item.key,
+          label: meta.label,
+          count: item.count,
+          amount: item.amount,
+          barClass: meta.barClass,
+          dotClass: meta.dotClass,
+        };
       },
-      IN_REVIEW: {
-        key: 'IN_REVIEW',
-        label: 'In Approval / Routing',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-blue-500',
-        dotClass: 'bg-blue-500',
+    );
+    const allStageBuckets: BreakdownBucket[] = stats.stageBreakdown.map(
+      (item) => {
+        const meta = STAGE_BUCKET_META[item.key] ?? {
+          label: item.key,
+          barClass: 'bg-slate-400',
+          dotClass: 'bg-slate-400',
+        };
+        return {
+          key: item.key,
+          label: meta.label,
+          count: item.count,
+          amount: item.amount,
+          barClass: meta.barClass,
+          dotClass: meta.dotClass,
+        };
       },
-      ON_HOLD: {
-        key: 'ON_HOLD',
-        label: 'On Hold',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-amber-500',
-        dotClass: 'bg-amber-500',
-      },
-      RETURNED: {
-        key: 'RETURNED',
-        label: 'Returned / Rejected',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-rose-500',
-        dotClass: 'bg-rose-500',
-      },
-      DRAFT: {
-        key: 'DRAFT',
-        label: 'Drafts',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-slate-400',
-        dotClass: 'bg-slate-400',
-      },
-    };
+    );
 
-    const stageMap: Record<string, BreakdownBucket> = {
-      FACULTY: {
-        key: 'FACULTY',
-        label: 'Faculty / Initiator',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-slate-500',
-        dotClass: 'bg-slate-500',
-      },
-      HOD: {
-        key: 'HOD',
-        label: 'HOD Review',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-sky-500',
-        dotClass: 'bg-sky-500',
-      },
-      HOI: {
-        key: 'HOI',
-        label: 'HOI Review',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-indigo-500',
-        dotClass: 'bg-indigo-500',
-      },
-      RO_OFFICE: {
-        key: 'RO_OFFICE',
-        label: 'R.O Office Inward / Review',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-purple-500',
-        dotClass: 'bg-purple-500',
-      },
-      VICE_PRESIDENT: {
-        key: 'VICE_PRESIDENT',
-        label: 'Vice President (Final Sanction)',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-amber-500',
-        dotClass: 'bg-amber-500',
-      },
-      POST_SANCTION: {
-        key: 'POST_SANCTION',
-        label: 'Sanctioned -> R.O Follow-Up',
-        count: 0,
-        amount: 0,
-        barClass: 'bg-emerald-500',
-        dotClass: 'bg-emerald-500',
-      },
-    };
-
-    let totalAmt = 0;
-
-    for (const row of stats.allItems) {
-      const amt = getEffectiveNotesheetAmount(row);
-      totalAmt += amt;
-
-      if (row.status === 'APPROVED' || row.status === 'COMPLETED') {
-        statusMap.APPROVED.count += 1;
-        statusMap.APPROVED.amount += amt;
-        stageMap.POST_SANCTION.count += 1;
-        stageMap.POST_SANCTION.amount += amt;
-        continue;
-      }
-
-      if (row.status === 'DRAFT' || row.status === 'CANCELLED') {
-        statusMap.DRAFT.count += 1;
-        statusMap.DRAFT.amount += amt;
-      } else if (row.status === 'ON_HOLD') {
-        statusMap.ON_HOLD.count += 1;
-        statusMap.ON_HOLD.amount += amt;
-      } else if (
-        row.status === 'CHANGES_REQUESTED' ||
-        row.status === 'REJECTED'
-      ) {
-        statusMap.RETURNED.count += 1;
-        statusMap.RETURNED.amount += amt;
-      } else {
-        statusMap.IN_REVIEW.count += 1;
-        statusMap.IN_REVIEW.amount += amt;
-      }
-
-      if (row.currentStepRole && stageMap[row.currentStepRole]) {
-        stageMap[row.currentStepRole].count += 1;
-        stageMap[row.currentStepRole].amount += amt;
-      }
-    }
-
-    const activeStatuses = Object.values(statusMap).filter((b) => b.count > 0);
-    const activeStages = Object.values(stageMap).filter((b) => b.count > 0);
+    const activeStatuses = allStatusBuckets.filter((b) => b.count > 0);
+    const activeStages = allStageBuckets.filter((b) => b.count > 0);
 
     return {
       statusBreakdown:
-        activeStatuses.length > 0 ? activeStatuses : Object.values(statusMap),
+        activeStatuses.length > 0 ? activeStatuses : allStatusBuckets,
       stageBreakdown:
-        activeStages.length > 0 ? activeStages : Object.values(stageMap),
-      sampleTotalAmount: totalAmt,
+        activeStages.length > 0 ? activeStages : allStageBuckets,
+      sampleTotalAmount: stats.totalAmount,
     };
-  }, [stats.allItems]);
+  }, [stats.stageBreakdown, stats.statusBreakdown, stats.totalAmount]);
 
   const previewRows =
     previewMode === 'pending' ? stats.pendingItems : stats.recentItems;
@@ -391,7 +310,7 @@ export function NotesheetDashboardPage() {
     },
   ] as const;
 
-  const breakdownSampleSize = stats.allItems.length;
+  const breakdownSampleSize = stats.allTotal;
 
   return (
     <div className="space-y-4">

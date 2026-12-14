@@ -122,6 +122,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const seenIdsRef = useRef<Set<number>>(new Set());
   const toastTimersRef = useRef<Map<number, number>>(new Map());
   const activeUserIdRef = useRef<number | null>(null);
+  const inFlightRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
 
   const clearAllTimers = useCallback(() => {
     toastTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
@@ -151,7 +153,9 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   const fetchFeed = useCallback(
     async (isInitial = false) => {
-      if (!isAuthenticated || !user) return;
+      if (!isAuthenticated || !user || inFlightRef.current) return;
+      inFlightRef.current = true;
+      lastFetchedAtRef.current = Date.now();
       if (isInitial) setLoading(true);
       try {
         const res = await notificationsApi.list(30);
@@ -196,6 +200,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       } catch {
         // Silent background polling failure avoids noisy UI interruptions
       } finally {
+        inFlightRef.current = false;
         if (isInitial) setLoading(false);
       }
     },
@@ -227,7 +232,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }, POLL_INTERVAL_MS);
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastFetchedAtRef.current >= 5_000
+      ) {
         void fetchFeed(false);
       }
     };

@@ -24,6 +24,7 @@ import {
   Modal,
   type DataGridColumn,
 } from '../../../shared/components';
+import { useDebouncedValue } from '../../../utils/use-debounced-value';
 import {
   adminApi,
   type AdminDepartmentRecord,
@@ -79,6 +80,7 @@ export function AdminStudentsPanel() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [instituteFilter, setInstituteFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'' | 'true' | 'false'>('');
@@ -122,7 +124,7 @@ export function AdminStudentsPanel() {
     setError(null);
     try {
       const res = await adminApi.listStudents({
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         instituteId: instituteFilter ? Number(instituteFilter) : undefined,
         departmentId: deptFilter ? Number(deptFilter) : undefined,
         isActive:
@@ -139,7 +141,7 @@ export function AdminStudentsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [deptFilter, instituteFilter, page, search, statusFilter]);
+  }, [debouncedSearch, deptFilter, instituteFilter, page, statusFilter]);
 
   useEffect(() => {
     void loadLookups();

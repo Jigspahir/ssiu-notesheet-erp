@@ -42,6 +42,7 @@ import {
   formatDepartmentLabel,
 } from '../../../utils/formatters';
 import { getNotesheetRoutingStatus } from '../../../utils/routing-status';
+import { useDebouncedValue } from '../../../utils/use-debounced-value';
 import { notesheetsApi } from '../api/notesheets.api';
 import { WorkflowActionModal } from '../components/WorkflowActionModal';
 
@@ -120,10 +121,12 @@ export function NotesheetsListPage() {
 
   const [tab, setTab] = useState<QueueTab>(urlTab);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [statusFilter, setStatusFilter] = useState<NotesheetStatus | ''>(
     urlStatus,
   );
   const [priorityFilter, setPriorityFilter] = useState<NotesheetPriority | ''>('');
+  const [instituteFilter, setInstituteFilter] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(25);
@@ -157,6 +160,21 @@ export function NotesheetsListPage() {
     notesheetsApi.listDepartments().then(setDepartments).catch(() => {});
   }, []);
 
+  const instituteOptions = useMemo(
+    () => departments.filter((d) => d.type === 'INSTITUTE'),
+    [departments],
+  );
+
+  const filteredDepartmentOptions = useMemo(() => {
+    const nonInstitutes = departments.filter((d) => d.type !== 'INSTITUTE');
+    const base = nonInstitutes.length > 0 ? nonInstitutes : departments;
+    if (!instituteFilter) return base;
+    const matched = base.filter(
+      (d) => d.parentId === Number(instituteFilter),
+    );
+    return matched.length > 0 ? matched : base;
+  }, [departments, instituteFilter]);
+
   const fetchNotesheets = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -174,11 +192,15 @@ export function NotesheetsListPage() {
         scope: isPriorTab ? 'prior' : undefined,
         status: effectiveStatus,
         priority: priorityFilter || undefined,
+        instituteId:
+          canFilterDepartments && instituteFilter
+            ? Number(instituteFilter)
+            : undefined,
         departmentId:
           canFilterDepartments && departmentFilter
             ? Number(departmentFilter)
             : undefined,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         page,
         limit: pageSize,
       });
@@ -196,9 +218,10 @@ export function NotesheetsListPage() {
     tab,
     statusFilter,
     priorityFilter,
+    instituteFilter,
     departmentFilter,
     canFilterDepartments,
-    search,
+    debouncedSearch,
     page,
     pageSize,
   ]);
@@ -638,7 +661,7 @@ export function NotesheetsListPage() {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search Outward No., Inward No., Subject..."
+            placeholder="Search notesheet no., subject, initiator..."
             className="w-full rounded-md border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -677,21 +700,44 @@ export function NotesheetsListPage() {
         </select>
 
         {canFilterDepartments ? (
-          <select
-            value={departmentFilter}
-            onChange={(e) => {
-              setDepartmentFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:w-48 focus:border-blue-500 focus:outline-none"
-          >
-            <option value="">All Departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                [{d.code}] {d.name}
-              </option>
-            ))}
-          </select>
+          <>
+            {instituteOptions.length > 0 && (
+              <select
+                aria-label="Filter by institute"
+                value={instituteFilter}
+                onChange={(e) => {
+                  setInstituteFilter(e.target.value);
+                  setDepartmentFilter('');
+                  setPage(1);
+                }}
+                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:w-44 focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">All Institutes</option>
+                {instituteOptions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    [{d.code}] {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              aria-label="Filter by department"
+              value={departmentFilter}
+              onChange={(e) => {
+                setDepartmentFilter(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:w-48 focus:border-blue-500 focus:outline-none"
+            >
+              <option value="">All Departments</option>
+              {filteredDepartmentOptions.map((d) => (
+                <option key={d.id} value={d.id}>
+                  [{d.code}] {d.name}
+                </option>
+              ))}
+            </select>
+          </>
         ) : (
           <div
             className="flex max-w-full items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11.5px] font-medium text-slate-600 sm:max-w-[235px]"

@@ -5,7 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, DataSource, EntityManager, Repository } from 'typeorm';
+import {
+  Brackets,
+  DataSource,
+  EntityManager,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import {
   ACTIVE_REVIEW_STATUSES,
   EDITABLE_NOTESHEET_STATUSES,
@@ -100,6 +106,31 @@ export interface PaginatedNotesheetsResult {
     limit: number;
     totalPages: number;
   };
+}
+
+export interface NotesheetDashboardSummaryResult {
+  pendingCount: number;
+  pendingAmount: number;
+  pendingItems: Notesheet[];
+  inApprovalCount: number;
+  inApprovalAmount: number;
+  sanctionedCount: number;
+  sanctionedAmount: number;
+  draftsCount: number;
+  draftsAmount: number;
+  allTotal: number;
+  totalAmount: number;
+  recentItems: Notesheet[];
+  statusBreakdown: Array<{
+    key: string;
+    count: number;
+    amount: number;
+  }>;
+  stageBreakdown: Array<{
+    key: string;
+    count: number;
+    amount: number;
+  }>;
 }
 
 export interface VerificationApprovalBlock extends ApprovalSignatureBlock {
@@ -504,6 +535,368 @@ export class NotesheetsService {
     );
   }
 
+  private applyActiveNotesheetScope(
+    qb: SelectQueryBuilder<Notesheet>,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    departmentId?: number,
+  ): void {
+    const scopedFilter = buildScopedFilter(scope, departmentId);
+    const actorUnitIds = Array.from(
+      new Set(
+        [scope.departmentId, scope.instituteId, scope.officeId].filter(
+          (v): v is number => typeof v === 'number' && v > 0,
+        ),
+      ),
+    );
+    const isRoOfficeUser = actor.role === RoleCode.RO_OFFICE;
+
+    qb.andWhere(
+      new Brackets((scopeQb) => {
+        scopeQb.where(
+          new Brackets((stdQb) => {
+            stdQb.where('1 = 1');
+            if (
+              scope.accessScope === AccessScope.ALL_ACADEMIC &&
+              !scope.isSuperAdmin
+            ) {
+              stdQb.andWhere(
+                '(department.type IN (:...academicUnitTypes) OR institute.type IN (:...academicUnitTypes))',
+                {
+                  academicUnitTypes: [
+                    DepartmentType.INSTITUTE,
+                    DepartmentType.DEPARTMENT,
+                  ],
+                },
+              );
+            }
+            if (scopedFilter.instituteId && !scopedFilter.departmentId) {
+              stdQb.andWhere(
+                '(notesheet.instituteId = :scopeInstituteId OR notesheet.departmentId = :scopeInstituteId)',
+                { scopeInstituteId: scopedFilter.instituteId },
+              );
+            } else if (scopedFilter.departmentId) {
+              stdQb.andWhere('notesheet.departmentId = :departmentId', {
+                departmentId: scopedFilter.departmentId,
+              });
+            }
+          }),
+        );
+
+        scopeQb.orWhere(
+          '(notesheet.initiatorUserId = :crossActorUserId OR notesheet.coInitiatorUserId = :crossActorUserId)',
+          { crossActorUserId: actor.userId },
+        );
+
+        if (actorUnitIds.length > 0 && !departmentId) {
+          scopeQb.orWhere('notesheet.targetUnitId IN (:...actorUnitIds)', {
+            actorUnitIds,
+          });
+        }
+
+        if (isRoOfficeUser) {
+          scopeQb.orWhere(
+            '(notesheet.routingMode = :directRoMode OR notesheet.currentStepRole = :roStepRole)',
+            {
+              directRoMode: NotesheetRoutingMode.DIRECT_TO_REGISTRAR,
+              roStepRole: RoleCode.RO_OFFICE,
+            },
+          );
+        }
+      }),
+    );
+
+    if (!scope.isSuperAdmin && scope.assignmentEffectiveFrom) {
+      qb.andWhere(
+        `(notesheet.createdAt >= :assignmentEffectiveFrom
+          OR notesheet.submittedAt >= :assignmentEffectiveFrom
+          OR EXISTS (
+            SELECT 1 FROM \`${TABLE_NAMES.NOTESHEET_HISTORY}\` h
+            WHERE h.notesheet_id = notesheet.id
+              AND h.acted_at >= :assignmentEffectiveFrom
+          ))`,
+        { assignmentEffectiveFrom: scope.assignmentEffectiveFrom },
+      );
+    }
+
+    if (actor.role !== RoleCode.ADMIN) {
+      qb.andWhere(
+        '(notesheet.status != :draftStatus OR notesheet.initiatorUserId = :actorUserId OR notesheet.coInitiatorUserId = :actorUserId)',
+        {
+          draftStatus: NotesheetStatus.DRAFT,
+          actorUserId: actor.userId,
+        },
+      );
+    }
+  }
+
+  private buildLeanListQueryBuilder(
+    scope: TenantScope,
+  ): SelectQueryBuilder<Notesheet> {
+    return this.notesheetRepository
+      .createQueryBuilder('notesheet')
+      .leftJoin('notesheet.institute', 'institute')
+      .leftJoin('notesheet.department', 'department')
+      .leftJoin('notesheet.targetUnit', 'targetUnit')
+      .leftJoin('notesheet.initiatorUser', 'initiatorUser')
+      .leftJoin('notesheet.coInitiatorUser', 'coInitiatorUser')
+      .select([
+        'notesheet.id',
+        'notesheet.universityId',
+        'notesheet.outwardNumber',
+        'notesheet.inwardNumber',
+        'notesheet.version',
+        'notesheet.instituteId',
+        'notesheet.departmentId',
+        'notesheet.targetUnitId',
+        'notesheet.coInitiatorUserId',
+        'notesheet.routingMode',
+        'notesheet.notesheetType',
+        'notesheet.subject',
+        'notesheet.priority',
+        'notesheet.visibility',
+        'notesheet.requiredByDate',
+        'notesheet.workflowDueDate',
+        'notesheet.referenceNo',
+        'notesheet.relatedNotesheetId',
+        'notesheet.attachmentUrl',
+        'notesheet.attachmentTitle',
+        'notesheet.hasFinancialExpenditure',
+        'notesheet.requestedAmount',
+        'notesheet.sanctionedAmount',
+        'notesheet.budgetHead',
+        'notesheet.expenseCategory',
+        'notesheet.expensePurpose',
+        'notesheet.payeeName',
+        'notesheet.budgetStatus',
+        'notesheet.paymentStatus',
+        'notesheet.paymentReference',
+        'notesheet.paidAt',
+        'notesheet.paidByUserId',
+        'notesheet.status',
+        'notesheet.currentStepRole',
+        'notesheet.initiatorUserId',
+        'notesheet.verificationCode',
+        'notesheet.submittedAt',
+        'notesheet.completedAt',
+        'notesheet.createdAt',
+        'notesheet.updatedAt',
+        'institute.id',
+        'institute.code',
+        'institute.name',
+        'institute.type',
+        'department.id',
+        'department.code',
+        'department.name',
+        'department.type',
+        'targetUnit.id',
+        'targetUnit.code',
+        'targetUnit.name',
+        'targetUnit.type',
+        'initiatorUser.id',
+        'initiatorUser.fullName',
+        'initiatorUser.email',
+        'initiatorUser.designation',
+        'coInitiatorUser.id',
+        'coInitiatorUser.fullName',
+        'coInitiatorUser.email',
+        'coInitiatorUser.designation',
+      ])
+      .where('notesheet.universityId = :universityId', {
+        universityId: scope.universityId,
+      });
+  }
+
+  async getDashboardSummary(
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+  ): Promise<NotesheetDashboardSummaryResult> {
+    if (
+      actor.role !== RoleCode.ADMIN &&
+      actor.permissions?.notesheets?.view === false
+    ) {
+      throw new ForbiddenException(
+        'Your account does not have permission to view notesheets',
+      );
+    }
+
+    const inboxStatuses = [
+      ...ACTIVE_REVIEW_STATUSES,
+      NotesheetStatus.CHANGES_REQUESTED,
+      NotesheetStatus.REJECTED,
+    ];
+
+    const aggQb = this.notesheetRepository
+      .createQueryBuilder('notesheet')
+      .leftJoin('notesheet.institute', 'institute')
+      .leftJoin('notesheet.department', 'department')
+      .select('notesheet.status', 'status')
+      .addSelect('notesheet.currentStepRole', 'currentStepRole')
+      .addSelect('COUNT(notesheet.id)', 'rowCount')
+      .addSelect(
+        'SUM(CASE WHEN notesheet.hasFinancialExpenditure = 1 THEN COALESCE(notesheet.requestedAmount, 0) ELSE 0 END)',
+        'requestedSum',
+      )
+      .addSelect(
+        'SUM(CASE WHEN notesheet.hasFinancialExpenditure = 1 THEN COALESCE(notesheet.sanctionedAmount, notesheet.requestedAmount, 0) ELSE 0 END)',
+        'effectiveSum',
+      )
+      .addSelect(
+        `SUM(CASE
+          WHEN notesheet.currentStepRole = :aggActorRole
+           AND (notesheet.currentStepRole != :aggFacultyRole OR notesheet.initiatorUserId = :aggActorUserId)
+           AND notesheet.status IN (:...aggInboxStatuses)
+          THEN 1 ELSE 0 END)`,
+        'inboxCount',
+      )
+      .addSelect(
+        `SUM(CASE
+          WHEN notesheet.currentStepRole = :aggActorRole
+           AND (notesheet.currentStepRole != :aggFacultyRole OR notesheet.initiatorUserId = :aggActorUserId)
+           AND notesheet.status IN (:...aggInboxStatuses)
+           AND notesheet.hasFinancialExpenditure = 1
+          THEN COALESCE(notesheet.requestedAmount, 0) ELSE 0 END)`,
+        'inboxAmount',
+      )
+      .where('notesheet.universityId = :universityId', {
+        universityId: scope.universityId,
+      })
+      .setParameters({
+        aggActorRole: actor.role,
+        aggFacultyRole: RoleCode.FACULTY,
+        aggActorUserId: actor.userId,
+        aggInboxStatuses: inboxStatuses,
+      });
+
+    this.applyActiveNotesheetScope(aggQb, actor, scope);
+    aggQb.groupBy('notesheet.status').addGroupBy('notesheet.currentStepRole');
+
+    const [rawRows, inboxList, recentList] = await Promise.all([
+      aggQb.getRawMany<{
+        status: NotesheetStatus;
+        currentStepRole: RoleCode | null;
+        rowCount: string;
+        requestedSum: string;
+        effectiveSum: string;
+        inboxCount: string;
+        inboxAmount: string;
+      }>(),
+      this.findAll({ inboxOnly: true, page: 1, limit: 6 }, actor, scope),
+      this.findAll({ page: 1, limit: 6 }, actor, scope),
+    ]);
+
+    let pendingCount = 0;
+    let pendingAmount = 0;
+    let inApprovalCount = 0;
+    let inApprovalAmount = 0;
+    let sanctionedCount = 0;
+    let sanctionedAmount = 0;
+    let draftsCount = 0;
+    let draftsAmount = 0;
+    let allTotal = 0;
+    let totalAmount = 0;
+
+    const statusTotals = new Map<string, { count: number; amount: number }>([
+      ['APPROVED', { count: 0, amount: 0 }],
+      ['IN_REVIEW', { count: 0, amount: 0 }],
+      ['ON_HOLD', { count: 0, amount: 0 }],
+      ['RETURNED', { count: 0, amount: 0 }],
+      ['DRAFT', { count: 0, amount: 0 }],
+    ]);
+
+    const stageTotals = new Map<string, { count: number; amount: number }>([
+      ['FACULTY', { count: 0, amount: 0 }],
+      ['HOD', { count: 0, amount: 0 }],
+      ['HOI', { count: 0, amount: 0 }],
+      ['RO_OFFICE', { count: 0, amount: 0 }],
+      ['VICE_PRESIDENT', { count: 0, amount: 0 }],
+      ['POST_SANCTION', { count: 0, amount: 0 }],
+    ]);
+
+    for (const row of rawRows) {
+      const count = Number(row.rowCount ?? 0) || 0;
+      const requested = Number(row.requestedSum ?? 0) || 0;
+      const effective = Number(row.effectiveSum ?? 0) || 0;
+      const rowInboxCount = Number(row.inboxCount ?? 0) || 0;
+      const rowInboxAmount = Number(row.inboxAmount ?? 0) || 0;
+
+      allTotal += count;
+      totalAmount += effective;
+      pendingCount += rowInboxCount;
+      pendingAmount += rowInboxAmount;
+
+      if (row.status === NotesheetStatus.IN_REVIEW) {
+        inApprovalCount += count;
+        inApprovalAmount += requested;
+      } else if (row.status === NotesheetStatus.APPROVED) {
+        sanctionedCount += count;
+        sanctionedAmount += effective;
+      } else if (row.status === NotesheetStatus.DRAFT) {
+        draftsCount += count;
+        draftsAmount += requested;
+      }
+
+      if (
+        row.status === NotesheetStatus.APPROVED ||
+        row.status === NotesheetStatus.COMPLETED
+      ) {
+        const sBucket = statusTotals.get('APPROVED')!;
+        sBucket.count += count;
+        sBucket.amount += effective;
+        const stBucket = stageTotals.get('POST_SANCTION')!;
+        stBucket.count += count;
+        stBucket.amount += effective;
+        continue;
+      }
+
+      const statusKey =
+        row.status === NotesheetStatus.DRAFT ||
+        row.status === NotesheetStatus.CANCELLED
+          ? 'DRAFT'
+          : row.status === NotesheetStatus.ON_HOLD
+            ? 'ON_HOLD'
+            : row.status === NotesheetStatus.CHANGES_REQUESTED ||
+                row.status === NotesheetStatus.REJECTED
+              ? 'RETURNED'
+              : 'IN_REVIEW';
+
+      const sBucket = statusTotals.get(statusKey)!;
+      sBucket.count += count;
+      sBucket.amount += effective;
+
+      if (row.currentStepRole && stageTotals.has(row.currentStepRole)) {
+        const stBucket = stageTotals.get(row.currentStepRole)!;
+        stBucket.count += count;
+        stBucket.amount += effective;
+      }
+    }
+
+    return {
+      pendingCount,
+      pendingAmount,
+      pendingItems: inboxList.data,
+      inApprovalCount,
+      inApprovalAmount,
+      sanctionedCount,
+      sanctionedAmount,
+      draftsCount,
+      draftsAmount,
+      allTotal,
+      totalAmount,
+      recentItems: recentList.data,
+      statusBreakdown: Array.from(statusTotals.entries()).map(([key, val]) => ({
+        key,
+        count: val.count,
+        amount: val.amount,
+      })),
+      stageBreakdown: Array.from(stageTotals.entries()).map(([key, val]) => ({
+        key,
+        count: val.count,
+        amount: val.amount,
+      })),
+    };
+  }
+
   async findAll(
     query: ListNotesheetsQueryDto,
     actor: AuthenticatedUser,
@@ -526,115 +919,41 @@ export class NotesheetsService {
     }
 
     const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const limit = query.limit ?? 25;
 
-    const qb = this.notesheetRepository
-      .createQueryBuilder('notesheet')
-      .leftJoinAndSelect('notesheet.institute', 'institute')
-      .leftJoinAndSelect('notesheet.department', 'department')
-      .leftJoinAndSelect('notesheet.targetUnit', 'targetUnit')
-      .leftJoinAndSelect('notesheet.initiatorUser', 'initiatorUser')
-      .leftJoinAndSelect('notesheet.coInitiatorUser', 'coInitiatorUser')
-      .where('notesheet.universityId = :universityId', {
-        universityId: scope.universityId,
-      });
+    const qb = this.buildLeanListQueryBuilder(scope);
 
     if (isPriorMode) {
       const priorWindows = await this.loadUserPriorWindows(actor, scope);
       applyPriorWindowsFilter(qb, priorWindows);
+      if (query.instituteId && query.instituteId > 0) {
+        qb.andWhere(
+          '(notesheet.instituteId = :filterInstituteId OR notesheet.departmentId = :filterInstituteId)',
+          { filterInstituteId: query.instituteId },
+        );
+      }
       if (query.departmentId && query.departmentId > 0) {
         qb.andWhere('notesheet.departmentId = :departmentId', {
           departmentId: query.departmentId,
         });
       }
-    } else {
-      const scopedFilter = buildScopedFilter(scope, query.departmentId);
-      const actorUnitIds = Array.from(
-        new Set(
-          [scope.departmentId, scope.instituteId, scope.officeId].filter(
-            (v): v is number => typeof v === 'number' && v > 0,
-          ),
-        ),
-      );
-      const isRoOfficeUser = actor.role === RoleCode.RO_OFFICE;
-
-      qb.andWhere(
-        new Brackets((scopeQb) => {
-          scopeQb.where(
-            new Brackets((stdQb) => {
-              stdQb.where('1 = 1');
-              if (
-                scope.accessScope === AccessScope.ALL_ACADEMIC &&
-                !scope.isSuperAdmin
-              ) {
-                stdQb.andWhere(
-                  '(department.type IN (:...academicUnitTypes) OR institute.type IN (:...academicUnitTypes))',
-                  {
-                    academicUnitTypes: [
-                      DepartmentType.INSTITUTE,
-                      DepartmentType.DEPARTMENT,
-                    ],
-                  },
-                );
-              }
-              if (scopedFilter.instituteId && !scopedFilter.departmentId) {
-                stdQb.andWhere(
-                  '(notesheet.instituteId = :scopeInstituteId OR notesheet.departmentId = :scopeInstituteId)',
-                  { scopeInstituteId: scopedFilter.instituteId },
-                );
-              } else if (scopedFilter.departmentId) {
-                stdQb.andWhere('notesheet.departmentId = :departmentId', {
-                  departmentId: scopedFilter.departmentId,
-                });
-              }
-            }),
-          );
-
-          scopeQb.orWhere(
-            '(notesheet.initiatorUserId = :crossActorUserId OR notesheet.coInitiatorUserId = :crossActorUserId)',
-            { crossActorUserId: actor.userId },
-          );
-
-          if (actorUnitIds.length > 0 && !query.departmentId) {
-            scopeQb.orWhere('notesheet.targetUnitId IN (:...actorUnitIds)', {
-              actorUnitIds,
-            });
-          }
-
-          if (isRoOfficeUser) {
-            scopeQb.orWhere(
-              '(notesheet.routingMode = :directRoMode OR notesheet.currentStepRole = :roStepRole)',
-              {
-                directRoMode: NotesheetRoutingMode.DIRECT_TO_REGISTRAR,
-                roStepRole: RoleCode.RO_OFFICE,
-              },
-            );
-          }
-        }),
-      );
-
-      if (!scope.isSuperAdmin && scope.assignmentEffectiveFrom) {
+      if (actor.role !== RoleCode.ADMIN) {
         qb.andWhere(
-          `(notesheet.createdAt >= :assignmentEffectiveFrom
-            OR notesheet.submittedAt >= :assignmentEffectiveFrom
-            OR EXISTS (
-              SELECT 1 FROM \`${TABLE_NAMES.NOTESHEET_HISTORY}\` h
-              WHERE h.notesheet_id = notesheet.id
-                AND h.acted_at >= :assignmentEffectiveFrom
-            ))`,
-          { assignmentEffectiveFrom: scope.assignmentEffectiveFrom },
+          '(notesheet.status != :draftStatus OR notesheet.initiatorUserId = :actorUserId OR notesheet.coInitiatorUserId = :actorUserId)',
+          {
+            draftStatus: NotesheetStatus.DRAFT,
+            actorUserId: actor.userId,
+          },
         );
       }
-    }
-
-    if (actor.role !== RoleCode.ADMIN) {
-      qb.andWhere(
-        '(notesheet.status != :draftStatus OR notesheet.initiatorUserId = :actorUserId OR notesheet.coInitiatorUserId = :actorUserId)',
-        {
-          draftStatus: NotesheetStatus.DRAFT,
-          actorUserId: actor.userId,
-        },
-      );
+    } else {
+      this.applyActiveNotesheetScope(qb, actor, scope, query.departmentId);
+      if (query.instituteId && query.instituteId > 0) {
+        qb.andWhere(
+          '(notesheet.instituteId = :filterInstituteId OR notesheet.departmentId = :filterInstituteId)',
+          { filterInstituteId: query.instituteId },
+        );
+      }
     }
 
     if (query.status) {
@@ -670,7 +989,7 @@ export class NotesheetsService {
     if (query.search?.trim()) {
       const search = `%${escapeLikePattern(query.search.trim())}%`;
       qb.andWhere(
-        "(notesheet.subject LIKE :search ESCAPE '\\\\' OR notesheet.outwardNumber LIKE :search ESCAPE '\\\\' OR notesheet.inwardNumber LIKE :search ESCAPE '\\\\')",
+        "(notesheet.subject LIKE :search ESCAPE '\\\\' OR notesheet.outwardNumber LIKE :search ESCAPE '\\\\' OR notesheet.inwardNumber LIKE :search ESCAPE '\\\\' OR initiatorUser.fullName LIKE :search ESCAPE '\\\\' OR initiatorUser.email LIKE :search ESCAPE '\\\\')",
         { search },
       );
     }
@@ -680,14 +999,8 @@ export class NotesheetsService {
       .take(limit);
 
     const [data, total] = await qb.getManyAndCount();
-    const sanitizedData = data.map((row) => ({
-      ...row,
-      // Keep sensitive bank/fund transfer details scoped to detail/PDF endpoints.
-      fundTransferDetails: null,
-    }));
-
     return {
-      data: sanitizedData,
+      data,
       meta: {
         total,
         page,

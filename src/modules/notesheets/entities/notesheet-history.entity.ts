@@ -20,6 +20,13 @@ export interface NotesheetRevisionChangeSummary {
 
 @Entity({ name: TABLE_NAMES.NOTESHEET_HISTORY })
 @Index(['universityId', 'notesheetId', 'actedAt'])
+@Index('IDX_notesheet_history_univ_acted_at', ['universityId', 'actedAt'])
+@Index('IDX_notesheet_history_notesheet_acted', ['notesheetId', 'actedAt'])
+@Index('IDX_notesheet_history_univ_actor_acted', [
+  'universityId',
+  'actedBy',
+  'actedAt',
+])
 export class NotesheetHistory extends BaseTenantEntity {
   @ManyToOne(() => University, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'university_id' })

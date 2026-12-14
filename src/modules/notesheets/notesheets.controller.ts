@@ -49,6 +49,7 @@ import { sanitizeFileName } from './helpers/attachment-validation.helper';
 import { NotesheetAttachmentsService } from './services/notesheet-attachments.service';
 import { NotesheetPdfService } from './services/notesheet-pdf.service';
 import {
+  NotesheetDashboardSummaryResult,
   NotesheetsService,
   NotesheetVerificationSummary,
   PaginatedNotesheetsResult,
@@ -114,6 +115,14 @@ export class NotesheetsController {
       scope,
       extractRequestMeta(req),
     );
+  }
+
+  @Get('dashboard-summary')
+  getDashboardSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+  ): Promise<NotesheetDashboardSummaryResult> {
+    return this.notesheetsService.getDashboardSummary(user, scope);
   }
 
   @Get()
