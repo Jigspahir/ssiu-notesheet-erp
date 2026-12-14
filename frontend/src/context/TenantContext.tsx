@@ -27,7 +27,7 @@ const FALLBACK_DEFAULT_TENANT: TenantBranding = {
   name: 'Swarrnim Startup & Innovation University',
   shortName: 'Swarrnim University',
   logoUrl: null,
-  tagline: "India's First University for Startup",
+  tagline: "India's First Startup University",
   isActive: true,
 };
 

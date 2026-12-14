@@ -106,7 +106,7 @@ export function LoginPage() {
           <p className="mt-1.5 text-xs font-medium tracking-wide text-slate-100/90 drop-shadow sm:text-sm">
             {tenant?.tagline ??
               (tenant?.slug === 'ssiu' || !tenant
-                ? "India's First University for Startup"
+                ? "India's First Startup University"
                 : 'Official University ERP Portal')}
           </p>
         </header>

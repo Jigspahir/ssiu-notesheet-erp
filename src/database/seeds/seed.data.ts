@@ -5,7 +5,7 @@ export const SEED_UNIVERSITY = {
   slug: 'ssiu',
   name: 'Swarrnim Startup & Innovation University',
   shortName: 'Swarrnim University',
-  tagline: "India's First University for Startup",
+  tagline: "India's First Startup University",
   domain: 'swarrnim.edu.in',
   address: 'Gandhinagar - Bhoyan Rathod, Gujarat, India',
   isActive: true,
