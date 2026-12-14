@@ -12,12 +12,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import {
-  Link,
-  useNavigate,
-  useParams,
-  useSearchParams,
-} from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import swarrnimSquareLogo from '../../../assets/swarrnim-square-logo.png';
 import {
   BUDGET_STATUS_OPTIONS,
   HISTORY_ACTION_LABELS,
@@ -52,6 +48,16 @@ const BUDGET_STATUS_LABEL_MAP: Record<BudgetStatus, string> =
     },
     {} as Record<BudgetStatus, string>,
   );
+
+function formatVerifyBudgetStatus(status: BudgetStatus): string {
+  if (status === 'APPROVED') return 'Approved';
+  if (status === 'REJECTED') return 'Rejected';
+  return BUDGET_STATUS_LABEL_MAP[status] ?? status;
+}
+
+function normalizeAuthorityName(name: string): string {
+  return name.replace(/\bRegitrar\b/gi, 'Registrar');
+}
 
 const BLOCK_STATUS_TONE: Record<
   ApprovalBlockStatus,
@@ -189,7 +195,9 @@ export function NotesheetVerifyPage() {
         header: 'Authority',
         render: (row) =>
           row.actorName ? (
-            <span className="text-slate-800">{row.actorName}</span>
+            <span className="text-slate-800">
+              {normalizeAuthorityName(row.actorName)}
+            </span>
           ) : (
             <span className="text-slate-400">—</span>
           ),
@@ -670,9 +678,9 @@ export function NotesheetVerifyPage() {
                       </strong>
                       <span className="mt-0.5 block text-[10px] text-slate-500">
                         Budget:{' '}
-                        {BUDGET_STATUS_LABEL_MAP[
-                          result.financialVerification.budgetStatus
-                        ] ?? result.financialVerification.budgetStatus}
+                        {formatVerifyBudgetStatus(
+                          result.financialVerification.budgetStatus,
+                        )}
                       </span>
                     </div>
                   </div>
@@ -832,7 +840,7 @@ export function NotesheetVerifyPage() {
                           )}
                           {milestone.actorName && (
                             <span className="text-slate-600">
-                              — {milestone.actorName}
+                              — {normalizeAuthorityName(milestone.actorName)}
                             </span>
                           )}
                           {milestone.isFinalSanction && (
@@ -867,10 +875,12 @@ export function NotesheetVerifyPage() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-12 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-orange-500 via-amber-500 to-blue-600 text-[10px] font-black text-white">
-              ERP
-            </div>
+          <div className="flex items-center gap-2.5">
+            <img
+              src={swarrnimSquareLogo}
+              alt="Swarrnim Startup & Innovation University"
+              className="h-8 w-8 shrink-0 rounded-md bg-white object-contain sm:h-9 sm:w-9 print:block"
+            />
             <div className="leading-tight">
               <p className="text-xs font-extrabold tracking-wide text-slate-900">
                 SWARRNIM UNIVERSITY ERP
