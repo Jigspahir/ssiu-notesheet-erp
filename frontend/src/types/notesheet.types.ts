@@ -5,7 +5,8 @@ export type RoleCode =
   | 'HOI'
   | 'RO_OFFICE'
   | 'VICE_PRESIDENT'
-  | 'ACADEMIC_HEAD';
+  | 'ACADEMIC_HEAD'
+  | 'ACCOUNTS';
 
 export type DepartmentType = 'INSTITUTE' | 'DEPARTMENT' | 'OFFICE' | 'BRANCH';
 
@@ -60,6 +61,8 @@ export type BudgetStatus =
   | 'APPROVED'
   | 'REJECTED';
 
+export type NotesheetPaymentStatus = 'NOT_APPLICABLE' | 'PENDING_PAYMENT' | 'PAID';
+
 export type NotesheetStatus =
   | 'DRAFT'
   | 'SUBMITTED'
@@ -85,6 +88,7 @@ export type NotesheetAction =
   | 'CANCELLED'
   | 'COMPLETED'
   | 'INWARD_ASSIGNED'
+  | 'PAYMENT_RECORDED'
   | 'COMMENTED';
 
 export type WorkflowAction =
@@ -293,7 +297,19 @@ export interface Notesheet {
   sanctionedAmount: string | null;
   budgetHead: string | null;
   expenseCategory: string | null;
+  expensePurpose?: string | null;
+  payeeName?: string | null;
   budgetStatus: BudgetStatus;
+  paymentStatus?: NotesheetPaymentStatus;
+  paymentReference?: string | null;
+  paidAt?: string | null;
+  paidByUserId?: number | null;
+  paidByUser?: {
+    id: number;
+    fullName: string;
+    email: string;
+    role?: { code: RoleCode; name: string } | null;
+  } | null;
   fundTransferDetails?: FundTransferDetails | null;
   status: NotesheetStatus;
   currentStepRole: RoleCode | null;
@@ -346,12 +362,22 @@ export interface VerificationFinancialSummary {
   isFinalSanctioned: boolean;
   isLocked: boolean;
   originalRequestedAmount: number | null;
+  requestedAmount?: number | null;
   hasRevisedAmount: boolean;
   revisedAmount: number | null;
   revisedByRole: RoleCode | null;
   revisedVersion: number | null;
   finalSanctionedAmount: number | null;
+  approvedAmount?: number | null;
   budgetStatus: BudgetStatus;
+  budgetHead?: string | null;
+  expenseCategory?: string | null;
+  expensePurpose?: string | null;
+  payeeName?: string | null;
+  paymentStatus?: NotesheetPaymentStatus;
+  paymentReference?: string | null;
+  paidAt?: string | null;
+  paidByName?: string | null;
 }
 
 export interface VerificationMilestone {
@@ -368,6 +394,7 @@ export interface VerificationMilestone {
 
 export interface NotesheetVerificationSummary {
   verified: true;
+  notesheetId?: number | null;
   verificationCode: string;
   outwardNumber: string | null;
   inwardNumber: string | null;

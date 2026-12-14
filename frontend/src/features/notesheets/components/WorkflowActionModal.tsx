@@ -153,8 +153,11 @@ export function WorkflowActionModal({
   const [requestedAction, setRequestedAction] = useState('');
   const [revFinancial, setRevFinancial] = useState(false);
   const [revItems, setRevItems] = useState<NotesheetItem[]>([]);
+  const [revRequestedAmount, setRevRequestedAmount] = useState('');
   const [revBudgetHead, setRevBudgetHead] = useState('');
   const [revExpenseCategory, setRevExpenseCategory] = useState('');
+  const [revExpensePurpose, setRevExpensePurpose] = useState('');
+  const [revPayeeName, setRevPayeeName] = useState('');
   const [revBudgetStatus, setRevBudgetStatus] = useState<BudgetStatus>(
     'SUBJECT_TO_ALLOCATION',
   );
@@ -184,8 +187,11 @@ export function WorkflowActionModal({
         itemType: item.itemType ?? 'GENERAL',
       })),
     );
+    setRevRequestedAmount(ns.requestedAmount ?? '');
     setRevBudgetHead(ns.budgetHead ?? '');
     setRevExpenseCategory(ns.expenseCategory ?? '');
+    setRevExpensePurpose(ns.expensePurpose ?? '');
+    setRevPayeeName(ns.payeeName ?? '');
     setRevBudgetStatus(ns.budgetStatus ?? 'SUBJECT_TO_ALLOCATION');
     setRevIncludeFundTransfer(hasFundTransferValues(ns.fundTransferDetails));
     setRevFundTransferDetails(ns.fundTransferDetails ?? {});
@@ -315,7 +321,9 @@ export function WorkflowActionModal({
 
   const revisedItemsTotal = reviseEnabled
     ? revFinancial
-      ? computeItemsTotal(revItems)
+      ? revItems.length > 0
+        ? computeItemsTotal(revItems)
+        : Number(revRequestedAmount || 0) || 0
       : 0
     : Number(requestedAmount ?? 0) || 0;
 
@@ -391,6 +399,7 @@ export function WorkflowActionModal({
       const finErrs = validateNotesheetFinancials({
         hasFinancialExpenditure: revFinancial,
         items: revItems,
+        directRequestedAmount: revRequestedAmount,
         includeFundTransfer: revIncludeFundTransfer,
         fundTransferDetails: revFundTransferDetails,
       });
@@ -455,11 +464,15 @@ export function WorkflowActionModal({
               detailedJustification: detailedJustification.trim(),
               requestedAction: requestedAction.trim() || null,
               hasFinancialExpenditure: revFinancial,
-              requestedAmount: revFinancial ? computeItemsTotal(revItems) : null,
+              requestedAmount: revFinancial ? revisedItemsTotal : null,
               budgetHead: revFinancial ? revBudgetHead.trim() || null : null,
               expenseCategory: revFinancial
                 ? revExpenseCategory.trim() || null
                 : null,
+              expensePurpose: revFinancial
+                ? revExpensePurpose.trim() || null
+                : null,
+              payeeName: revFinancial ? revPayeeName.trim() || null : null,
               budgetStatus: revFinancial ? revBudgetStatus : 'NOT_APPLICABLE',
               fundTransferDetails:
                 revFinancial && revIncludeFundTransfer
@@ -632,6 +645,30 @@ export function WorkflowActionModal({
             )}
           </div>
         )}
+
+        {/* Purpose & Payee Context (for financial review clarity) */}
+        {effectiveFinancial &&
+          ((reviseEnabled ? revExpensePurpose : (hydratedNotesheet?.expensePurpose ?? notesheet?.expensePurpose)) ||
+            (reviseEnabled ? revPayeeName : (hydratedNotesheet?.payeeName ?? notesheet?.payeeName))) && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11.5px] text-slate-700">
+              {(reviseEnabled ? revPayeeName : (hydratedNotesheet?.payeeName ?? notesheet?.payeeName)) && (
+                <div>
+                  <span className="font-semibold text-slate-800">Payee:</span>{' '}
+                  {reviseEnabled
+                    ? revPayeeName
+                    : (hydratedNotesheet?.payeeName ?? notesheet?.payeeName)}
+                </div>
+              )}
+              {(reviseEnabled ? revExpensePurpose : (hydratedNotesheet?.expensePurpose ?? notesheet?.expensePurpose)) && (
+                <div>
+                  <span className="font-semibold text-slate-800">Purpose:</span>{' '}
+                  {reviseEnabled
+                    ? revExpensePurpose
+                    : (hydratedNotesheet?.expensePurpose ?? notesheet?.expensePurpose)}
+                </div>
+              )}
+            </div>
+          )}
 
         {/* Sanctioned / Revised Amount Box */}
         {isVicePresidentFinal && effectiveFinancial && (() => {
@@ -834,8 +871,26 @@ export function WorkflowActionModal({
                         onChangeItems={(nextItems) => {
                           setRevItems(nextItems);
                           if (isVicePresidentFinal && !sanctionedManuallyEdited) {
+                            const nextVal =
+                              nextItems.length > 0
+                                ? computeItemsTotal(nextItems)
+                                : Number(revRequestedAmount || 0) || 0;
+                            setSanctionedAmount(nextVal.toFixed(2));
+                          }
+                        }}
+                        requestedAmount={revRequestedAmount}
+                        onChangeRequestedAmount={(val) => {
+                          setRevRequestedAmount(val);
+                          if (
+                            isVicePresidentFinal &&
+                            !sanctionedManuallyEdited &&
+                            revItems.length === 0
+                          ) {
+                            const numeric = Number(val || 0);
                             setSanctionedAmount(
-                              computeItemsTotal(nextItems).toFixed(2),
+                              Number.isFinite(numeric) && numeric >= 0
+                                ? numeric.toFixed(2)
+                                : '',
                             );
                           }
                         }}
@@ -843,6 +898,10 @@ export function WorkflowActionModal({
                         onChangeBudgetHead={setRevBudgetHead}
                         expenseCategory={revExpenseCategory}
                         onChangeExpenseCategory={setRevExpenseCategory}
+                        expensePurpose={revExpensePurpose}
+                        onChangeExpensePurpose={setRevExpensePurpose}
+                        payeeName={revPayeeName}
+                        onChangePayeeName={setRevPayeeName}
                         budgetStatus={revBudgetStatus}
                         onChangeBudgetStatus={setRevBudgetStatus}
                         includeFundTransfer={revIncludeFundTransfer}

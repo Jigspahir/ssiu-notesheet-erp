@@ -182,6 +182,16 @@ export class UpdateNotesheetDto {
   expenseCategory?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  expensePurpose?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  payeeName?: string | null;
+
+  @IsOptional()
   @IsEnum(BudgetStatus)
   budgetStatus?: BudgetStatus;
 

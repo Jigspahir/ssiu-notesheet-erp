@@ -62,6 +62,8 @@ export interface UpsertNotesheetPayload {
   requestedAmount?: number | null;
   budgetHead?: string | null;
   expenseCategory?: string | null;
+  expensePurpose?: string | null;
+  payeeName?: string | null;
   budgetStatus?: BudgetStatus;
   fundTransferDetails?: FundTransferDetails | null;
   items?: Array<{
@@ -92,9 +94,16 @@ export interface ApproverRevisionPayload {
   requestedAmount?: number | null;
   budgetHead?: string | null;
   expenseCategory?: string | null;
+  expensePurpose?: string | null;
+  payeeName?: string | null;
   budgetStatus?: BudgetStatus;
   fundTransferDetails?: FundTransferDetails | null;
   items?: UpsertNotesheetPayload['items'];
+}
+
+export interface RecordPaymentPayload {
+  paymentReference: string;
+  remarks?: string;
 }
 
 export interface WorkflowActionPayload {
@@ -162,6 +171,16 @@ export const notesheetsApi = {
       body: roInwardNumber?.trim()
         ? { roInwardNumber: roInwardNumber.trim() }
         : {},
+    });
+  },
+
+  recordPayment(
+    id: number,
+    payload: RecordPaymentPayload,
+  ): Promise<Notesheet> {
+    return apiRequest<Notesheet>(`/notesheets/${id}/payment`, {
+      method: 'POST',
+      body: payload,
     });
   },
 

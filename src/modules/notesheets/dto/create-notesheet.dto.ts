@@ -230,6 +230,16 @@ export class CreateNotesheetDto {
   expenseCategory?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  expensePurpose?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  payeeName?: string;
+
+  @IsOptional()
   @IsEnum(BudgetStatus)
   budgetStatus?: BudgetStatus;
 

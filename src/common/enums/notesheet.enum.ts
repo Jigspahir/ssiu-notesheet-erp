@@ -57,6 +57,7 @@ export enum NotesheetAction {
   CANCELLED = 'CANCELLED',
   COMPLETED = 'COMPLETED',
   INWARD_ASSIGNED = 'INWARD_ASSIGNED',
+  PAYMENT_RECORDED = 'PAYMENT_RECORDED',
   COMMENTED = 'COMMENTED',
 }
 
@@ -100,4 +101,10 @@ export enum SequenceType {
 export enum NotesheetRoutingMode {
   STANDARD = 'STANDARD',
   DIRECT_TO_REGISTRAR = 'DIRECT_TO_REGISTRAR',
+}
+
+export enum NotesheetPaymentStatus {
+  NOT_APPLICABLE = 'NOT_APPLICABLE',
+  PENDING_PAYMENT = 'PENDING_PAYMENT',
+  PAID = 'PAID',
 }

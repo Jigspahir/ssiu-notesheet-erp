@@ -76,9 +76,12 @@ interface FormState {
   attachmentUrl: string;
   attachmentTitle: string;
   hasFinancialExpenditure: boolean;
+  requestedAmount: string;
   items: NotesheetItem[];
   budgetHead: string;
   expenseCategory: string;
+  expensePurpose: string;
+  payeeName: string;
   budgetStatus: BudgetStatus;
   includeFundTransfer: boolean;
   fundTransferDetails: FundTransferDetails;
@@ -122,9 +125,12 @@ const createInitialState = (defaultDepartmentId?: number | null): FormState => (
   attachmentUrl: '',
   attachmentTitle: '',
   hasFinancialExpenditure: false,
+  requestedAmount: '',
   items: [],
   budgetHead: '',
   expenseCategory: '',
+  expensePurpose: '',
+  payeeName: '',
   budgetStatus: 'SUBJECT_TO_ALLOCATION',
   includeFundTransfer: false,
   fundTransferDetails: {},
@@ -234,9 +240,12 @@ export function NotesheetFormPage() {
           attachmentUrl: ns.attachmentUrl ?? '',
           attachmentTitle: ns.attachmentTitle ?? '',
           hasFinancialExpenditure: ns.hasFinancialExpenditure,
+          requestedAmount: ns.requestedAmount ?? '',
           items: ns.items ?? [],
           budgetHead: ns.budgetHead ?? '',
           expenseCategory: ns.expenseCategory ?? '',
+          expensePurpose: ns.expensePurpose ?? '',
+          payeeName: ns.payeeName ?? '',
           budgetStatus: ns.budgetStatus,
           includeFundTransfer: hasFundTransferValues(ns.fundTransferDetails),
           fundTransferDetails: ns.fundTransferDetails ?? {},
@@ -401,6 +410,7 @@ export function NotesheetFormPage() {
     const financialValidation = validateNotesheetFinancials({
       hasFinancialExpenditure: form.hasFinancialExpenditure,
       items: form.items,
+      directRequestedAmount: form.requestedAmount,
       includeFundTransfer: form.includeFundTransfer,
       fundTransferDetails: form.fundTransferDetails,
     });
@@ -469,6 +479,13 @@ export function NotesheetFormPage() {
 
   const buildPayload = (submitImmediately: boolean) => {
     const computedTotal = computeItemsTotal(form.items);
+    const directNumeric = Number(form.requestedAmount || 0);
+    const resolvedRequestedAmount =
+      form.items.length > 0
+        ? computedTotal
+        : Number.isFinite(directNumeric) && directNumeric > 0
+          ? directNumeric
+          : 0;
     const normalizedFundTransfer =
       form.hasFinancialExpenditure && form.includeFundTransfer
         ? normalizeFundTransferPayload(form.fundTransferDetails)
@@ -503,12 +520,20 @@ export function NotesheetFormPage() {
         ? form.attachmentTitle.trim() || null
         : null,
       hasFinancialExpenditure: form.hasFinancialExpenditure,
-      requestedAmount: form.hasFinancialExpenditure ? computedTotal : null,
+      requestedAmount: form.hasFinancialExpenditure
+        ? resolvedRequestedAmount
+        : null,
       budgetHead: form.hasFinancialExpenditure
         ? form.budgetHead.trim() || null
         : null,
       expenseCategory: form.hasFinancialExpenditure
         ? form.expenseCategory.trim() || null
+        : null,
+      expensePurpose: form.hasFinancialExpenditure
+        ? form.expensePurpose.trim() || null
+        : null,
+      payeeName: form.hasFinancialExpenditure
+        ? form.payeeName.trim() || null
         : null,
       budgetStatus: form.hasFinancialExpenditure
         ? form.budgetStatus
@@ -1134,6 +1159,11 @@ export function NotesheetFormPage() {
           setForm((p) => ({ ...p, items }));
           setFieldErrors((f) => ({ ...f, items: undefined }));
         }}
+        requestedAmount={form.requestedAmount}
+        onChangeRequestedAmount={(requestedAmount) => {
+          setForm((p) => ({ ...p, requestedAmount }));
+          setFieldErrors((f) => ({ ...f, items: undefined }));
+        }}
         budgetHead={form.budgetHead}
         onChangeBudgetHead={(budgetHead) =>
           setForm((p) => ({ ...p, budgetHead }))
@@ -1141,6 +1171,14 @@ export function NotesheetFormPage() {
         expenseCategory={form.expenseCategory}
         onChangeExpenseCategory={(expenseCategory) =>
           setForm((p) => ({ ...p, expenseCategory }))
+        }
+        expensePurpose={form.expensePurpose}
+        onChangeExpensePurpose={(expensePurpose) =>
+          setForm((p) => ({ ...p, expensePurpose }))
+        }
+        payeeName={form.payeeName}
+        onChangePayeeName={(payeeName) =>
+          setForm((p) => ({ ...p, payeeName }))
         }
         budgetStatus={form.budgetStatus}
         onChangeBudgetStatus={(budgetStatus) =>

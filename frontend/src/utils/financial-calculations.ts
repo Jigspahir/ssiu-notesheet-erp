@@ -125,6 +125,7 @@ export interface FinancialValidationResult {
 export function validateNotesheetFinancials(params: {
   hasFinancialExpenditure: boolean;
   items: readonly NotesheetItem[];
+  directRequestedAmount?: number | string | null;
   includeFundTransfer: boolean;
   fundTransferDetails: FundTransferDetails;
 }): FinancialValidationResult {
@@ -139,9 +140,17 @@ export function validateNotesheetFinancials(params: {
       : Boolean(item.itemDescription?.trim()),
   );
 
-  if (validItems.length === 0) {
+  const directNumeric = Number(params.directRequestedAmount ?? 0);
+  if (
+    params.directRequestedAmount !== undefined &&
+    params.directRequestedAmount !== null &&
+    String(params.directRequestedAmount).trim() !== '' &&
+    (!Number.isFinite(directNumeric) || directNumeric < 0)
+  ) {
+    result.itemsError = 'Requested amount cannot be negative.';
+  } else if (validItems.length === 0 && !(directNumeric > 0)) {
     result.itemsError =
-      'Add at least one General Item or Expert / Remuneration + TA row.';
+      'Add at least one General Item / Expert + TA row OR enter a Requested Amount > 0.';
   } else {
     for (const item of validItems) {
       if (item.itemType === 'EXPERT_TA') {

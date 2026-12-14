@@ -37,7 +37,11 @@ import type {
   NotesheetVerificationSummary,
   VerificationApprovalBlock,
 } from '../../../types/notesheet.types';
-import { formatCurrencyINR, formatDateTime } from '../../../utils/formatters';
+import {
+  formatCurrencyINR,
+  formatDateTime,
+  numberToIndianWords,
+} from '../../../utils/formatters';
 import { notesheetsApi } from '../api/notesheets.api';
 
 const BUDGET_STATUS_LABEL_MAP: Record<BudgetStatus, string> =
@@ -83,7 +87,7 @@ export function NotesheetVerifyPage() {
   const { code: routeCode } = useParams<{ code: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const activeCode = (searchParams.get('code') ?? routeCode ?? '').trim();
@@ -95,6 +99,11 @@ export function NotesheetVerifyPage() {
   );
   const [loading, setLoading] = useState(Boolean(activeCode));
   const [error, setError] = useState<string | null>(null);
+  const [paymentRefInput, setPaymentRefInput] = useState('');
+  const [paymentNotesInput, setPaymentNotesInput] = useState('');
+  const [recordingPayment, setRecordingPayment] = useState(false);
+  const [paymentActionError, setPaymentActionError] = useState<string | null>(null);
+  const [paymentSuccessMsg, setPaymentSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setQueryCode(activeCode);
@@ -109,6 +118,8 @@ export function NotesheetVerifyPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setPaymentActionError(null);
+    setPaymentSuccessMsg(null);
 
     notesheetsApi
       .verifyByCode(activeCode)
@@ -582,22 +593,193 @@ export function NotesheetVerifyPage() {
                       : 'Pending VP Sanction'}
                   </strong>
                   <span className="mt-0.5 block text-[10.5px] font-medium text-slate-600">
-                    {result.financialVerification.isLocked
-                      ? 'Locked by Vice President'
+                    {result.financialVerification.isLocked &&
+                    result.financialVerification.finalSanctionedAmount !== null
+                      ? numberToIndianWords(
+                          result.financialVerification.finalSanctionedAmount,
+                        )
                       : 'Unlocked until VP sanction'}
                   </span>
                 </div>
 
                 <div className="rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2">
                   <span className="block text-[10.5px] font-medium text-slate-500">
-                    Budget Status
+                    Accounts Payment Status
                   </span>
-                  <strong className="mt-0.5 block text-xs font-semibold text-slate-900">
-                    {BUDGET_STATUS_LABEL_MAP[
-                      result.financialVerification.budgetStatus
-                    ] ?? result.financialVerification.budgetStatus}
-                  </strong>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {result.financialVerification.paymentStatus === 'PAID' ? (
+                      <Badge tone="emerald" size="xs" rounded="md">
+                        Paid
+                      </Badge>
+                    ) : result.financialVerification.paymentStatus ===
+                      'PENDING_PAYMENT' ? (
+                      <Badge tone="amber" size="xs" rounded="md">
+                        Pending Payment
+                      </Badge>
+                    ) : (
+                      <Badge tone="slate" size="xs" rounded="md">
+                        {result.financialVerification.isFinalSanctioned
+                          ? 'Not Recorded'
+                          : 'Awaiting Sanction'}
+                      </Badge>
+                    )}
+                  </div>
+                  {result.financialVerification.paymentStatus === 'PAID' &&
+                    result.financialVerification.paymentReference && (
+                      <span className="mt-1 block font-mono text-[10.5px] font-semibold text-emerald-800">
+                        Ref: {result.financialVerification.paymentReference}
+                      </span>
+                    )}
+                  {result.financialVerification.paidAt && (
+                    <span className="mt-0.5 block text-[10px] text-slate-500">
+                      {formatDateTime(result.financialVerification.paidAt)}
+                      {result.financialVerification.paidByName
+                        ? ` · ${result.financialVerification.paidByName}`
+                        : ''}
+                    </span>
+                  )}
                 </div>
+
+                <div className="sm:col-span-2 lg:col-span-4">
+                  <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="sm:col-span-2">
+                      <span className="block text-[10.5px] font-medium text-slate-500">
+                        Expense Purpose (What &amp; Why)
+                      </span>
+                      <strong className="mt-0.5 block text-slate-900">
+                        {result.financialVerification.expensePurpose || '—'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10.5px] font-medium text-slate-500">
+                        Budget Head / Category
+                      </span>
+                      <strong className="mt-0.5 block text-slate-900">
+                        {result.financialVerification.budgetHead || '—'}
+                        {result.financialVerification.expenseCategory
+                          ? ` · ${result.financialVerification.expenseCategory}`
+                          : ''}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10.5px] font-medium text-slate-500">
+                        Payee / Beneficiary
+                      </span>
+                      <strong className="mt-0.5 block text-slate-900">
+                        {result.financialVerification.payeeName || '—'}
+                      </strong>
+                      <span className="mt-0.5 block text-[10px] text-slate-500">
+                        Budget:{' '}
+                        {BUDGET_STATUS_LABEL_MAP[
+                          result.financialVerification.budgetStatus
+                        ] ?? result.financialVerification.budgetStatus}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {user &&
+                  (user.role === 'ACCOUNTS' || user.role === 'ADMIN') &&
+                  result.notesheetId &&
+                  result.financialVerification.isFinalSanctioned &&
+                  result.financialVerification.paymentStatus !== 'PAID' && (
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <div className="rounded-md border border-emerald-200 bg-emerald-50/50 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-emerald-950">
+                            Accounts Payment Disbursement
+                          </span>
+                          <Link
+                            to={`/notesheets/${result.notesheetId}`}
+                            className="text-[11px] font-semibold text-blue-700 hover:underline"
+                          >
+                            Open Full Notesheet &rarr;
+                          </Link>
+                        </div>
+                        <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <input
+                            type="text"
+                            maxLength={150}
+                            value={paymentRefInput}
+                            onChange={(e) => {
+                              setPaymentRefInput(e.target.value);
+                              setPaymentActionError(null);
+                            }}
+                            placeholder="Voucher / UTR / Cheque Reference *"
+                            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-emerald-600 focus:outline-none sm:w-64"
+                          />
+                          <input
+                            type="text"
+                            maxLength={500}
+                            value={paymentNotesInput}
+                            onChange={(e) => setPaymentNotesInput(e.target.value)}
+                            placeholder="Disbursement remarks (optional)"
+                            className="w-full flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-emerald-600 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={recordingPayment}
+                            onClick={async () => {
+                              if (!result.notesheetId) return;
+                              if (!paymentRefInput.trim()) {
+                                setPaymentActionError(
+                                  'Enter Voucher / UTR Reference before marking as paid.',
+                                );
+                                return;
+                              }
+                              setRecordingPayment(true);
+                              setPaymentActionError(null);
+                              setPaymentSuccessMsg(null);
+                              try {
+                                await notesheetsApi.recordPayment(
+                                  result.notesheetId,
+                                  {
+                                    paymentReference: paymentRefInput.trim(),
+                                    remarks:
+                                      paymentNotesInput.trim() || undefined,
+                                  },
+                                );
+                                const refreshed =
+                                  await notesheetsApi.verifyByCode(activeCode);
+                                setResult(refreshed);
+                                setPaymentRefInput('');
+                                setPaymentNotesInput('');
+                                setPaymentSuccessMsg(
+                                  'Payment disbursement recorded successfully.',
+                                );
+                              } catch (err) {
+                                setPaymentActionError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Failed to record payment',
+                                );
+                              } finally {
+                                setRecordingPayment(false);
+                              }
+                            }}
+                            className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {recordingPayment
+                              ? 'Recording...'
+                              : 'Mark as Paid (Accounts)'}
+                          </button>
+                        </div>
+                        {paymentActionError && (
+                          <p className="mt-1.5 text-[11px] font-medium text-rose-700">
+                            {paymentActionError}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                {paymentSuccessMsg && (
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
+                      {paymentSuccessMsg}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

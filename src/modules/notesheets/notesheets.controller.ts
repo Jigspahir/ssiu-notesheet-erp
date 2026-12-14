@@ -33,6 +33,7 @@ import {
   CreateLinkAttachmentDto,
   CreateNotesheetDto,
   ListNotesheetsQueryDto,
+  RecordPaymentDto,
   RecordRoInwardDto,
   UpdateNotesheetDto,
   UploadAttachmentsMetaDto,
@@ -56,6 +57,7 @@ import {
   RoleCode.RO_OFFICE,
   RoleCode.VICE_PRESIDENT,
   RoleCode.ACADEMIC_HEAD,
+  RoleCode.ACCOUNTS,
   RoleCode.ADMIN,
 )
 export class NotesheetsController {
@@ -249,6 +251,24 @@ export class NotesheetsController {
     @Req() req: Request,
   ): Promise<Notesheet> {
     return this.notesheetsService.recordRoInward(
+      id,
+      dto,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/payment')
+  @Roles(RoleCode.ACCOUNTS, RoleCode.ADMIN)
+  recordPayment(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RecordPaymentDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<Notesheet> {
+    return this.notesheetsService.recordPayment(
       id,
       dto,
       user,

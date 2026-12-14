@@ -92,4 +92,12 @@ export const ROLE_DEFINITIONS: readonly RoleMetadata[] = [
     hierarchyLevel: 6,
     isSystem: true,
   },
+  {
+    code: RoleCode.ACCOUNTS,
+    name: 'Accounts Department',
+    description:
+      'Financial verification and payment disbursement across approved notesheets',
+    hierarchyLevel: 7,
+    isSystem: true,
+  },
 ] as const;

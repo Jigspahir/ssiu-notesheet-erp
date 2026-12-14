@@ -21,6 +21,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   RO_OFFICE: 'Registrar Office (R.O)',
   VICE_PRESIDENT: 'Vice President (Final Sanction)',
   ACADEMIC_HEAD: 'Academic Head (Supervision)',
+  ACCOUNTS: 'Accounts Department',
 };
 
 export const WORKFLOW_CHAIN: readonly RoleCode[] = [
@@ -144,6 +145,7 @@ export const HISTORY_ACTION_LABELS: Record<
   CANCELLED: { label: 'Cancelled', tone: 'slate' },
   COMPLETED: { label: 'Completed', tone: 'emerald' },
   INWARD_ASSIGNED: { label: 'R.O Inward Assigned', tone: 'purple' },
+  PAYMENT_RECORDED: { label: 'Payment Recorded (Accounts)', tone: 'emerald' },
   COMMENTED: { label: 'Commented', tone: 'slate' },
 };
 

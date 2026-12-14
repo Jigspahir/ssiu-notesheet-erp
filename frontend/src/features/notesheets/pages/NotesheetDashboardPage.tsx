@@ -52,6 +52,8 @@ const ROLE_DASHBOARD_SUBTITLES: Record<RoleCode, string> = {
     'Review R.O-verified proposals across all departments and grant final executive sanction.',
   ACADEMIC_HEAD:
     'Supervise academic institutes and departments, track notesheets, and review academic activity.',
+  ACCOUNTS:
+    'Verify sanctioned financial notesheets, review payment purposes, and record payment disbursement.',
   ADMIN:
     'Monitor university-wide notesheet workflows, departmental queues, and document verification activity.',
 };
@@ -63,6 +65,7 @@ const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
   RO_OFFICE: 'Awaiting R.O inward & forwarding',
   VICE_PRESIDENT: 'Ready for final VP sanction',
   ACADEMIC_HEAD: 'Academic oversight queue',
+  ACCOUNTS: 'Accounts disbursement queue',
   ADMIN: 'Assigned to admin queue',
 };
 

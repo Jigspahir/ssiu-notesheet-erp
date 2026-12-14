@@ -1394,7 +1394,20 @@ export class NotesheetPdfService {
     if (notesheet.expenseCategory?.trim()) {
       metaParts.push(`Category: ${notesheet.expenseCategory.trim()}`);
     }
+    if (notesheet.payeeName?.trim()) {
+      metaParts.push(`Payee: ${notesheet.payeeName.trim()}`);
+    }
     metaParts.push(`Budget Status: ${budgetStatusText}`);
+    if (notesheet.paymentStatus && notesheet.paymentStatus !== 'NOT_APPLICABLE') {
+      metaParts.push(
+        notesheet.paymentStatus === 'PAID'
+          ? `Payment: PAID${notesheet.paymentReference ? ` (${notesheet.paymentReference})` : ''}`
+          : 'Payment: PENDING PAYMENT',
+      );
+    }
+    if (notesheet.expensePurpose?.trim()) {
+      metaParts.push(`Purpose: ${notesheet.expensePurpose.trim()}`);
+    }
     const metaLine = metaParts.join('   |   ');
     const wordsLine = `${wordsLabel} ${numberToIndianWords(amountForWords)}`;
     const stripTextH = Math.ceil(

@@ -822,10 +822,31 @@ export function NotesheetPrintPage() {
                                           {notesheet.expenseCategory.trim()}
                                         </span>
                                       )}
+                                      {notesheet.payeeName?.trim() && (
+                                        <span>
+                                          <strong>Payee:</strong>{' '}
+                                          {notesheet.payeeName.trim()}
+                                        </span>
+                                      )}
                                       <span>
                                         <strong>Budget Status:</strong>{' '}
                                         {budgetStatusLabel}
                                       </span>
+                                      {notesheet.paymentStatus &&
+                                        notesheet.paymentStatus !== 'NOT_APPLICABLE' && (
+                                          <span>
+                                            <strong>Payment:</strong>{' '}
+                                            {notesheet.paymentStatus === 'PAID'
+                                              ? `PAID${notesheet.paymentReference ? ` (${notesheet.paymentReference})` : ''}`
+                                              : 'PENDING PAYMENT'}
+                                          </span>
+                                        )}
+                                      {notesheet.expensePurpose?.trim() && (
+                                        <span>
+                                          <strong>Purpose:</strong>{' '}
+                                          {notesheet.expensePurpose.trim()}
+                                        </span>
+                                      )}
                                     </span>
                                   </div>
                                 );

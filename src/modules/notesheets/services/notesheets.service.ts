@@ -19,6 +19,7 @@ import {
   DepartmentType,
   NotesheetAction,
   NotesheetItemType,
+  NotesheetPaymentStatus,
   NotesheetPriority,
   NotesheetRoutingMode,
   NotesheetStatus,
@@ -54,6 +55,7 @@ import {
   CreateNotesheetItemDto,
   FundTransferDetailsDto,
   ListNotesheetsQueryDto,
+  RecordPaymentDto,
   RecordRoInwardDto,
   UpdateNotesheetDto,
   WorkflowActionDto,
@@ -110,12 +112,22 @@ export interface VerificationFinancialSummary {
   isFinalSanctioned: boolean;
   isLocked: boolean;
   originalRequestedAmount: number | null;
+  requestedAmount: number | null;
   hasRevisedAmount: boolean;
   revisedAmount: number | null;
   revisedByRole: RoleCode | null;
   revisedVersion: number | null;
   finalSanctionedAmount: number | null;
+  approvedAmount: number | null;
   budgetStatus: BudgetStatus;
+  budgetHead: string | null;
+  expenseCategory: string | null;
+  expensePurpose: string | null;
+  payeeName: string | null;
+  paymentStatus: NotesheetPaymentStatus;
+  paymentReference: string | null;
+  paidAt: Date | null;
+  paidByName: string | null;
 }
 
 export interface VerificationMilestone {
@@ -132,6 +144,7 @@ export interface VerificationMilestone {
 
 export interface NotesheetVerificationSummary {
   verified: true;
+  notesheetId: number | null;
   verificationCode: string;
   outwardNumber: string | null;
   inwardNumber: string | null;
@@ -310,9 +323,14 @@ export class NotesheetsService {
           expenseCategory: hasFinancial
             ? (dto.expenseCategory?.trim() ?? null)
             : null,
+          expensePurpose: hasFinancial
+            ? (dto.expensePurpose?.trim() || null)
+            : null,
+          payeeName: hasFinancial ? (dto.payeeName?.trim() || null) : null,
           budgetStatus: hasFinancial
             ? (dto.budgetStatus ?? BudgetStatus.SUBJECT_TO_ALLOCATION)
             : BudgetStatus.NOT_APPLICABLE,
+          paymentStatus: NotesheetPaymentStatus.NOT_APPLICABLE,
           fundTransferDetails: hasFinancial
             ? this.normalizeFundTransferDetails(dto.fundTransferDetails)
             : null,
@@ -689,6 +707,7 @@ export class NotesheetsService {
         targetUnit: true,
         initiatorUser: { role: true },
         coInitiatorUser: { role: true },
+        paidByUser: { role: true },
         relatedNotesheet: true,
         items: true,
         attachments: { uploadedByUser: true },
@@ -761,6 +780,7 @@ export class NotesheetsService {
       .innerJoinAndSelect('notesheet.department', 'department')
       .innerJoinAndSelect('notesheet.initiatorUser', 'initiatorUser')
       .leftJoinAndSelect('initiatorUser.role', 'initiatorRole')
+      .leftJoinAndSelect('notesheet.paidByUser', 'paidByUser')
       .leftJoinAndSelect('notesheet.history', 'history')
       .leftJoinAndSelect('history.actedByUser', 'actedByUser')
       .where(
@@ -836,6 +856,10 @@ export class NotesheetsService {
     );
 
     const cmp = buildFinancialComparisonSummary(notesheet);
+    const requestedNumeric =
+      notesheet.requestedAmount !== null && notesheet.requestedAmount !== undefined
+        ? Number(notesheet.requestedAmount)
+        : cmp.originalRequestedAmount;
     const financialVerification: VerificationFinancialSummary = {
       hasFinancialExpenditure: notesheet.hasFinancialExpenditure,
       isProtected: hideSensitiveMetadata && notesheet.hasFinancialExpenditure,
@@ -844,6 +868,7 @@ export class NotesheetsService {
       originalRequestedAmount: hideSensitiveMetadata
         ? null
         : cmp.originalRequestedAmount,
+      requestedAmount: hideSensitiveMetadata ? null : requestedNumeric,
       hasRevisedAmount: hideSensitiveMetadata ? false : cmp.hasRevisedAmount,
       revisedAmount: hideSensitiveMetadata ? null : cmp.revisedAmount,
       revisedByRole: hideSensitiveMetadata ? null : cmp.revisedByRole,
@@ -851,7 +876,26 @@ export class NotesheetsService {
       finalSanctionedAmount: hideSensitiveMetadata
         ? null
         : cmp.finalSanctionedAmount,
+      approvedAmount: hideSensitiveMetadata ? null : cmp.finalSanctionedAmount,
       budgetStatus: notesheet.budgetStatus,
+      budgetHead: hideSensitiveMetadata ? null : (notesheet.budgetHead ?? null),
+      expenseCategory: hideSensitiveMetadata
+        ? null
+        : (notesheet.expenseCategory ?? null),
+      expensePurpose: hideSensitiveMetadata
+        ? null
+        : (notesheet.expensePurpose ?? null),
+      payeeName: hideSensitiveMetadata ? null : (notesheet.payeeName ?? null),
+      paymentStatus: notesheet.hasFinancialExpenditure
+        ? notesheet.paymentStatus
+        : NotesheetPaymentStatus.NOT_APPLICABLE,
+      paymentReference: hideSensitiveMetadata
+        ? null
+        : (notesheet.paymentReference ?? null),
+      paidAt: hideSensitiveMetadata ? null : (notesheet.paidAt ?? null),
+      paidByName: hideSensitiveMetadata
+        ? null
+        : (notesheet.paidByUser?.fullName ?? null),
     };
 
     const milestones: VerificationMilestone[] = [];
@@ -867,7 +911,8 @@ export class NotesheetsService {
         entry.action === NotesheetAction.RETURNED_FOR_REVISION ||
         entry.action === NotesheetAction.REJECTED ||
         entry.action === NotesheetAction.HELD ||
-        entry.action === NotesheetAction.RESUBMITTED;
+        entry.action === NotesheetAction.RESUBMITTED ||
+        entry.action === NotesheetAction.PAYMENT_RECORDED;
 
       if (!isKeyAction) {
         continue;
@@ -885,6 +930,8 @@ export class NotesheetsService {
           summaryText = `Revised at v${entry.version} (Protected details)`;
         } else if (entry.action === NotesheetAction.RESUBMITTED) {
           summaryText = `Resubmitted as v${entry.version}`;
+        } else if (entry.action === NotesheetAction.PAYMENT_RECORDED) {
+          summaryText = 'Payment disbursement recorded by Accounts';
         } else if (entry.action === NotesheetAction.RETURNED_FOR_REVISION) {
           summaryText = 'Returned 1 step back for revision';
         } else if (entry.action === NotesheetAction.REJECTED) {
@@ -907,6 +954,8 @@ export class NotesheetsService {
             : (entry.remarks ?? 'R.O Inward assigned');
         } else if (entry.action === NotesheetAction.RESUBMITTED) {
           summaryText = `Resubmitted revised notesheet (v${entry.version})`;
+        } else if (entry.action === NotesheetAction.PAYMENT_RECORDED) {
+          summaryText = entry.remarks?.trim() || 'Payment disbursed by Accounts';
         } else {
           const cleanRem = entry.remarks?.trim();
           const isPlaceholder =
@@ -937,6 +986,7 @@ export class NotesheetsService {
 
     return {
       verified: true,
+      notesheetId: isAuthorizedTenantMember ? notesheet.id : null,
       verificationCode:
         notesheet.verificationCode ?? notesheet.outwardNumber ?? normalized,
       outwardNumber: notesheet.outwardNumber,
@@ -1147,6 +1197,12 @@ export class NotesheetsService {
       if (dto.expenseCategory !== undefined) {
         notesheet.expenseCategory = dto.expenseCategory?.trim() ?? null;
       }
+      if (dto.expensePurpose !== undefined) {
+        notesheet.expensePurpose = dto.expensePurpose?.trim() || null;
+      }
+      if (dto.payeeName !== undefined) {
+        notesheet.payeeName = dto.payeeName?.trim() || null;
+      }
       if (dto.budgetStatus !== undefined) {
         notesheet.budgetStatus = dto.budgetStatus;
       }
@@ -1160,7 +1216,10 @@ export class NotesheetsService {
         notesheet.requestedAmount = null;
         notesheet.budgetHead = null;
         notesheet.expenseCategory = null;
+        notesheet.expensePurpose = null;
+        notesheet.payeeName = null;
         notesheet.budgetStatus = BudgetStatus.NOT_APPLICABLE;
+        notesheet.paymentStatus = NotesheetPaymentStatus.NOT_APPLICABLE;
         notesheet.fundTransferDetails = null;
       } else {
         if (dto.fundTransferDetails !== undefined) {
@@ -1529,6 +1588,9 @@ export class NotesheetsService {
             notesheet.sanctionedAmount = notesheet.requestedAmount;
           }
           notesheet.budgetStatus = BudgetStatus.APPROVED;
+          notesheet.paymentStatus = NotesheetPaymentStatus.PENDING_PAYMENT;
+        } else {
+          notesheet.paymentStatus = NotesheetPaymentStatus.NOT_APPLICABLE;
         }
       }
 
@@ -1668,6 +1730,19 @@ export class NotesheetsService {
         message: `"${updated.subject}" is approved and routed to R.O Office for follow-up.`,
         targetUrl,
       });
+      if (updated.hasFinancialExpenditure) {
+        await this.notificationsService.notifyNotesheetStepRecipients({
+          universityId: updated.universityId,
+          targetRole: RoleCode.ACCOUNTS,
+          departmentId: updated.departmentId,
+          instituteId: updated.instituteId,
+          excludeUserId: actor.userId,
+          type: 'NOTESHEET_PAYMENT_PENDING',
+          title: `Payment Verification Ready (${refLabel})`,
+          message: `"${updated.subject}" was sanctioned${updated.sanctionedAmount ? ` for Rs. ${Number(updated.sanctionedAmount).toLocaleString('en-IN')}` : ''} and is awaiting Accounts disbursement.`,
+          targetUrl: `/verify?code=${encodeURIComponent(updated.inwardNumber ?? updated.outwardNumber ?? String(updated.id))}`,
+        });
+      }
     } else {
       if (updated.currentStepRole) {
         await this.notificationsService.notifyNotesheetStepRecipients({
@@ -1765,6 +1840,142 @@ export class NotesheetsService {
       prefix: `${prefixCode}-NOTESHEET`,
       actorUserId,
     });
+  }
+
+  async recordPayment(
+    id: number,
+    dto: RecordPaymentDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<Notesheet> {
+    if (
+      actor.role !== RoleCode.ACCOUNTS &&
+      actor.role !== RoleCode.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Only Accounts Department (ACCOUNTS) or System Admin can record payment disbursement',
+      );
+    }
+
+    const cleanReference = dto.paymentReference.trim();
+    if (!cleanReference) {
+      throw new BadRequestException(
+        'Payment / Voucher / UTR reference is required',
+      );
+    }
+
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const notesheet = await this.lockAndVerifyNotesheet(
+        manager,
+        id,
+        scope,
+        actor,
+      );
+
+      if (!notesheet.hasFinancialExpenditure) {
+        throw new BadRequestException(
+          'Payment tracking is only applicable to financial notesheets',
+        );
+      }
+
+      if (
+        notesheet.status !== NotesheetStatus.APPROVED &&
+        notesheet.status !== NotesheetStatus.COMPLETED
+      ) {
+        throw new BadRequestException(
+          'Payment can only be recorded after Vice President final approval & sanction',
+        );
+      }
+
+      if (notesheet.paymentStatus === NotesheetPaymentStatus.PAID) {
+        throw new BadRequestException(
+          `Duplicate payment blocked: payment has already been recorded${notesheet.paymentReference ? ` (Ref: ${notesheet.paymentReference})` : ''}`,
+        );
+      }
+
+      const oldValues = {
+        paymentStatus: notesheet.paymentStatus,
+        paymentReference: notesheet.paymentReference,
+        paidAt: notesheet.paidAt,
+        paidByUserId: notesheet.paidByUserId,
+      };
+
+      const paidAt = new Date();
+      notesheet.paymentStatus = NotesheetPaymentStatus.PAID;
+      notesheet.paymentReference = cleanReference;
+      notesheet.paidAt = paidAt;
+      notesheet.paidByUserId = actor.userId;
+
+      await manager.getRepository(Notesheet).save(notesheet);
+
+      const noteRemarks = dto.remarks?.trim()
+        ? `Payment recorded (Ref: ${cleanReference}) — ${dto.remarks.trim()}`
+        : `Payment disbursed and verified (Voucher / UTR Ref: ${cleanReference})`;
+
+      await this.recordHistory(manager, {
+        universityId: notesheet.universityId,
+        notesheetId: notesheet.id,
+        action: NotesheetAction.PAYMENT_RECORDED,
+        fromRole: actor.role,
+        toRole: notesheet.currentStepRole ?? RoleCode.RO_OFFICE,
+        version: notesheet.version,
+        remarks: noteRemarks,
+        changeSummary: {
+          previousVersion: notesheet.version,
+          newVersion: notesheet.version,
+          changedFields: [
+            {
+              field: 'paymentStatus',
+              label: 'Payment Status',
+              before: oldValues.paymentStatus,
+              after: `PAID (Ref: ${cleanReference})`,
+            },
+          ],
+        },
+        actedBy: actor.userId,
+      });
+
+      await this.auditService.log(
+        {
+          universityId: notesheet.universityId,
+          userId: actor.userId,
+          action: AuditAction.UPDATE,
+          tableName: TABLE_NAMES.NOTESHEETS,
+          recordId: notesheet.id,
+          oldValues,
+          newValues: {
+            paymentStatus: NotesheetPaymentStatus.PAID,
+            paymentReference: cleanReference,
+            paidAt: paidAt.toISOString(),
+            paidByUserId: actor.userId,
+            actorRole: actor.role,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+
+      return notesheet;
+    });
+
+    const proposerIds = [
+      updated.initiatorUserId,
+      ...(updated.coInitiatorUserId ? [updated.coInitiatorUserId] : []),
+    ];
+    const refLabel = updated.outwardNumber ?? `#${updated.id}`;
+    await this.notificationsService.notifyUsers({
+      universityId: updated.universityId,
+      userIds: proposerIds,
+      excludeUserId: actor.userId,
+      type: 'NOTESHEET_PAID',
+      title: `Payment Completed (${refLabel})`,
+      message: `Accounts Department recorded payment for "${updated.subject}" (Ref: ${cleanReference}).`,
+      targetUrl: `/notesheets/${updated.id}`,
+    });
+
+    return this.findOne(id, scope, actor);
   }
 
   async recordRoInward(

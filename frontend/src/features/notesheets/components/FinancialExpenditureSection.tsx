@@ -30,10 +30,16 @@ interface FinancialExpenditureSectionProps {
   onToggleFinancial: (enabled: boolean) => void;
   items: NotesheetItem[];
   onChangeItems: (items: NotesheetItem[]) => void;
+  requestedAmount?: string;
+  onChangeRequestedAmount?: (value: string) => void;
   budgetHead: string;
   onChangeBudgetHead: (value: string) => void;
   expenseCategory: string;
   onChangeExpenseCategory: (value: string) => void;
+  expensePurpose?: string;
+  onChangeExpensePurpose?: (value: string) => void;
+  payeeName?: string;
+  onChangePayeeName?: (value: string) => void;
   budgetStatus: BudgetStatus;
   onChangeBudgetStatus: (value: BudgetStatus) => void;
   includeFundTransfer: boolean;
@@ -55,10 +61,16 @@ export function FinancialExpenditureSection({
   onToggleFinancial,
   items,
   onChangeItems,
+  requestedAmount = '',
+  onChangeRequestedAmount,
   budgetHead,
   onChangeBudgetHead,
   expenseCategory,
   onChangeExpenseCategory,
+  expensePurpose = '',
+  onChangeExpensePurpose,
+  payeeName = '',
+  onChangePayeeName,
   budgetStatus,
   onChangeBudgetStatus,
   includeFundTransfer,
@@ -72,7 +84,11 @@ export function FinancialExpenditureSection({
   fundTransferError,
 }: FinancialExpenditureSectionProps) {
   const breakdown = computeFinancialBreakdown(items);
-  const totalAmount = breakdown.grandTotal;
+  const directNumeric = Number(requestedAmount || 0);
+  const effectiveDirectAmount =
+    Number.isFinite(directNumeric) && directNumeric > 0 ? directNumeric : 0;
+  const totalAmount =
+    items.length > 0 ? breakdown.grandTotal : effectiveDirectAmount;
 
   const indexedRows = items.map((row, idx) => ({ row, idx }));
   const generalRows = indexedRows.filter(
@@ -235,6 +251,36 @@ export function FinancialExpenditureSection({
               )}
             </div>
           </div>
+
+          {items.length === 0 && onChangeRequestedAmount && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex-1">
+                  <label className="mb-1 block text-[11.5px] font-semibold text-slate-800">
+                    Direct / Lump-Sum Requested Amount (₹)
+                    <span className="ml-1.5 text-[10.5px] font-normal text-slate-500">
+                      (Or add itemized rows above)
+                    </span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={requestedAmount}
+                    onChange={(e) => onChangeRequestedAmount(e.target.value)}
+                    placeholder="e.g. 25000.00"
+                    className="w-full max-w-xs rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold tabular-nums focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                {totalAmount > 0 && (
+                  <p className="text-[11px] font-medium text-emerald-800">
+                    {formatCurrencyINR(totalAmount)} &mdash;{' '}
+                    {numberToIndianWords(totalAmount)}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           {generalRows.length > 0 && (
             <div className={EXCEL_GRID_CLASSES.wrapper}>
@@ -577,6 +623,38 @@ export function FinancialExpenditureSection({
                 ))}
               </select>
             </div>
+
+            {onChangePayeeName && (
+              <div>
+                <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                  Payee / Vendor / Beneficiary (Optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={payeeName}
+                  onChange={(e) => onChangePayeeName(e.target.value)}
+                  placeholder="e.g. Vendor Name, Expert, or Faculty"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {onChangeExpensePurpose && (
+              <div className={onChangePayeeName ? 'md:col-span-2' : 'md:col-span-3'}>
+                <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                  Expense Purpose (What &amp; Why &mdash; Visible on Accounts Verification)
+                </label>
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={expensePurpose}
+                  onChange={(e) => onChangeExpensePurpose(e.target.value)}
+                  placeholder="Clearly state what this payment is for and why it is needed"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
 
           {/* Optional Fund Transfer / Reimbursement & Policy Rate Details */}

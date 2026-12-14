@@ -104,6 +104,16 @@ export class ApproverRevisionDto {
   expenseCategory?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  expensePurpose?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  payeeName?: string | null;
+
+  @IsOptional()
   @IsEnum(BudgetStatus)
   budgetStatus?: BudgetStatus;
 
@@ -167,4 +177,16 @@ export class WorkflowActionDto {
   @ValidateNested()
   @Type(() => ApproverRevisionDto)
   revisions?: ApproverRevisionDto;
+}
+
+export class RecordPaymentDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Payment / Voucher / UTR reference is required' })
+  @MaxLength(150)
+  paymentReference: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  remarks?: string;
 }

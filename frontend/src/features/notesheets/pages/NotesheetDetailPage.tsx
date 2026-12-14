@@ -89,6 +89,10 @@ export function NotesheetDetailPage() {
   const [exportingCombined, setExportingCombined] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [approveModalOpen, setApproveModalOpen] = useState(false);
+  const [paymentRefInput, setPaymentRefInput] = useState('');
+  const [paymentNotesInput, setPaymentNotesInput] = useState('');
+  const [recordingPayment, setRecordingPayment] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   const fetchDetail = useCallback(async () => {
     if (!id) return;
@@ -479,8 +483,15 @@ export function NotesheetDetailPage() {
     !canCreatorResubmit;
   const canEditDraft =
     !isPriorHistoryView && notesheet.status === 'DRAFT' && isInitiator;
+  const canRecordPayment =
+    !isPriorHistoryView &&
+    Boolean(user && (user.role === 'ACCOUNTS' || user.role === 'ADMIN')) &&
+    notesheet.hasFinancialExpenditure &&
+    (notesheet.status === 'APPROVED' || notesheet.status === 'COMPLETED') &&
+    notesheet.paymentStatus !== 'PAID';
   const hasActionPanel =
-    !isPriorHistoryView && (canEditDraft || canCreatorResubmit || canReviewerAct);
+    !isPriorHistoryView &&
+    (canEditDraft || canCreatorResubmit || canReviewerAct || canRecordPayment);
   const verifyReady = Boolean(notesheet.verificationCode || notesheet.outwardNumber);
 
   return (
@@ -1018,7 +1029,7 @@ export function NotesheetDetailPage() {
                       );
                     })()}
 
-                    <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11.5px] sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11.5px] sm:grid-cols-2 lg:grid-cols-4">
                       <div>
                         <span className="text-slate-500">Budget Head:</span>{' '}
                         <strong className="block text-slate-900">
@@ -1034,11 +1045,67 @@ export function NotesheetDetailPage() {
                         </strong>
                       </div>
                       <div>
+                        <span className="text-slate-500">
+                          Payee / Beneficiary:
+                        </span>{' '}
+                        <strong className="block text-slate-900">
+                          {notesheet.payeeName || '—'}
+                        </strong>
+                      </div>
+                      <div>
                         <span className="text-slate-500">Budget Status:</span>{' '}
                         <strong className="block text-slate-900">
                           {budgetStatusLabel}
                         </strong>
                       </div>
+                      {notesheet.expensePurpose && (
+                        <div className="sm:col-span-2 lg:col-span-3">
+                          <span className="text-slate-500">
+                            Expense Purpose (What &amp; Why):
+                          </span>{' '}
+                          <strong className="block text-slate-900">
+                            {notesheet.expensePurpose}
+                          </strong>
+                        </div>
+                      )}
+                      {notesheet.paymentStatus &&
+                        notesheet.paymentStatus !== 'NOT_APPLICABLE' && (
+                          <div
+                            className={
+                              notesheet.expensePurpose
+                                ? ''
+                                : 'sm:col-span-2 lg:col-span-4'
+                            }
+                          >
+                            <span className="text-slate-500">
+                              Accounts Payment Status:
+                            </span>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              {notesheet.paymentStatus === 'PAID' ? (
+                                <Badge tone="emerald" size="xs" rounded="md">
+                                  Paid
+                                </Badge>
+                              ) : (
+                                <Badge tone="amber" size="xs" rounded="md">
+                                  Pending Payment
+                                </Badge>
+                              )}
+                              {notesheet.paymentReference && (
+                                <span className="font-mono text-[11px] font-semibold text-emerald-800">
+                                  Ref: {notesheet.paymentReference}
+                                </span>
+                              )}
+                            </div>
+                            {notesheet.paidAt && (
+                              <span className="mt-0.5 block text-[10.5px] text-slate-500">
+                                {formatDateTime(notesheet.paidAt)}
+                                {notesheet.paidByUser?.fullName
+                                  ? ` · ${notesheet.paidByUser.fullName}`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                        )}
                     </div>
 
                     {hasFundTransferValues(notesheet.fundTransferDetails) && (
@@ -1611,6 +1678,81 @@ export function NotesheetDetailPage() {
                         )}
                     </div>
                   )}
+                </div>
+              )}
+
+              {canRecordPayment && (
+                <div className="mt-2 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3">
+                  <p className="text-[11px] font-bold tracking-wider text-emerald-900 uppercase">
+                    Accounts Payment Disbursement
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Confirm voucher/UTR details after verifying sanctioned amount and purpose.
+                  </p>
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={paymentRefInput}
+                    onChange={(e) => {
+                      setPaymentRefInput(e.target.value);
+                      setPaymentError(null);
+                    }}
+                    placeholder="Voucher / UTR / Cheque Reference *"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-emerald-600 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={paymentNotesInput}
+                    onChange={(e) => setPaymentNotesInput(e.target.value)}
+                    placeholder="Disbursement remarks (optional)"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-emerald-600 focus:outline-none"
+                  />
+                  {paymentError && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {paymentError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={recordingPayment}
+                    onClick={async () => {
+                      if (!paymentRefInput.trim()) {
+                        setPaymentError(
+                          'Voucher / UTR reference is required to mark as paid.',
+                        );
+                        return;
+                      }
+                      setRecordingPayment(true);
+                      setPaymentError(null);
+                      try {
+                        const updated = await notesheetsApi.recordPayment(
+                          notesheet.id,
+                          {
+                            paymentReference: paymentRefInput.trim(),
+                            remarks: paymentNotesInput.trim() || undefined,
+                          },
+                        );
+                        setNotesheet(updated);
+                        setPaymentRefInput('');
+                        setPaymentNotesInput('');
+                      } catch (err) {
+                        setPaymentError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to record payment',
+                        );
+                      } finally {
+                        setRecordingPayment(false);
+                      }
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {recordingPayment
+                      ? 'Recording Payment...'
+                      : 'Mark as Paid (Accounts)'}
+                  </button>
                 </div>
               )}
             </section>

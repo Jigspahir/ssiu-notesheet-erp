@@ -250,7 +250,10 @@ export async function applyApproverRevisionsAndBuildDiff(params: {
       notesheet.requestedAmount = null;
       notesheet.budgetHead = null;
       notesheet.expenseCategory = null;
+      notesheet.expensePurpose = null;
+      notesheet.payeeName = null;
       notesheet.budgetStatus = BudgetStatus.NOT_APPLICABLE;
+      notesheet.paymentStatus = 'NOT_APPLICABLE' as any;
       notesheet.fundTransferDetails = null;
     } else {
       if (
@@ -278,6 +281,33 @@ export async function applyApproverRevisionsAndBuildDiff(params: {
           after: normalizeStr(revisions.expenseCategory) || '—',
         });
         notesheet.expenseCategory = revisions.expenseCategory?.trim() || null;
+      }
+
+      if (
+        revisions.expensePurpose !== undefined &&
+        normalizeStr(revisions.expensePurpose) !==
+          normalizeStr(notesheet.expensePurpose)
+      ) {
+        changedFields.push({
+          field: 'expensePurpose',
+          label: 'Expense Purpose',
+          before: normalizeStr(notesheet.expensePurpose) || '—',
+          after: normalizeStr(revisions.expensePurpose) || '—',
+        });
+        notesheet.expensePurpose = revisions.expensePurpose?.trim() || null;
+      }
+
+      if (
+        revisions.payeeName !== undefined &&
+        normalizeStr(revisions.payeeName) !== normalizeStr(notesheet.payeeName)
+      ) {
+        changedFields.push({
+          field: 'payeeName',
+          label: 'Payee / Beneficiary',
+          before: normalizeStr(notesheet.payeeName) || '—',
+          after: normalizeStr(revisions.payeeName) || '—',
+        });
+        notesheet.payeeName = revisions.payeeName?.trim() || null;
       }
 
       if (

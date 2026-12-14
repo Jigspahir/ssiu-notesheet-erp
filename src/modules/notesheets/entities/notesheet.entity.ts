@@ -10,6 +10,7 @@ import { DECIMAL_PRECISION, TABLE_NAMES } from '../../../common/constants';
 import { BaseTenantEntity } from '../../../common/entities';
 import {
   BudgetStatus,
+  NotesheetPaymentStatus,
   NotesheetPriority,
   NotesheetRoutingMode,
   NotesheetStatus,
@@ -185,6 +186,12 @@ export class Notesheet extends BaseTenantEntity {
   @Column({ name: 'expense_category', type: 'varchar', length: 150, nullable: true })
   expenseCategory: string | null;
 
+  @Column({ name: 'expense_purpose', type: 'varchar', length: 500, nullable: true })
+  expensePurpose: string | null;
+
+  @Column({ name: 'payee_name', type: 'varchar', length: 200, nullable: true })
+  payeeName: string | null;
+
   @Column({
     name: 'budget_status',
     type: 'enum',
@@ -192,6 +199,28 @@ export class Notesheet extends BaseTenantEntity {
     default: BudgetStatus.NOT_APPLICABLE,
   })
   budgetStatus: BudgetStatus;
+
+  @Index()
+  @Column({
+    name: 'payment_status',
+    type: 'enum',
+    enum: NotesheetPaymentStatus,
+    default: NotesheetPaymentStatus.NOT_APPLICABLE,
+  })
+  paymentStatus: NotesheetPaymentStatus;
+
+  @Column({ name: 'payment_reference', type: 'varchar', length: 150, nullable: true })
+  paymentReference: string | null;
+
+  @Column({ name: 'paid_at', type: 'datetime', nullable: true })
+  paidAt: Date | null;
+
+  @Column({ name: 'paid_by_user_id', type: 'int', unsigned: true, nullable: true })
+  paidByUserId: number | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'paid_by_user_id' })
+  paidByUser: User | null;
 
   @Column({ name: 'fund_transfer_details', type: 'json', nullable: true })
   fundTransferDetails: FundTransferDetails | null;
