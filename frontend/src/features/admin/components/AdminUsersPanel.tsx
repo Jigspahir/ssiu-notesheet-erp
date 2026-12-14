@@ -2,9 +2,11 @@ import {
   Check,
   ClipboardList,
   Copy,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   Pencil,
   Plus,
   RefreshCw,
@@ -283,6 +285,7 @@ export function AdminUsersPanel({
   const [page, setPage] = useState(1);
 
   const [loading, setLoading] = useState(true);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [savingUserId, setSavingUserId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1108,6 +1111,27 @@ export function AdminUsersPanel({
 
   const selectedModalRole = roles.find((r) => String(r.id) === userForm.roleId);
 
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await adminApi.exportUsersCsv({
+        search: debouncedSearch.trim() || undefined,
+        roleId: roleFilter ? Number(roleFilter) : undefined,
+        departmentId: deptFilter ? Number(deptFilter) : undefined,
+        isActive: statusFilter === '' ? undefined : statusFilter === 'true',
+      });
+      setNotice('ERP users CSV exported cleanly.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to export users CSV',
+      );
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* Compact Toolbar */}
@@ -1209,6 +1233,20 @@ export function AdminUsersPanel({
             className="inline-flex h-8 items-center justify-center rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={exportingCsv}
+            onClick={() => void handleExportCsv()}
+            title="Export filtered ERP users to CSV"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {exportingCsv ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-500" />
+            ) : (
+              <Download className="h-3.5 w-3.5 text-slate-600" />
+            )}
+            <span>{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
           </button>
           <button
             type="button"

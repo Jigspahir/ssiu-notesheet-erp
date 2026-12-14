@@ -61,6 +61,15 @@ import {
   UpdateAdminUserDto,
 } from './dto/admin.dto';
 import { ParsedCsvRow } from './helpers/csv-import.helper';
+import { serializeCsv } from './helpers/csv-export.helper';
+
+const MAX_CSV_EXPORT_ROWS = 5000;
+
+export interface AdminCsvExportResult {
+  csv: string;
+  filename: string;
+  rowCount: number;
+}
 
 export type ActivityReportCategory =
   | 'LOGIN'
@@ -514,29 +523,67 @@ export class AdminService {
     return { institute, department, office };
   }
 
-  async listUsers(
+  private buildFilteredUsersQuery(
     query: ListAdminUsersQueryDto,
-    scope: TenantScope,
-  ): Promise<PaginatedAdminResult<AdminSafeUser>> {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 25;
-
+    universityId: number,
+  ) {
     const qb = this.userRepository
       .createQueryBuilder('user')
-      .leftJoinAndSelect('user.role', 'role')
-      .leftJoinAndSelect('user.institute', 'institute')
-      .leftJoinAndSelect('user.department', 'department')
-      .leftJoinAndSelect('user.office', 'office')
-      .where('user.universityId = :universityId', {
-        universityId: scope.universityId,
+      .leftJoin('user.role', 'role')
+      .leftJoin('user.institute', 'institute')
+      .leftJoin('user.department', 'department')
+      .leftJoin('user.office', 'office')
+      .select([
+        'user.id',
+        'user.universityId',
+        'user.roleId',
+        'user.instituteId',
+        'user.departmentId',
+        'user.officeId',
+        'user.accessScope',
+        'user.permissions',
+        'user.assignmentEffectiveFrom',
+        'user.canViewPriorHistory',
+        'user.canRouteDirectRegistrar',
+        'user.employeeCode',
+        'user.enrollmentNo',
+        'user.fullName',
+        'user.email',
+        'user.designation',
+        'user.program',
+        'user.phone',
+        'user.mobileNumber',
+        'user.photoUrl',
+        'user.gender',
+        'user.bloodGroup',
+        'user.isActive',
+        'user.lastLoginAt',
+        'user.createdAt',
+        'user.updatedAt',
+        'role.id',
+        'role.code',
+        'role.name',
+        'role.hierarchyLevel',
+        'institute.id',
+        'institute.code',
+        'institute.name',
+        'institute.type',
+        'department.id',
+        'department.code',
+        'department.name',
+        'department.type',
+        'office.id',
+        'office.code',
+        'office.name',
+        'office.type',
+      ])
+      .where('user.universityId = :universityId', { universityId })
+      .andWhere('(role.code IS NULL OR role.code != :excludedStudentRole)', {
+        excludedStudentRole: RoleCode.STUDENT,
       });
 
     if (query.roleId) {
       qb.andWhere('user.roleId = :roleId', { roleId: query.roleId });
-    } else {
-      qb.andWhere('(role.code IS NULL OR role.code != :excludedStudentRole)', {
-        excludedStudentRole: RoleCode.STUDENT,
-      });
     }
     if (query.departmentId) {
       qb.andWhere(
@@ -547,18 +594,21 @@ export class AdminService {
     if (query.isActive !== undefined) {
       qb.andWhere('user.isActive = :isActive', { isActive: query.isActive });
     }
-    if (query.mentorStatus === 'UNASSIGNED') {
-      qb.andWhere('(user.counselorId IS NULL OR counselor.id IS NULL)');
-    } else if (query.mentorStatus === 'INACTIVE') {
-      qb.andWhere(
-        '(user.counselorId IS NOT NULL AND (counselor.id IS NULL OR counselor.isActive = :mentorInactiveFlag))',
-        { mentorInactiveFlag: false },
-      );
-    } else if (query.mentorStatus === 'ASSIGNED') {
-      qb.andWhere(
-        '(counselor.id IS NOT NULL AND counselor.isActive = :mentorActiveFlag)',
-        { mentorActiveFlag: true },
-      );
+    if (query.mentorStatus) {
+      qb.leftJoin('user.counselor', 'counselor');
+      if (query.mentorStatus === 'UNASSIGNED') {
+        qb.andWhere('(user.counselorId IS NULL OR counselor.id IS NULL)');
+      } else if (query.mentorStatus === 'INACTIVE') {
+        qb.andWhere(
+          '(user.counselorId IS NOT NULL AND (counselor.id IS NULL OR counselor.isActive = :mentorInactiveFlag))',
+          { mentorInactiveFlag: false },
+        );
+      } else if (query.mentorStatus === 'ASSIGNED') {
+        qb.andWhere(
+          '(counselor.id IS NOT NULL AND counselor.isActive = :mentorActiveFlag)',
+          { mentorActiveFlag: true },
+        );
+      }
     }
     if (query.search?.trim()) {
       const search = `%${escapeLikePattern(query.search.trim())}%`;
@@ -568,7 +618,18 @@ export class AdminService {
       );
     }
 
-    qb.orderBy('user.id', 'ASC')
+    return qb;
+  }
+
+  async listUsers(
+    query: ListAdminUsersQueryDto,
+    scope: TenantScope,
+  ): Promise<PaginatedAdminResult<AdminSafeUser>> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 25;
+
+    const qb = this.buildFilteredUsersQuery(query, scope.universityId)
+      .orderBy('user.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit);
 
@@ -585,6 +646,90 @@ export class AdminService {
         limit,
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
+    };
+  }
+
+  async exportUsersCsv(
+    query: ListAdminUsersQueryDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<AdminCsvExportResult> {
+    const rows = await this.buildFilteredUsersQuery(query, scope.universityId)
+      .orderBy('user.id', 'ASC')
+      .take(MAX_CSV_EXPORT_ROWS)
+      .getMany();
+
+    const menteeCountMap = await this.getMenteeCountsByMentorId(
+      scope.universityId,
+      rows.map((u) => u.id),
+    );
+
+    const csv = serializeCsv<User>(
+      [
+        { header: 'Employee Code', value: (u) => u.employeeCode ?? '' },
+        { header: 'Full Name', value: (u) => u.fullName },
+        { header: 'Official Email', value: (u) => u.email },
+        { header: 'Role', value: (u) => u.role?.name ?? u.role?.code ?? '' },
+        { header: 'Designation', value: (u) => u.designation ?? '' },
+        {
+          header: 'Institute',
+          value: (u) =>
+            u.institute ? `${u.institute.name} (${u.institute.code})` : '',
+        },
+        {
+          header: 'Department',
+          value: (u) =>
+            u.department ? `${u.department.name} (${u.department.code})` : '',
+        },
+        {
+          header: 'Office',
+          value: (u) =>
+            u.office ? `${u.office.name} (${u.office.code})` : '',
+        },
+        {
+          header: 'Assigned Mentees Count',
+          value: (u) => menteeCountMap.get(u.id)?.total ?? 0,
+        },
+        {
+          header: 'Status',
+          value: (u) => (u.isActive ? 'Active' : 'Inactive'),
+        },
+        {
+          header: 'Created At',
+          value: (u) => (u.createdAt ? u.createdAt.toISOString() : ''),
+        },
+      ],
+      rows,
+    );
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    await this.auditService.log({
+      universityId: scope.universityId,
+      userId: actor.userId,
+      action: AuditAction.UPDATE,
+      tableName: TABLE_NAMES.USERS,
+      recordId: actor.userId,
+      newValues: {
+        event: 'CSV_EXPORT',
+        target: 'STAFF_USERS',
+        rowCount: rows.length,
+        truncated: rows.length >= MAX_CSV_EXPORT_ROWS,
+        filters: {
+          search: query.search?.trim() || null,
+          roleId: query.roleId ?? null,
+          departmentId: query.departmentId ?? null,
+          isActive: query.isActive ?? null,
+        },
+      },
+      ipAddress: meta?.ipAddress ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+
+    return {
+      csv,
+      filename: `staff_users_export_${dateTag}.csv`,
+      rowCount: rows.length,
     };
   }
 
@@ -2706,13 +2851,10 @@ export class AdminService {
     });
   }
 
-  async listStudents(
+  private buildFilteredStudentsQuery(
     query: ListAdminStudentsQueryDto,
-    scope: TenantScope,
-  ): Promise<PaginatedAdminResult<AdminSafeStudent>> {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 25;
-
+    universityId: number,
+  ) {
     const qb = this.userRepository
       .createQueryBuilder('user')
       .innerJoin('user.role', 'role', 'role.code = :studentRole', {
@@ -2760,7 +2902,7 @@ export class AdminService {
         'counselorDepartment.name',
       ])
       .where('user.universityId = :universityId', {
-        universityId: scope.universityId,
+        universityId,
       });
 
     if (query.instituteId) {
@@ -2800,7 +2942,18 @@ export class AdminService {
       );
     }
 
-    qb.orderBy('user.id', 'DESC')
+    return qb;
+  }
+
+  async listStudents(
+    query: ListAdminStudentsQueryDto,
+    scope: TenantScope,
+  ): Promise<PaginatedAdminResult<AdminSafeStudent>> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 25;
+
+    const qb = this.buildFilteredStudentsQuery(query, scope.universityId)
+      .orderBy('user.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
 
@@ -2813,6 +2966,84 @@ export class AdminService {
         limit,
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
+    };
+  }
+
+  async exportStudentsCsv(
+    query: ListAdminStudentsQueryDto,
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<AdminCsvExportResult> {
+    const rows = await this.buildFilteredStudentsQuery(query, scope.universityId)
+      .orderBy('user.id', 'DESC')
+      .take(MAX_CSV_EXPORT_ROWS)
+      .getMany();
+
+    const safeRows = rows.map((u) => this.toSafeStudent(u));
+    const csv = serializeCsv<AdminSafeStudent>(
+      [
+        { header: 'Enrollment No.', value: (s) => s.enrollmentNo ?? '' },
+        { header: 'Full Name', value: (s) => s.fullName },
+        { header: 'Official Email', value: (s) => s.email },
+        {
+          header: 'Institute',
+          value: (s) =>
+            s.institute ? `${s.institute.name} (${s.institute.code})` : '',
+        },
+        {
+          header: 'Department',
+          value: (s) =>
+            s.department ? `${s.department.name} (${s.department.code})` : '',
+        },
+        { header: 'Semester', value: (s) => s.semester ?? '' },
+        { header: 'Batch', value: (s) => s.batchYear ?? '' },
+        {
+          header: 'Assigned Mentor Name',
+          value: (s) => s.mentor?.fullName ?? 'Unassigned',
+        },
+        { header: 'Assigned Mentor Email', value: (s) => s.mentor?.email ?? '' },
+        {
+          header: 'Status',
+          value: (s) => (s.isActive ? 'Active' : 'Inactive'),
+        },
+        {
+          header: 'Created At',
+          value: (s) => (s.createdAt ? s.createdAt.toISOString() : ''),
+        },
+      ],
+      safeRows,
+    );
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    await this.auditService.log({
+      universityId: scope.universityId,
+      userId: actor.userId,
+      action: AuditAction.UPDATE,
+      tableName: TABLE_NAMES.USERS,
+      recordId: actor.userId,
+      newValues: {
+        event: 'CSV_EXPORT',
+        target: 'STUDENTS',
+        rowCount: safeRows.length,
+        truncated: safeRows.length >= MAX_CSV_EXPORT_ROWS,
+        filters: {
+          search: query.search?.trim() || null,
+          instituteId: query.instituteId ?? null,
+          departmentId: query.departmentId ?? null,
+          semester: query.semester ?? null,
+          isActive: query.isActive ?? null,
+          mentorStatus: query.mentorStatus ?? null,
+        },
+      },
+      ipAddress: meta?.ipAddress ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+
+    return {
+      csv,
+      filename: `students_export_${dateTag}.csv`,
+      rowCount: safeRows.length,
     };
   }
 

@@ -61,11 +61,37 @@ import { parseStudentImportCsv } from './helpers/csv-import.helper';
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
+  private sendCsvResponse(res: Response, filename: string, csv: string): void {
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    });
+    res.send(csv);
+  }
+
   @Get('overview')
   getOverview(
     @CurrentTenantScope() scope: TenantScope,
   ): Promise<AdminOverviewResult> {
     return this.adminService.getOverview(scope);
+  }
+
+  @Get('users/export')
+  async exportUsers(
+    @Query() query: ListAdminUsersQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result = await this.adminService.exportUsersCsv(
+      query,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+    this.sendCsvResponse(res, result.filename, result.csv);
   }
 
   @Get('users')
@@ -272,11 +298,24 @@ export class AdminController {
       '24SSIU001,Aarav Patel,aarav.patel@swarrnim.edu.in,9876543210,SSCIT,CSE,3,2024-28,ananya.mehta@swarrnim.edu.in,Student@123',
       '24SSIU002,Diya Shah,diya.shah@swarrnim.edu.in,9876543211,SSCIT,CSE,3,2024-28,ananya.mehta@swarrnim.edu.in,Student@123',
     ].join('\n');
-    res.set({
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="student-import-template.csv"',
-    });
-    res.send(csv);
+    this.sendCsvResponse(res, 'student-import-template.csv', csv);
+  }
+
+  @Get('students/export')
+  async exportStudents(
+    @Query() query: ListAdminStudentsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result = await this.adminService.exportStudentsCsv(
+      query,
+      user,
+      scope,
+      extractRequestMeta(req),
+    );
+    this.sendCsvResponse(res, result.filename, result.csv);
   }
 
   @Get('students/mentors')

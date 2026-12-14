@@ -105,6 +105,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<StudentFormState>(createEmptyStudentForm);
   const [saving, setSaving] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<number | null>(null);
   const [confirmToggleTarget, setConfirmToggleTarget] =
@@ -560,6 +561,28 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
     [openEditModal, togglingId],
   );
 
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await adminApi.exportStudentsCsv({
+        search: debouncedSearch.trim() || undefined,
+        instituteId: instituteFilter ? Number(instituteFilter) : undefined,
+        departmentId: deptFilter ? Number(deptFilter) : undefined,
+        isActive: statusFilter === '' ? undefined : statusFilter === 'true',
+        mentorStatus: mentorFilter || undefined,
+      });
+      setNotice('Students CSV exported cleanly.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to export students CSV',
+      );
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* Toolbar & Filters */}
@@ -645,7 +668,22 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
           </select>
         </div>
 
-        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            disabled={exportingCsv}
+            onClick={() => void handleExportCsv()}
+            title="Export filtered students to CSV"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {exportingCsv ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-500" />
+            ) : (
+              <Download className="h-3.5 w-3.5 text-slate-600" />
+            )}
+            <span>{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {

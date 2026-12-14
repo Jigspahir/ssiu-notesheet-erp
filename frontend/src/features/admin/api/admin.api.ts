@@ -507,6 +507,43 @@ export interface AdminOverviewResult {
   systemInfo: AdminSystemInfo;
 }
 
+async function downloadAuthorizedCsv(
+  path: string,
+  fallbackFilename: string,
+  query?: Record<string, string | number | boolean | null | undefined>,
+): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(buildApiUrl(path, query), {
+    headers: {
+      'X-Tenant-Slug': getActiveTenantSlug(),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (!res.ok) {
+    if (res.status === 401) {
+      notifyUnauthorizedSession(path);
+    }
+    if (res.status === 403) {
+      throw new Error('Admin access is required to export CSV.');
+    }
+    throw new Error(`Failed to export CSV (status ${res.status})`);
+  }
+
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const filenameMatch = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = filenameMatch?.[1]?.trim() || fallbackFilename;
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const adminApi = {
   getOverview(): Promise<AdminOverviewResult> {
     return apiRequest<AdminOverviewResult>('/admin/overview');
@@ -838,27 +875,43 @@ export const adminApi = {
   },
 
   async downloadStudentTemplate(): Promise<void> {
-    const token = getStoredToken();
-    const res = await fetch(buildApiUrl('/admin/students/template'), {
-      headers: {
-        'X-Tenant-Slug': getActiveTenantSlug(),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!res.ok) {
-      if (res.status === 401) {
-        notifyUnauthorizedSession('/admin/students/template');
-      }
-      throw new Error(`Failed to download template (status ${res.status})`);
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'student-import-template.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    await downloadAuthorizedCsv(
+      '/admin/students/template',
+      'student-import-template.csv',
+    );
+  },
+
+  async exportUsersCsv(
+    params: {
+      search?: string;
+      roleId?: number;
+      departmentId?: number;
+      isActive?: boolean;
+    } = {},
+  ): Promise<void> {
+    const dateTag = new Date().toISOString().slice(0, 10);
+    await downloadAuthorizedCsv(
+      '/admin/users/export',
+      `staff_users_export_${dateTag}.csv`,
+      { ...params },
+    );
+  },
+
+  async exportStudentsCsv(
+    params: {
+      search?: string;
+      instituteId?: number;
+      departmentId?: number;
+      semester?: number;
+      isActive?: boolean;
+      mentorStatus?: 'ASSIGNED' | 'UNASSIGNED' | 'INACTIVE';
+    } = {},
+  ): Promise<void> {
+    const dateTag = new Date().toISOString().slice(0, 10);
+    await downloadAuthorizedCsv(
+      '/admin/students/export',
+      `students_export_${dateTag}.csv`,
+      { ...params },
+    );
   },
 };
