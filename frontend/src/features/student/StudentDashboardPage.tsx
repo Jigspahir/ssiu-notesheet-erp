@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '../../shared/components';
+import { normalizeAcademicCasing } from '../../utils/formatters';
 import { studentApi, type StudentPortalProfile } from './student.api';
 
 export function StudentDashboardPage() {
@@ -83,22 +84,14 @@ export function StudentDashboardPage() {
                 {data.institute && (
                   <Badge tone="indigo" size="xs" rounded="md">
                     <Building2 className="mr-1 inline h-3 w-3" />
-                    {data.institute.code} — {data.institute.name}
+                    {data.institute.code} —{' '}
+                    {normalizeAcademicCasing(data.institute.name)}
                   </Badge>
                 )}
                 {data.department && (
                   <Badge tone="slate" size="xs" rounded="md">
-                    {data.department.code} — {data.department.name}
-                  </Badge>
-                )}
-                {data.semester && (
-                  <Badge tone="emerald" size="xs" rounded="md">
-                    Semester {data.semester}
-                  </Badge>
-                )}
-                {data.batchYear && (
-                  <Badge tone="slate" size="xs" rounded="md">
-                    Batch {data.batchYear}
+                    {data.department.code} —{' '}
+                    {normalizeAcademicCasing(data.department.name)}
                   </Badge>
                 )}
               </div>
@@ -141,7 +134,7 @@ export function StudentDashboardPage() {
               <strong className="mt-0.5 block text-slate-900">
                 {data.mentor.designation || data.mentor.roleName || 'Faculty Mentor'}
                 {data.mentor.departmentName
-                  ? ` · ${data.mentor.departmentName}`
+                  ? ` · ${normalizeAcademicCasing(data.mentor.departmentName)}`
                   : ''}
               </strong>
             </div>

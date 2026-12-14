@@ -406,7 +406,7 @@ export function AdminStudentsPanel() {
         header: 'Actions',
         align: 'right',
         render: (row) => (
-          <div className="inline-flex items-center gap-1.5">
+          <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <button
               type="button"
               onClick={() => openEditModal(row)}
@@ -447,10 +447,10 @@ export function AdminStudentsPanel() {
   return (
     <div className="space-y-3">
       {/* Toolbar & Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-2xs">
+        <div className="grid w-full min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2 md:flex md:w-auto md:flex-nowrap md:items-center md:gap-2">
+          <div className="relative w-full md:min-w-[215px] md:flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
@@ -458,18 +458,19 @@ export function AdminStudentsPanel() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search name, enrollment, email..."
-              className="w-56 rounded-md border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs focus:border-blue-500 focus:outline-none"
+              placeholder="Search name, enrollment, email"
+              className="h-8 w-full rounded-md border border-slate-300 bg-white py-1 pr-2.5 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
             />
           </div>
 
           <select
+            aria-label="Filter by institute"
             value={instituteFilter}
             onChange={(e) => {
               setInstituteFilter(e.target.value);
               setPage(1);
             }}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="h-8 w-full truncate rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[138px] md:shrink-0"
           >
             <option value="">All Institutes</option>
             {instituteOptions.map((d) => (
@@ -480,12 +481,13 @@ export function AdminStudentsPanel() {
           </select>
 
           <select
+            aria-label="Filter by department"
             value={deptFilter}
             onChange={(e) => {
               setDeptFilter(e.target.value);
               setPage(1);
             }}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="h-8 w-full truncate rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[152px] md:shrink-0"
           >
             <option value="">All Departments</option>
             {departmentOptions.map((d) => (
@@ -496,12 +498,13 @@ export function AdminStudentsPanel() {
           </select>
 
           <select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value as '' | 'true' | 'false');
               setPage(1);
             }}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[120px] md:shrink-0"
           >
             <option value="">All Status</option>
             <option value="true">Active Only</option>
@@ -509,7 +512,7 @@ export function AdminStudentsPanel() {
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => {
@@ -518,7 +521,7 @@ export function AdminStudentsPanel() {
               setImportResult(null);
               setImportOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
             Bulk Import CSV
@@ -527,7 +530,7 @@ export function AdminStudentsPanel() {
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-2.5 text-xs font-semibold whitespace-nowrap text-white shadow-2xs hover:bg-blue-700"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Student

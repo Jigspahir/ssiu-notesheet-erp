@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   formatDepartmentLabel,
   formatUniversityLabel,
+  normalizeAcademicCasing,
 } from '../../utils/formatters';
 import {
   NotificationBell,
@@ -77,7 +78,7 @@ export function AppLayout() {
                 </p>
                 {user && (
                   <p className="truncate text-[11px] text-slate-500">
-                    {universityLabel} &middot; {scopeLabel}
+                    {normalizeAcademicCasing(`${universityLabel} · ${scopeLabel}`)}
                   </p>
                 )}
               </div>

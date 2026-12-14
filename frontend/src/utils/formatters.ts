@@ -141,16 +141,24 @@ export function formatUniversityLabel(user: {
   );
 }
 
+export function normalizeAcademicCasing(value: string): string {
+  return value.replace(/\bb\.tech\b/gi, 'B.Tech');
+}
+
 export function formatDepartmentLabel(user: {
   departmentId: number | null;
   departmentCode?: string | null;
   departmentName?: string | null;
 }): string {
   if (user.departmentName && user.departmentCode) {
-    return `${user.departmentName} (${user.departmentCode})`;
+    return normalizeAcademicCasing(
+      `${user.departmentName} (${user.departmentCode})`,
+    );
   }
   if (user.departmentName || user.departmentCode) {
-    return (user.departmentName || user.departmentCode)!;
+    return normalizeAcademicCasing(
+      (user.departmentName || user.departmentCode)!,
+    );
   }
   return user.departmentId ? `Department #${user.departmentId}` : 'Unassigned';
 }
