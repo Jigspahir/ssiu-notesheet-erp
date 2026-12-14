@@ -13,7 +13,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
-import { Badge } from '../../../shared/components';
+import { PortalHeaderBanner } from '../../../shared/components';
 import { adminApi, type AdminOverviewResult } from '../api/admin.api';
 import { AdminDepartmentsSettingsPanel } from '../components/AdminDepartmentsSettingsPanel';
 import { AdminLogsPanel } from '../components/AdminLogsPanel';
@@ -111,56 +111,43 @@ export function AdminDashboardPage() {
 
   return (
     <div className="space-y-3.5">
-      {/* Compact Admin Header Banner */}
-      <section className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-base font-bold text-slate-900">
-              ERP System Administrator Console
-            </h1>
-            <Badge tone="indigo" size="xs" rounded="md">
-              <ShieldCheck className="mr-1 inline h-3 w-3" />
-              ADMIN
-            </Badge>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Signed in as <strong>{user?.fullName ?? 'Administrator'}</strong>{' '}
-            &middot; Manage users, roles, departments, system configuration, and
-            live audit trails.
-          </p>
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Link
-            to="/admin/users"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Users className="h-3.5 w-3.5 text-blue-600" />
-            Users &amp; Roles
-          </Link>
-          <Link
-            to="/admin/logs"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <ScrollText className="h-3.5 w-3.5 text-emerald-600" />
-            Audit &amp; History
-          </Link>
-          <Link
-            to="/admin/reports"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
-            Reports
-          </Link>
-          <Link
-            to="/admin/settings"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Settings className="h-3.5 w-3.5 text-slate-600" />
-            Settings
-          </Link>
-        </div>
-      </section>
+      {/* Unified Admin Header Banner */}
+      <PortalHeaderBanner
+        badgeLabel="ADMIN"
+        badgeIcon={<ShieldCheck className="mr-1 inline h-3 w-3" />}
+        actions={
+          <>
+            <Link
+              to="/admin/users"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            >
+              <Users className="h-3.5 w-3.5 text-blue-600" />
+              Users &amp; Roles
+            </Link>
+            <Link
+              to="/admin/logs"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            >
+              <ScrollText className="h-3.5 w-3.5 text-emerald-600" />
+              Audit &amp; History
+            </Link>
+            <Link
+              to="/admin/reports"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
+              Reports
+            </Link>
+            <Link
+              to="/admin/settings"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            >
+              <Settings className="h-3.5 w-3.5 text-slate-600" />
+              Settings
+            </Link>
+          </>
+        }
+      />
 
       {/* Condensed 5-Card Admin KPI Row */}
       <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

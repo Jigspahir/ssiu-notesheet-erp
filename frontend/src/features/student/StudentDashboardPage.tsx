@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge } from '../../shared/components';
+import { Badge, PortalHeaderBanner } from '../../shared/components';
 import { normalizeAcademicCasing } from '../../utils/formatters';
 import { studentApi, type StudentPortalProfile } from './student.api';
 
@@ -61,52 +61,41 @@ export function StudentDashboardPage() {
 
   return (
     <div className="space-y-3">
-      {/* Compact Student Summary Card */}
-      <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-sm font-bold text-slate-900 sm:text-base">
-                  {data.fullName}
-                </h1>
-                {data.enrollmentNo && (
-                  <Badge tone="blue" size="xs" rounded="md">
-                    <span className="font-mono">{data.enrollmentNo}</span>
-                  </Badge>
-                )}
-              </div>
-
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                {data.institute && (
-                  <Badge tone="indigo" size="xs" rounded="md">
-                    <Building2 className="mr-1 inline h-3 w-3" />
-                    {data.institute.code} —{' '}
-                    {normalizeAcademicCasing(data.institute.name)}
-                  </Badge>
-                )}
-                {data.department && (
-                  <Badge tone="slate" size="xs" rounded="md">
-                    {data.department.code} —{' '}
-                    {normalizeAcademicCasing(data.department.name)}
-                  </Badge>
-                )}
-              </div>
-            </div>
-          </div>
-
+      {/* Unified Student Portal Header Banner */}
+      <PortalHeaderBanner
+        icon={<GraduationCap className="h-5 w-5" />}
+        extraBadges={
+          <>
+            {data.enrollmentNo && (
+              <Badge tone="blue" size="xs" rounded="md">
+                <span className="font-mono">{data.enrollmentNo}</span>
+              </Badge>
+            )}
+            {data.institute && (
+              <Badge tone="indigo" size="xs" rounded="md">
+                <Building2 className="mr-1 inline h-3 w-3" />
+                {data.institute.code} —{' '}
+                {normalizeAcademicCasing(data.institute.name)}
+              </Badge>
+            )}
+            {data.department && (
+              <Badge tone="slate" size="xs" rounded="md">
+                {data.department.code} —{' '}
+                {normalizeAcademicCasing(data.department.name)}
+              </Badge>
+            )}
+          </>
+        }
+        actions={
           <Link
             to="/student/profile"
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:self-auto"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
           >
             <UserCircle2 className="h-3.5 w-3.5 text-blue-600" />
             View Read-Only Profile
           </Link>
-        </div>
-      </section>
+        }
+      />
 
       {/* Assigned Mentor Summary Card */}
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs">

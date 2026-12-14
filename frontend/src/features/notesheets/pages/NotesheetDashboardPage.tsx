@@ -16,15 +16,17 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ROLE_LABELS } from '../../../constants/notesheet.constants';
 import { useAuth } from '../../../context/AuthContext';
-import { Badge, StatusBadge, TooltipButton } from '../../../shared/components';
+import {
+  Badge,
+  PortalHeaderBanner,
+  StatusBadge,
+  TooltipButton,
+} from '../../../shared/components';
 import type { RoleCode } from '../../../types/notesheet.types';
 import {
   formatCurrencyINR,
   formatDate,
-  formatDepartmentLabel,
-  formatUniversityLabel,
   toSafeHttpsUrl,
 } from '../../../utils/formatters';
 import { getNotesheetRoutingStatus } from '../../../utils/routing-status';
@@ -43,24 +45,6 @@ interface BreakdownBucket {
   barClass: string;
   dotClass: string;
 }
-
-const ROLE_DASHBOARD_SUBTITLES: Record<RoleCode, string> = {
-  FACULTY:
-    'Draft proposals, submit official notesheets, and track approvals across your department.',
-  HOD: 'Review departmental submissions, endorse proposals to HOI, and manage department drafts.',
-  HOI: 'Evaluate institute notesheets endorsed by HODs and route verified requests to the Registrar Office.',
-  RO_OFFICE:
-    'Assign official R.O Inward numbers, audit university-wide submissions, and oversee post-sanction follow-ups.',
-  VICE_PRESIDENT:
-    'Review R.O-verified proposals across all departments and grant final executive sanction.',
-  ACADEMIC_HEAD:
-    'Supervise academic institutes and departments, track notesheets, and review academic activity.',
-  ACCOUNTS:
-    'Verify sanctioned financial notesheets, review payment purposes, and record payment disbursement.',
-  ADMIN:
-    'Monitor university-wide notesheet workflows, departmental queues, and document verification activity.',
-  STUDENT: 'Student Portal',
-};
 
 const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
   FACULTY: 'Returned or awaiting your update',
@@ -160,7 +144,7 @@ const INITIAL_STATS: NotesheetDashboardSummary = {
 
 export function NotesheetDashboardPage() {
   const navigate = useNavigate();
-  const { user, scope } = useAuth();
+  const { user } = useAuth();
 
   const [stats, setStats] = useState<NotesheetDashboardSummary>(INITIAL_STATS);
   const [loading, setLoading] = useState(true);
@@ -196,17 +180,6 @@ export function NotesheetDashboardPage() {
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
-
-  const scopeContextLabel = useMemo(() => {
-    if (!user) return '';
-    const univ = user.universityCode || formatUniversityLabel(user);
-    const dept = scope?.isUniversityWide
-      ? 'All Departments'
-      : user.accessScope === 'ALL_ACADEMIC'
-        ? 'All Academic Institutes & Departments'
-        : formatDepartmentLabel(user);
-    return `${univ} · ${dept}`;
-  }, [scope?.isUniversityWide, user]);
 
   const { statusBreakdown, stageBreakdown, sampleTotalAmount } = useMemo(() => {
     const allStatusBuckets: BreakdownBucket[] = stats.statusBreakdown.map(
@@ -277,7 +250,7 @@ export function NotesheetDashboardPage() {
       label: 'In Approval / Routing',
       count: stats.inApprovalCount,
       amount: stats.inApprovalAmount,
-      hint: 'Active departmental & R.O workflow',
+      hint: 'Active workflow & R.O queue',
       icon: Clock3,
       iconClass: 'border-indigo-200 bg-indigo-50 text-indigo-600',
       borderAccent: 'hover:border-indigo-300',
@@ -314,53 +287,36 @@ export function NotesheetDashboardPage() {
 
   return (
     <div className="space-y-4">
-      {/* Compact Welcome & Quick Actions Header */}
-      <section className="flex flex-col gap-2.5 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-2xs lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-base font-bold text-slate-900 sm:text-lg">
-              Welcome{user ? `, ${user.fullName}` : ''}
-            </h1>
-            <Badge tone="indigo" size="xs" rounded="md">
-              {ROLE_LABELS[role]}
-            </Badge>
-          </div>
-          <p className="mt-0.5 text-xs leading-snug text-slate-600">
-            {ROLE_DASHBOARD_SUBTITLES[role]}
-          </p>
-          {scopeContextLabel && (
-            <p className="mt-0.5 truncate text-[11px] leading-snug font-medium text-slate-500">
-              Scope: {scopeContextLabel}
-            </p>
-          )}
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
-          {canCreateNotesheet && (
+      {/* Unified Role-Based Portal Header Banner */}
+      <PortalHeaderBanner
+        actions={
+          <>
+            {canCreateNotesheet && (
+              <Link
+                to="/notesheets/new"
+                className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-2xs transition hover:bg-blue-700"
+              >
+                <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
+                Create Notesheet
+              </Link>
+            )}
             <Link
-              to="/notesheets/new"
-              className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-2xs transition hover:bg-blue-700"
+              to="/verify"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-50"
             >
-              <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
-              Create Notesheet
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              Verify Document
             </Link>
-          )}
-          <Link
-            to="/verify"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-50"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-            Verify Document
-          </Link>
-          <Link
-            to="/notesheets?tab=all"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-50"
-          >
-            <Layers className="h-3.5 w-3.5 shrink-0 text-slate-600" />
-            View All Notesheets
-          </Link>
-        </div>
-      </section>
+            <Link
+              to="/notesheets?tab=all"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-50"
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0 text-slate-600" />
+              View All Notesheets
+            </Link>
+          </>
+        }
+      />
 
       {error && (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
@@ -417,8 +373,8 @@ export function NotesheetDashboardPage() {
                 </div>
               </div>
 
-              <div className="mt-2.5 flex w-full items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
-                <span className="truncate">{card.hint}</span>
+              <div className="mt-2.5 flex w-full items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] leading-snug text-slate-500">
+                <span>{card.hint}</span>
                 <ArrowRight className="h-3 w-3 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-slate-700" />
               </div>
             </button>

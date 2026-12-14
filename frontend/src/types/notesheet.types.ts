@@ -156,6 +156,7 @@ export interface AuthenticatedUser {
   isSuperAdmin?: boolean;
   email: string;
   fullName: string;
+  designation?: string | null;
 }
 
 export interface TenantBranding {
