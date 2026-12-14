@@ -106,6 +106,19 @@ export interface VerificationApprovalBlock extends ApprovalSignatureBlock {
   revisionNote: string | null;
 }
 
+export interface VerificationItemParticular {
+  srNo: number;
+  itemType: NotesheetItemType;
+  label: string;
+  qty: number | null;
+  unitLabel: string | null;
+  unitRate: number | null;
+  honorariumAmount: number | null;
+  taAmount: number | null;
+  taDetails: string | null;
+  amount: number;
+}
+
 export interface VerificationFinancialSummary {
   hasFinancialExpenditure: boolean;
   isProtected: boolean;
@@ -123,6 +136,8 @@ export interface VerificationFinancialSummary {
   budgetHead: string | null;
   expenseCategory: string | null;
   expensePurpose: string | null;
+  workPurpose: string | null;
+  itemParticulars: VerificationItemParticular[];
   payeeName: string | null;
   paymentStatus: NotesheetPaymentStatus;
   paymentReference: string | null;
@@ -781,6 +796,7 @@ export class NotesheetsService {
       .innerJoinAndSelect('notesheet.initiatorUser', 'initiatorUser')
       .leftJoinAndSelect('initiatorUser.role', 'initiatorRole')
       .leftJoinAndSelect('notesheet.paidByUser', 'paidByUser')
+      .leftJoinAndSelect('notesheet.items', 'items')
       .leftJoinAndSelect('notesheet.history', 'history')
       .leftJoinAndSelect('history.actedByUser', 'actedByUser')
       .where(
@@ -790,7 +806,8 @@ export class NotesheetsService {
       .andWhere('notesheet.status != :draftStatus', {
         draftStatus: NotesheetStatus.DRAFT,
       })
-      .orderBy('history.actedAt', 'ASC')
+      .orderBy('items.srNo', 'ASC')
+      .addOrderBy('history.actedAt', 'ASC')
       .addOrderBy('history.id', 'ASC')
       .getOne();
 
@@ -860,6 +877,62 @@ export class NotesheetsService {
       notesheet.requestedAmount !== null && notesheet.requestedAmount !== undefined
         ? Number(notesheet.requestedAmount)
         : cmp.originalRequestedAmount;
+    const itemParticulars: VerificationItemParticular[] = hideSensitiveMetadata
+      ? []
+      : [...(notesheet.items ?? [])]
+          .sort((a, b) => a.srNo - b.srNo)
+          .map((item) => {
+            const isExpert = item.itemType === NotesheetItemType.EXPERT_TA;
+            const label = isExpert
+              ? [item.expertName?.trim(), item.expertDetails?.trim()]
+                  .filter(Boolean)
+                  .join(' — ') || item.itemDescription.trim()
+              : item.itemDescription.trim();
+            const km =
+              item.travelDistanceKm !== null && item.travelDistanceKm !== undefined
+                ? Number(item.travelDistanceKm)
+                : 0;
+            const ratePerKm =
+              item.taRatePerKm !== null && item.taRatePerKm !== undefined
+                ? Number(item.taRatePerKm)
+                : 0;
+            const taDetails =
+              isExpert && km > 0
+                ? `${km} km @ Rs. ${ratePerKm}/km`
+                : null;
+            return {
+              srNo: item.srNo,
+              itemType: item.itemType,
+              label: label || `Item #${item.srNo}`,
+              qty:
+                !isExpert && item.qty !== null && item.qty !== undefined
+                  ? Number(item.qty)
+                  : null,
+              unitLabel: !isExpert ? (item.unitLabel?.trim() || null) : null,
+              unitRate:
+                !isExpert && item.unitRate !== null && item.unitRate !== undefined
+                  ? Number(item.unitRate)
+                  : null,
+              honorariumAmount:
+                isExpert &&
+                item.honorariumAmount !== null &&
+                item.honorariumAmount !== undefined
+                  ? Number(item.honorariumAmount)
+                  : null,
+              taAmount:
+                isExpert && item.taAmount !== null && item.taAmount !== undefined
+                  ? Number(item.taAmount)
+                  : null,
+              taDetails,
+              amount: Number(item.totalAmount ?? 0),
+            };
+          });
+    const resolvedWorkPurpose = hideSensitiveMetadata
+      ? null
+      : notesheet.expensePurpose?.trim() ||
+        (itemParticulars.length > 0
+          ? itemParticulars.map((it) => it.label).join('; ')
+          : notesheet.subject?.trim() || null);
     const financialVerification: VerificationFinancialSummary = {
       hasFinancialExpenditure: notesheet.hasFinancialExpenditure,
       isProtected: hideSensitiveMetadata && notesheet.hasFinancialExpenditure,
@@ -885,6 +958,8 @@ export class NotesheetsService {
       expensePurpose: hideSensitiveMetadata
         ? null
         : (notesheet.expensePurpose ?? null),
+      workPurpose: resolvedWorkPurpose,
+      itemParticulars,
       payeeName: hideSensitiveMetadata ? null : (notesheet.payeeName ?? null),
       paymentStatus: notesheet.hasFinancialExpenditure
         ? notesheet.paymentStatus

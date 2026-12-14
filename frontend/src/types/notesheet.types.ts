@@ -356,6 +356,19 @@ export interface VerificationApprovalBlock extends ApprovalSignatureBlock {
   revisionNote: string | null;
 }
 
+export interface VerificationItemParticular {
+  srNo: number;
+  itemType: NotesheetItemType;
+  label: string;
+  qty?: number | null;
+  unitLabel?: string | null;
+  unitRate?: number | null;
+  honorariumAmount?: number | null;
+  taAmount?: number | null;
+  taDetails?: string | null;
+  amount: number;
+}
+
 export interface VerificationFinancialSummary {
   hasFinancialExpenditure: boolean;
   isProtected: boolean;
@@ -373,6 +386,8 @@ export interface VerificationFinancialSummary {
   budgetHead?: string | null;
   expenseCategory?: string | null;
   expensePurpose?: string | null;
+  workPurpose?: string | null;
+  itemParticulars?: VerificationItemParticular[];
   payeeName?: string | null;
   paymentStatus?: NotesheetPaymentStatus;
   paymentReference?: string | null;

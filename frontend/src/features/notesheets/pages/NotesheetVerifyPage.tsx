@@ -648,43 +648,169 @@ export function NotesheetVerifyPage() {
                   )}
                 </div>
 
-                <div className="sm:col-span-2 lg:col-span-4">
-                  <div className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="sm:col-span-2">
-                      <span className="block text-[10.5px] font-medium text-slate-500">
-                        Expense Purpose (What &amp; Why)
-                      </span>
-                      <strong className="mt-0.5 block text-slate-900">
-                        {result.financialVerification.expensePurpose || '—'}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="block text-[10.5px] font-medium text-slate-500">
-                        Budget Head / Category
-                      </span>
-                      <strong className="mt-0.5 block text-slate-900">
-                        {result.financialVerification.budgetHead || '—'}
-                        {result.financialVerification.expenseCategory
-                          ? ` · ${result.financialVerification.expenseCategory}`
-                          : ''}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="block text-[10.5px] font-medium text-slate-500">
-                        Payee / Beneficiary
-                      </span>
-                      <strong className="mt-0.5 block text-slate-900">
-                        {result.financialVerification.payeeName || '—'}
-                      </strong>
-                      <span className="mt-0.5 block text-[10px] text-slate-500">
-                        Budget:{' '}
-                        {formatVerifyBudgetStatus(
-                          result.financialVerification.budgetStatus,
+                {(() => {
+                  const fv = result.financialVerification;
+                  const particulars = fv.itemParticulars ?? [];
+                  const itemsTotal = particulars.reduce(
+                    (sum, item) => sum + Number(item.amount || 0),
+                    0,
+                  );
+                  const purposeSummary =
+                    fv.expensePurpose?.trim() ||
+                    (particulars.length === 0
+                      ? fv.workPurpose?.trim() || result.subject
+                      : null);
+                  const budgetLabel = formatVerifyBudgetStatus(fv.budgetStatus);
+                  const hasMetaTags = Boolean(
+                    fv.budgetHead?.trim() ||
+                      fv.expenseCategory?.trim() ||
+                      fv.payeeName?.trim() ||
+                      fv.budgetStatus !== 'NOT_APPLICABLE',
+                  );
+
+                  if (!purposeSummary && particulars.length === 0 && !hasMetaTags) {
+                    return null;
+                  }
+
+                  return (
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-bold tracking-wider text-slate-600 uppercase">
+                            Items / Particulars
+                          </span>
+                          {fv.budgetStatus !== 'NOT_APPLICABLE' && (
+                            <span className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                              Budget: {budgetLabel}
+                            </span>
+                          )}
+                        </div>
+
+                        {purposeSummary && (
+                          <p className="font-semibold text-slate-900">
+                            {purposeSummary}
+                          </p>
                         )}
-                      </span>
+
+                        {particulars.length > 0 && (
+                          <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+                            <table className="min-w-full border-collapse text-left text-[11.5px]">
+                              <thead className="border-b border-slate-200 bg-slate-50 text-[10.5px] font-bold tracking-wide text-slate-600 uppercase">
+                                <tr>
+                                  <th className="w-10 px-2.5 py-1.5 text-center">
+                                    #
+                                  </th>
+                                  <th className="px-2.5 py-1.5">
+                                    Item / Particular
+                                  </th>
+                                  <th className="px-2.5 py-1.5 text-right">
+                                    Qty / Specs
+                                  </th>
+                                  <th className="px-2.5 py-1.5 text-right">
+                                    Unit Rate (₹)
+                                  </th>
+                                  <th className="px-2.5 py-1.5 text-right">
+                                    Amount (₹)
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {particulars.map((item) => {
+                                  const isExpert = item.itemType === 'EXPERT_TA';
+                                  const qtySpec = isExpert
+                                    ? item.taDetails || 'Honorarium'
+                                    : item.qty !== null && item.qty !== undefined
+                                      ? `${item.qty}${item.unitLabel ? ` ${item.unitLabel}` : ''}`
+                                      : '';
+                                  const rateCell = isExpert
+                                    ? item.honorariumAmount !== null &&
+                                      item.honorariumAmount !== undefined
+                                      ? `Hon. ${formatCurrencyINR(item.honorariumAmount)}${item.taAmount ? ` + TA ${formatCurrencyINR(item.taAmount)}` : ''}`
+                                      : ''
+                                    : item.unitRate !== null &&
+                                        item.unitRate !== undefined
+                                      ? formatCurrencyINR(item.unitRate)
+                                      : '';
+
+                                  return (
+                                    <tr key={`${item.srNo}-${item.label}`}>
+                                      <td className="px-2.5 py-1.5 text-center font-semibold text-slate-500 tabular-nums">
+                                        {item.srNo}
+                                      </td>
+                                      <td className="px-2.5 py-1.5 font-medium text-slate-900">
+                                        <span>{item.label}</span>
+                                        {isExpert && (
+                                          <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-700">
+                                            Expert / TA
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="px-2.5 py-1.5 text-right text-slate-600 tabular-nums">
+                                        {qtySpec}
+                                      </td>
+                                      <td className="px-2.5 py-1.5 text-right text-slate-600 tabular-nums">
+                                        {rateCell}
+                                      </td>
+                                      <td className="px-2.5 py-1.5 text-right font-semibold text-slate-900 tabular-nums">
+                                        {formatCurrencyINR(item.amount)}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                              <tfoot className="border-t border-slate-200 bg-slate-50/80 text-[11px] font-bold text-slate-900">
+                                <tr>
+                                  <td colSpan={4} className="px-2.5 py-1.5 text-right">
+                                    Items Total
+                                    {fv.isFinalSanctioned &&
+                                    fv.finalSanctionedAmount !== null &&
+                                    fv.finalSanctionedAmount !== itemsTotal
+                                      ? ` (Final Sanctioned by VP: ${formatCurrencyINR(fv.finalSanctionedAmount)})`
+                                      : ''}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right text-emerald-800 tabular-nums">
+                                    {formatCurrencyINR(itemsTotal)}
+                                  </td>
+                                </tr>
+                              </tfoot>
+                            </table>
+                          </div>
+                        )}
+
+                        {(fv.budgetHead?.trim() ||
+                          fv.expenseCategory?.trim() ||
+                          fv.payeeName?.trim()) && (
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200/70 pt-1.5 text-[11px] text-slate-600">
+                            {fv.payeeName?.trim() && (
+                              <span>
+                                Payee:{' '}
+                                <strong className="text-slate-900">
+                                  {fv.payeeName.trim()}
+                                </strong>
+                              </span>
+                            )}
+                            {fv.budgetHead?.trim() && (
+                              <span>
+                                Budget Head:{' '}
+                                <strong className="text-slate-900">
+                                  {fv.budgetHead.trim()}
+                                </strong>
+                              </span>
+                            )}
+                            {fv.expenseCategory?.trim() && (
+                              <span>
+                                Category:{' '}
+                                <strong className="text-slate-900">
+                                  {fv.expenseCategory.trim()}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {user &&
                   (user.role === 'ACCOUNTS' || user.role === 'ADMIN') &&
