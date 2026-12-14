@@ -56,11 +56,16 @@ export function AdminDashboardPage() {
 
   const counts = overview?.systemInfo.counts;
 
+  const staffActive = counts?.staffActive ?? counts?.activeUsers ?? 0;
+  const staffTotal = counts?.staffTotal ?? counts?.totalUsers ?? 0;
+  const studentsActive = counts?.studentsActive ?? counts?.activeStudents ?? 0;
+  const studentsTotal = counts?.studentsTotal ?? counts?.totalStudents ?? 0;
+
   const kpis = [
     {
       id: 'users' as const,
       label: 'ERP Users & Staff',
-      value: counts ? `${counts.activeUsers}/${counts.totalUsers}` : '—',
+      value: counts ? `${staffActive}/${staffTotal}` : '—',
       sub: 'Active / Total ERP staff',
       icon: Users,
       accent: 'border-blue-200 bg-blue-50 text-blue-600',
@@ -69,9 +74,7 @@ export function AdminDashboardPage() {
     {
       id: 'students' as const,
       label: 'Students',
-      value: counts
-        ? `${counts.activeStudents ?? 0}/${counts.totalStudents ?? 0}`
-        : '—',
+      value: counts ? `${studentsActive}/${studentsTotal}` : '—',
       sub: 'Active / Total Students',
       icon: GraduationCap,
       accent: 'border-sky-200 bg-sky-50 text-sky-600',

@@ -155,8 +155,12 @@ export interface AdminSystemInfo {
   counts: {
     totalUsers: number;
     activeUsers: number;
-    totalStudents: number;
-    activeStudents: number;
+    staffTotal?: number;
+    staffActive?: number;
+    studentsTotal: number;
+    studentsActive: number;
+    totalStudents?: number;
+    activeStudents?: number;
     totalDepartments: number;
     totalNotesheets: number;
     totalAuditLogs: number;
@@ -494,9 +498,7 @@ export interface AdminOverviewResult {
 
 export const adminApi = {
   getOverview(): Promise<AdminOverviewResult> {
-    return cachedFetch('admin:overview', 15_000, () =>
-      apiRequest<AdminOverviewResult>('/admin/overview'),
-    );
+    return apiRequest<AdminOverviewResult>('/admin/overview');
   },
 
   listUsers(params: {
