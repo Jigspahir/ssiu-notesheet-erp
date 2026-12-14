@@ -355,7 +355,7 @@ export class AdminService {
       !instituteId
     ) {
       throw new BadRequestException(
-        `Access scope '${AccessScope.INSTITUTE}' requires an Institute assignment`,
+        'Access Scope Specific Institute requires selecting an institute.',
       );
     }
     if (
@@ -364,7 +364,7 @@ export class AdminService {
       !departmentId
     ) {
       throw new BadRequestException(
-        `Access scope '${AccessScope.DEPARTMENT}' requires a Department assignment`,
+        'Access Scope Specific Department requires selecting a department.',
       );
     }
     if (
@@ -373,7 +373,7 @@ export class AdminService {
       !officeId
     ) {
       throw new BadRequestException(
-        `Access scope '${AccessScope.OFFICE_BRANCH}' requires an Office / Branch assignment`,
+        'Access Scope Specific Office / Branch requires selecting an office or branch.',
       );
     }
 
@@ -456,13 +456,20 @@ export class AdminService {
     const accessScope = dto.accessScope ?? getDefaultAccessScopeForRole(role.code);
     const permissions = normalizeUserPermissions(dto.permissions, role.code);
 
+    const requestedInstituteId =
+      dto.instituteId !== undefined ? dto.instituteId : dto.institute_id;
+    const requestedDepartmentId =
+      dto.departmentId !== undefined ? dto.departmentId : dto.department_id;
+    const requestedOfficeId =
+      dto.officeId !== undefined ? dto.officeId : dto.office_id;
+
     const { institute, department, office } = await this.resolveScopeAndUnits({
       role,
       universityId: scope.universityId,
       accessScope,
-      instituteId: dto.instituteId ?? null,
-      departmentId: dto.departmentId ?? null,
-      officeId: dto.officeId ?? null,
+      instituteId: requestedInstituteId ?? null,
+      departmentId: requestedDepartmentId ?? null,
+      officeId: requestedOfficeId ?? null,
     });
 
     const existingEmail = await this.userRepository.findOne({
@@ -664,12 +671,21 @@ export class AdminService {
         }
       }
 
+      const incomingDepartmentId =
+        dto.departmentId !== undefined ? dto.departmentId : dto.department_id;
+      const incomingInstituteId =
+        dto.instituteId !== undefined ? dto.instituteId : dto.institute_id;
+      const incomingOfficeId =
+        dto.officeId !== undefined ? dto.officeId : dto.office_id;
+
       const nextDepartmentId =
-        dto.departmentId !== undefined ? dto.departmentId : user.departmentId;
+        incomingDepartmentId !== undefined
+          ? incomingDepartmentId
+          : user.departmentId;
       let nextInstituteId =
-        dto.instituteId !== undefined ? dto.instituteId : user.instituteId;
+        incomingInstituteId !== undefined ? incomingInstituteId : user.instituteId;
       let nextOfficeId =
-        dto.officeId !== undefined ? dto.officeId : user.officeId;
+        incomingOfficeId !== undefined ? incomingOfficeId : user.officeId;
 
       const roleChanged = nextRole.id !== user.roleId;
       const nextAccessScope =
@@ -681,7 +697,7 @@ export class AdminService {
       if (
         nextAccessScope === AccessScope.INSTITUTE &&
         !nextInstituteId &&
-        dto.instituteId === undefined &&
+        incomingInstituteId === undefined &&
         user.department
       ) {
         nextInstituteId =
@@ -693,7 +709,7 @@ export class AdminService {
       if (
         nextAccessScope === AccessScope.OFFICE_BRANCH &&
         !nextOfficeId &&
-        dto.officeId === undefined &&
+        incomingOfficeId === undefined &&
         user.department &&
         (user.department.type === DepartmentType.OFFICE ||
           user.department.type === DepartmentType.BRANCH)

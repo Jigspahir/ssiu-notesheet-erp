@@ -116,13 +116,31 @@ export class CreateAdminUserDto {
   @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
+  institute_id?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
   departmentId?: number | null;
 
   @IsOptional()
   @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
+  department_id?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
   officeId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  office_id?: number | null;
 
   @IsOptional()
   @IsEnum(AccessScope)
@@ -230,13 +248,31 @@ export class UpdateAdminUserDto {
   @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
+  institute_id?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
   departmentId?: number | null;
 
   @IsOptional()
   @Transform(({ value }) => transformNullableId(value))
   @IsInt()
   @Min(1)
+  department_id?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
   officeId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => transformNullableId(value))
+  @IsInt()
+  @Min(1)
+  office_id?: number | null;
 
   @IsOptional()
   @IsEnum(AccessScope)

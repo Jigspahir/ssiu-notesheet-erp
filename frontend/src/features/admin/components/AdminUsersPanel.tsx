@@ -328,6 +328,7 @@ export function AdminUsersPanel({
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const hydratedOverviewRef = useRef(false);
+  const formErrorRef = useRef<HTMLDivElement | null>(null);
 
   // Profile change requests state
   const [changeRequests, setChangeRequests] = useState<
@@ -374,6 +375,29 @@ export function AdminUsersPanel({
       })
       .catch(() => {});
   }, [applyRolesAndDepts, initialOverview, managedByOverview]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    let active = true;
+    Promise.all([adminApi.listRoles(), adminApi.listDepartments()])
+      .then(([roleList, deptList]) => {
+        if (!active) return;
+        applyRolesAndDepts(roleList, deptList);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [applyRolesAndDepts, modalOpen]);
+
+  useEffect(() => {
+    if (formError) {
+      formErrorRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }
+  }, [formError]);
 
   const loadChangeRequests = useCallback(async () => {
     try {
@@ -606,12 +630,35 @@ export function AdminUsersPanel({
       setUserForm((p) => ({ ...p, roleId: nextRoleId }));
       return;
     }
-    setUserForm((p) => ({
-      ...p,
-      roleId: nextRoleId,
-      accessScope: getDefaultAccessScopeForRole(selectedRole.code),
-      permissions: getDefaultPermissionsForRole(selectedRole.code),
-    }));
+    const nextScope = getDefaultAccessScopeForRole(selectedRole.code);
+    setFormError(null);
+    setUserForm((p) => {
+      let derivedInstituteId = p.instituteId;
+      if (
+        (nextScope === 'INSTITUTE' || nextScope === 'DEPARTMENT') &&
+        !derivedInstituteId &&
+        p.departmentId
+      ) {
+        const selectedDept = departments.find(
+          (d) => String(d.id) === p.departmentId,
+        );
+        if (selectedDept?.parentId) {
+          const parentInst = instituteOptions.find(
+            (inst) => inst.id === selectedDept.parentId,
+          );
+          if (parentInst) {
+            derivedInstituteId = String(parentInst.id);
+          }
+        }
+      }
+      return {
+        ...p,
+        roleId: nextRoleId,
+        accessScope: nextScope,
+        instituteId: derivedInstituteId,
+        permissions: getDefaultPermissionsForRole(selectedRole.code),
+      };
+    });
   };
 
   const handleSubmitUserModal = async (e: FormEvent) => {
@@ -638,7 +685,7 @@ export function AdminUsersPanel({
       !userForm.instituteId
     ) {
       setFormError(
-        'Access Scope "Specific Institute" requires selecting an Institute.',
+        'Access Scope Specific Institute requires selecting an institute.',
       );
       return;
     }
@@ -648,7 +695,7 @@ export function AdminUsersPanel({
       !userForm.departmentId
     ) {
       setFormError(
-        'Access Scope "Specific Department" requires selecting a Department.',
+        'Access Scope Specific Department requires selecting a department.',
       );
       return;
     }
@@ -658,7 +705,7 @@ export function AdminUsersPanel({
       !userForm.officeId
     ) {
       setFormError(
-        'Access Scope "Specific Office / Branch" requires selecting an Office / Branch.',
+        'Access Scope Specific Office / Branch requires selecting an office or branch.',
       );
       return;
     }
@@ -1356,7 +1403,10 @@ export function AdminUsersPanel({
           className="space-y-3.5"
         >
           {formError && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            <div
+              ref={formErrorRef}
+              className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            >
               {formError}
             </div>
           )}
@@ -1527,111 +1577,6 @@ export function AdminUsersPanel({
             </div>
           </div>
 
-          {/* Organization Units (Separated) */}
-          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/60 p-2.5">
-            <p className="text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
-              Organizational Unit Assignments
-            </p>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Institute{' '}
-                  <span className="font-normal text-slate-400">(Optional)</span>
-                </label>
-                <select
-                  value={userForm.instituteId}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setUserForm((p) => {
-                      const changed = Boolean(
-                        p.mode === 'edit' &&
-                          p.initialAssignment &&
-                          nextVal !== p.initialAssignment.instituteId,
-                      );
-                      return {
-                        ...p,
-                        instituteId: nextVal,
-                        resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
-                      };
-                    });
-                  }}
-                  className={INPUT_CLASS}
-                >
-                  <option value="">None</option>
-                  {instituteOptions.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.code} — {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Department
-                </label>
-                <select
-                  value={userForm.departmentId}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setUserForm((p) => {
-                      const changed = Boolean(
-                        p.mode === 'edit' &&
-                          p.initialAssignment &&
-                          nextVal !== p.initialAssignment.departmentId,
-                      );
-                      return {
-                        ...p,
-                        departmentId: nextVal,
-                        resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
-                      };
-                    });
-                  }}
-                  className={INPUT_CLASS}
-                >
-                  <option value="">None</option>
-                  {departmentOptions.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.code} — {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Office / Branch
-                </label>
-                <select
-                  value={userForm.officeId}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setUserForm((p) => {
-                      const changed = Boolean(
-                        p.mode === 'edit' &&
-                          p.initialAssignment &&
-                          nextVal !== p.initialAssignment.officeId,
-                      );
-                      return {
-                        ...p,
-                        officeId: nextVal,
-                        resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
-                      };
-                    });
-                  }}
-                  className={INPUT_CLASS}
-                >
-                  <option value="">None</option>
-                  {officeBranchOptions.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      [{d.type}] {d.code} — {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
           {/* Temporary Password (Create Mode) */}
           {userForm.mode === 'create' && (
             <PasswordGeneratorField
@@ -1650,13 +1595,13 @@ export function AdminUsersPanel({
             />
           )}
 
-          {/* Role, Access Scope & Permissions */}
+          {/* Role, Access Scope, Organizational Units & Permissions */}
           <div className="space-y-2.5 rounded-md border border-slate-200 bg-white p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
                 <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase">
-                  Access &amp; Permissions
+                  Access Scope &amp; Unit Assignment
                 </span>
               </div>
               {selectedModalRole && (
@@ -1712,15 +1657,35 @@ export function AdminUsersPanel({
                   value={userForm.accessScope}
                   onChange={(e) => {
                     const nextScope = e.target.value as AccessScope;
+                    setFormError(null);
                     setUserForm((p) => {
                       const changed = Boolean(
                         p.mode === 'edit' &&
                           p.initialAssignment &&
                           nextScope !== p.initialAssignment.accessScope,
                       );
+                      let derivedInstituteId = p.instituteId;
+                      if (
+                        (nextScope === 'INSTITUTE' || nextScope === 'DEPARTMENT') &&
+                        !derivedInstituteId &&
+                        p.departmentId
+                      ) {
+                        const selectedDept = departments.find(
+                          (d) => String(d.id) === p.departmentId,
+                        );
+                        if (selectedDept?.parentId) {
+                          const parentInst = instituteOptions.find(
+                            (inst) => inst.id === selectedDept.parentId,
+                          );
+                          if (parentInst) {
+                            derivedInstituteId = String(parentInst.id);
+                          }
+                        }
+                      }
                       return {
                         ...p,
                         accessScope: nextScope,
+                        instituteId: derivedInstituteId,
                         resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
                       };
                     });
@@ -1736,6 +1701,204 @@ export function AdminUsersPanel({
                 <p className="mt-0.5 text-[10px] text-slate-500">
                   {ACCESS_SCOPE_LABELS[userForm.accessScope].description}
                 </p>
+              </div>
+            </div>
+
+            {/* Dynamic Organizational Unit Selectors (Always Visible Near Access Scope) */}
+            <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <p className="text-[10.5px] font-bold tracking-wider text-slate-600 uppercase">
+                  Organizational Unit Assignments
+                </p>
+                {userForm.accessScope === 'INSTITUTE' && (
+                  <span className="text-[10px] font-semibold text-blue-700">
+                    Institute selection required for Specific Institute scope
+                  </span>
+                )}
+                {userForm.accessScope === 'DEPARTMENT' && (
+                  <span className="text-[10px] font-semibold text-blue-700">
+                    Department selection required for Specific Department scope
+                  </span>
+                )}
+                {userForm.accessScope === 'OFFICE_BRANCH' && (
+                  <span className="text-[10px] font-semibold text-blue-700">
+                    Office / Branch selection required for Specific Office / Branch scope
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Institute{' '}
+                    {userForm.accessScope === 'INSTITUTE' ? (
+                      <span className="text-rose-600">*</span>
+                    ) : (
+                      <span className="font-normal text-slate-400">
+                        (Optional)
+                      </span>
+                    )}
+                  </label>
+                  <select
+                    value={userForm.instituteId}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setFormError(null);
+                      setUserForm((p) => {
+                        const changed = Boolean(
+                          p.mode === 'edit' &&
+                            p.initialAssignment &&
+                            nextVal !== p.initialAssignment.instituteId,
+                        );
+                        return {
+                          ...p,
+                          instituteId: nextVal,
+                          resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
+                        };
+                      });
+                    }}
+                    className={`${INPUT_CLASS} ${
+                      userForm.accessScope === 'INSTITUTE' && !userForm.instituteId
+                        ? 'border-blue-400 ring-1 ring-blue-500/20'
+                        : ''
+                    }`}
+                  >
+                    <option value="">
+                      {userForm.accessScope === 'INSTITUTE'
+                        ? 'Select Institute...'
+                        : 'None'}
+                    </option>
+                    {instituteOptions.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  {instituteOptions.length === 0 && (
+                    <p className="mt-1 text-[10px] font-medium text-amber-700">
+                      No active institutes found — add an institute in Org Units first
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Department{' '}
+                    {userForm.accessScope === 'DEPARTMENT' ? (
+                      <span className="text-rose-600">*</span>
+                    ) : (
+                      <span className="font-normal text-slate-400">
+                        (Optional)
+                      </span>
+                    )}
+                  </label>
+                  <select
+                    value={userForm.departmentId}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setFormError(null);
+                      setUserForm((p) => {
+                        const changed = Boolean(
+                          p.mode === 'edit' &&
+                            p.initialAssignment &&
+                            nextVal !== p.initialAssignment.departmentId,
+                        );
+                        const chosenDept = departmentOptions.find(
+                          (d) => String(d.id) === nextVal,
+                        );
+                        const matchedParentInst =
+                          chosenDept?.parentId &&
+                          instituteOptions.some((i) => i.id === chosenDept.parentId)
+                            ? String(chosenDept.parentId)
+                            : p.instituteId;
+                        return {
+                          ...p,
+                          departmentId: nextVal,
+                          instituteId:
+                            p.instituteId || !nextVal
+                              ? p.instituteId
+                              : matchedParentInst,
+                          resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
+                        };
+                      });
+                    }}
+                    className={`${INPUT_CLASS} ${
+                      userForm.accessScope === 'DEPARTMENT' && !userForm.departmentId
+                        ? 'border-blue-400 ring-1 ring-blue-500/20'
+                        : ''
+                    }`}
+                  >
+                    <option value="">
+                      {userForm.accessScope === 'DEPARTMENT'
+                        ? 'Select Department...'
+                        : 'None'}
+                    </option>
+                    {(() => {
+                      const scopedDepts = userForm.instituteId
+                        ? departmentOptions.filter(
+                            (d) =>
+                              String(d.parentId ?? '') === userForm.instituteId ||
+                              String(d.id) === userForm.departmentId,
+                          )
+                        : departmentOptions;
+                      const listToRender =
+                        scopedDepts.length > 0 ? scopedDepts : departmentOptions;
+                      return listToRender.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ));
+                    })()}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Office / Branch{' '}
+                    {userForm.accessScope === 'OFFICE_BRANCH' ? (
+                      <span className="text-rose-600">*</span>
+                    ) : (
+                      <span className="font-normal text-slate-400">
+                        (Optional)
+                      </span>
+                    )}
+                  </label>
+                  <select
+                    value={userForm.officeId}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setFormError(null);
+                      setUserForm((p) => {
+                        const changed = Boolean(
+                          p.mode === 'edit' &&
+                            p.initialAssignment &&
+                            nextVal !== p.initialAssignment.officeId,
+                        );
+                        return {
+                          ...p,
+                          officeId: nextVal,
+                          resetEffectiveFrom: changed ? true : p.resetEffectiveFrom,
+                        };
+                      });
+                    }}
+                    className={`${INPUT_CLASS} ${
+                      userForm.accessScope === 'OFFICE_BRANCH' && !userForm.officeId
+                        ? 'border-blue-400 ring-1 ring-blue-500/20'
+                        : ''
+                    }`}
+                  >
+                    <option value="">
+                      {userForm.accessScope === 'OFFICE_BRANCH'
+                        ? 'Select Office / Branch...'
+                        : 'None'}
+                    </option>
+                    {officeBranchOptions.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        [{d.type}] {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
