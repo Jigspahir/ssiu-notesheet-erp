@@ -153,7 +153,7 @@ export function StudentDashboardPage() {
           </div>
         ) : (
           <p className="rounded-md border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-600">
-            No faculty mentor has been assigned yet. Contact your department or administration office.
+            Mentor not assigned yet &mdash; contact administration.
           </p>
         )}
       </section>

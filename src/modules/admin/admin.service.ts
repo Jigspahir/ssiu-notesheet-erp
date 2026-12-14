@@ -206,6 +206,8 @@ export interface AdminSafeUser {
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  menteeCount: number;
+  activeMenteeCount: number;
   role: {
     id: number;
     code: RoleCode;
@@ -225,7 +227,15 @@ export interface AdminSafeStudentMentor {
   roleCode: RoleCode | null;
   roleName: string | null;
   departmentName: string | null;
+  isActive?: boolean;
+  menteeCount?: number;
+  activeMenteeCount?: number;
 }
+
+export type AdminStudentMentorStatus =
+  | 'ASSIGNED'
+  | 'UNASSIGNED'
+  | 'INACTIVE_MENTOR';
 
 export interface AdminSafeStudent {
   id: number;
@@ -241,6 +251,7 @@ export interface AdminSafeStudent {
   instituteId: number | null;
   departmentId: number | null;
   counselorId: number | null;
+  mentorStatus: AdminStudentMentorStatus;
   institute: AdminSafeUserOrgUnit | null;
   department: AdminSafeUserOrgUnit | null;
   mentor: AdminSafeStudentMentor | null;
@@ -323,7 +334,55 @@ export class AdminService {
       : null;
   }
 
-  private toSafeUser(user: User): AdminSafeUser {
+  private async getMenteeCountsByMentorId(
+    universityId: number,
+    mentorIds?: number[],
+  ): Promise<Map<number, { total: number; active: number }>> {
+    const map = new Map<number, { total: number; active: number }>();
+    if (mentorIds && mentorIds.length === 0) {
+      return map;
+    }
+
+    const qb = this.userRepository
+      .createQueryBuilder('student')
+      .innerJoin('student.role', 'role', 'role.code = :studentRole', {
+        studentRole: RoleCode.STUDENT,
+      })
+      .select('student.counselorId', 'counselorId')
+      .addSelect('COUNT(student.id)', 'totalCount')
+      .addSelect(
+        'SUM(CASE WHEN student.isActive = 1 THEN 1 ELSE 0 END)',
+        'activeCount',
+      )
+      .where('student.universityId = :universityId', { universityId })
+      .andWhere('student.counselorId IS NOT NULL');
+
+    if (mentorIds && mentorIds.length > 0) {
+      qb.andWhere('student.counselorId IN (:...mentorIds)', { mentorIds });
+    }
+
+    const rawRows = await qb.groupBy('student.counselorId').getRawMany<{
+      counselorId: number | string;
+      totalCount: string;
+      activeCount: string;
+    }>();
+
+    for (const row of rawRows) {
+      const mentorId = Number(row.counselorId);
+      if (!mentorId) continue;
+      map.set(mentorId, {
+        total: Number(row.totalCount ?? 0) || 0,
+        active: Number(row.activeCount ?? 0) || 0,
+      });
+    }
+
+    return map;
+  }
+
+  private toSafeUser(
+    user: User,
+    menteeCounts?: { total: number; active: number },
+  ): AdminSafeUser {
     const roleCode = user.role?.code ?? RoleCode.FACULTY;
     return {
       id: user.id,
@@ -352,6 +411,8 @@ export class AdminService {
       lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
+      menteeCount: menteeCounts?.total ?? 0,
+      activeMenteeCount: menteeCounts?.active ?? 0,
       role: user.role
         ? {
             id: user.role.id,
@@ -486,6 +547,19 @@ export class AdminService {
     if (query.isActive !== undefined) {
       qb.andWhere('user.isActive = :isActive', { isActive: query.isActive });
     }
+    if (query.mentorStatus === 'UNASSIGNED') {
+      qb.andWhere('(user.counselorId IS NULL OR counselor.id IS NULL)');
+    } else if (query.mentorStatus === 'INACTIVE') {
+      qb.andWhere(
+        '(user.counselorId IS NOT NULL AND (counselor.id IS NULL OR counselor.isActive = :mentorInactiveFlag))',
+        { mentorInactiveFlag: false },
+      );
+    } else if (query.mentorStatus === 'ASSIGNED') {
+      qb.andWhere(
+        '(counselor.id IS NOT NULL AND counselor.isActive = :mentorActiveFlag)',
+        { mentorActiveFlag: true },
+      );
+    }
     if (query.search?.trim()) {
       const search = `%${escapeLikePattern(query.search.trim())}%`;
       qb.andWhere(
@@ -499,8 +573,12 @@ export class AdminService {
       .take(limit);
 
     const [rows, total] = await qb.getManyAndCount();
+    const menteeCountMap = await this.getMenteeCountsByMentorId(
+      scope.universityId,
+      rows.map((u) => u.id),
+    );
     return {
-      data: rows.map((u) => this.toSafeUser(u)),
+      data: rows.map((u) => this.toSafeUser(u, menteeCountMap.get(u.id))),
       meta: {
         total,
         page,
@@ -2501,6 +2579,12 @@ export class AdminService {
   }
 
   private toSafeStudent(user: User): AdminSafeStudent {
+    const mentorStatus: AdminStudentMentorStatus = !user.counselorId
+      ? 'UNASSIGNED'
+      : !user.counselor || !user.counselor.isActive
+        ? 'INACTIVE_MENTOR'
+        : 'ASSIGNED';
+
     return {
       id: user.id,
       universityId: user.universityId,
@@ -2515,6 +2599,7 @@ export class AdminService {
       instituteId: user.instituteId ?? null,
       departmentId: user.departmentId ?? null,
       counselorId: user.counselorId ?? null,
+      mentorStatus,
       institute: this.toUnitSummary(user.institute),
       department: this.toUnitSummary(user.department),
       mentor: user.counselor
@@ -2526,6 +2611,7 @@ export class AdminService {
             roleCode: user.counselor.role?.code ?? null,
             roleName: user.counselor.role?.name ?? null,
             departmentName: user.counselor.department?.name ?? null,
+            isActive: Boolean(user.counselor.isActive),
           }
         : null,
       lastLoginAt: user.lastLoginAt ?? null,
@@ -2573,43 +2659,51 @@ export class AdminService {
   async listStudentMentors(
     scope: TenantScope,
   ): Promise<AdminSafeStudentMentor[]> {
-    const users = await this.userRepository
-      .createQueryBuilder('u')
-      .innerJoin('u.role', 'role')
-      .leftJoin('u.department', 'department')
-      .select([
-        'u.id',
-        'u.fullName',
-        'u.email',
-        'u.designation',
-        'role.code',
-        'role.name',
-        'department.name',
-      ])
-      .where('u.universityId = :universityId', {
-        universityId: scope.universityId,
-      })
-      .andWhere('u.isActive = :isActive', { isActive: true })
-      .andWhere('role.code IN (:...mentorRoles)', {
-        mentorRoles: [
-          RoleCode.FACULTY,
-          RoleCode.HOD,
-          RoleCode.HOI,
-          RoleCode.ACADEMIC_HEAD,
-        ],
-      })
-      .orderBy('u.fullName', 'ASC')
-      .getMany();
+    const [users, menteeCountMap] = await Promise.all([
+      this.userRepository
+        .createQueryBuilder('u')
+        .innerJoin('u.role', 'role')
+        .leftJoin('u.department', 'department')
+        .select([
+          'u.id',
+          'u.fullName',
+          'u.email',
+          'u.designation',
+          'role.code',
+          'role.name',
+          'department.name',
+        ])
+        .where('u.universityId = :universityId', {
+          universityId: scope.universityId,
+        })
+        .andWhere('u.isActive = :isActive', { isActive: true })
+        .andWhere('role.code IN (:...mentorRoles)', {
+          mentorRoles: [
+            RoleCode.FACULTY,
+            RoleCode.HOD,
+            RoleCode.HOI,
+            RoleCode.ACADEMIC_HEAD,
+          ],
+        })
+        .orderBy('u.fullName', 'ASC')
+        .getMany(),
+      this.getMenteeCountsByMentorId(scope.universityId),
+    ]);
 
-    return users.map((u) => ({
-      id: u.id,
-      fullName: u.fullName,
-      email: u.email,
-      designation: u.designation ?? null,
-      roleCode: u.role?.code ?? null,
-      roleName: u.role?.name ?? null,
-      departmentName: u.department?.name ?? null,
-    }));
+    return users.map((u) => {
+      const counts = menteeCountMap.get(u.id);
+      return {
+        id: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        designation: u.designation ?? null,
+        roleCode: u.role?.code ?? null,
+        roleName: u.role?.name ?? null,
+        departmentName: u.department?.name ?? null,
+        menteeCount: counts?.total ?? 0,
+        activeMenteeCount: counts?.active ?? 0,
+      };
+    });
   }
 
   async listStudents(
@@ -2660,6 +2754,7 @@ export class AdminService {
         'counselor.fullName',
         'counselor.email',
         'counselor.designation',
+        'counselor.isActive',
         'counselorRole.code',
         'counselorRole.name',
         'counselorDepartment.name',
@@ -2683,6 +2778,19 @@ export class AdminService {
     }
     if (query.isActive !== undefined) {
       qb.andWhere('user.isActive = :isActive', { isActive: query.isActive });
+    }
+    if (query.mentorStatus === 'UNASSIGNED') {
+      qb.andWhere('(user.counselorId IS NULL OR counselor.id IS NULL)');
+    } else if (query.mentorStatus === 'INACTIVE') {
+      qb.andWhere(
+        '(user.counselorId IS NOT NULL AND (counselor.id IS NULL OR counselor.isActive = :mentorInactiveFlag))',
+        { mentorInactiveFlag: false },
+      );
+    } else if (query.mentorStatus === 'ASSIGNED') {
+      qb.andWhere(
+        '(counselor.id IS NOT NULL AND counselor.isActive = :mentorActiveFlag)',
+        { mentorActiveFlag: true },
+      );
     }
     if (query.search?.trim()) {
       const search = `%${escapeLikePattern(query.search.trim())}%`;
@@ -2874,6 +2982,9 @@ export class AdminService {
 
     if (dto.enrollmentNo !== undefined) {
       const nextEnroll = dto.enrollmentNo.trim().toUpperCase();
+      if (!nextEnroll) {
+        throw new BadRequestException('Enrollment number cannot be empty');
+      }
       if (nextEnroll !== (student.enrollmentNo ?? '').toUpperCase()) {
         const dupEnroll = await this.userRepository.findOne({
           where: {
@@ -2972,6 +3083,9 @@ export class AdminService {
         counselorId: student.counselorId,
         isActive: student.isActive,
         passwordReset: Boolean(dto.password?.trim()),
+        actionDetail: dto.password?.trim()
+          ? 'STUDENT_PASSWORD_RESET'
+          : undefined,
         actorRole: actor.role,
       },
       ipAddress: meta?.ipAddress ?? null,

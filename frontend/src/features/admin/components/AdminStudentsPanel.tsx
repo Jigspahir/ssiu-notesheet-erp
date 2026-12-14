@@ -2,8 +2,11 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   GraduationCap,
+  KeyRound,
   Loader2,
   Plus,
   Search,
@@ -88,6 +91,9 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
   const [instituteFilter, setInstituteFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'' | 'true' | 'false'>('');
+  const [mentorFilter, setMentorFilter] = useState<
+    '' | 'UNASSIGNED' | 'ASSIGNED' | 'INACTIVE'
+  >('');
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState({
     total: 0,
@@ -101,6 +107,15 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [confirmToggleTarget, setConfirmToggleTarget] =
+    useState<AdminSafeStudent | null>(null);
+
+  // Reset password modal state
+  const [resetTarget, setResetTarget] = useState<AdminSafeStudent | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [showResetPw, setShowResetPw] = useState(false);
+  const [resettingPw, setResettingPw] = useState(false);
+  const [resetPwError, setResetPwError] = useState<string | null>(null);
 
   // Bulk import state
   const [importOpen, setImportOpen] = useState(false);
@@ -133,6 +148,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
         departmentId: deptFilter ? Number(deptFilter) : undefined,
         isActive:
           statusFilter === '' ? undefined : statusFilter === 'true',
+        mentorStatus: mentorFilter || undefined,
         page,
         limit: 25,
       });
@@ -145,7 +161,14 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, deptFilter, instituteFilter, page, statusFilter]);
+  }, [
+    debouncedSearch,
+    deptFilter,
+    instituteFilter,
+    mentorFilter,
+    page,
+    statusFilter,
+  ]);
 
   useEffect(() => {
     void loadLookups();
@@ -219,9 +242,11 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
         setStudents((prev) =>
           prev.map((row) => (row.id === updated.id ? updated : row)),
         );
+        setConfirmToggleTarget(null);
         setNotice(
           `${updated.fullName} (${updated.enrollmentNo ?? updated.email}) is now ${updated.isActive ? 'Active' : 'Deactivated'}.`,
         );
+        void loadLookups();
         onMutated?.();
       } catch (err) {
         setError(
@@ -233,8 +258,39 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
         setTogglingId(null);
       }
     },
-    [onMutated],
+    [loadLookups, onMutated],
   );
+
+  const handleResetPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    const trimmedPw = resetPasswordValue.trim();
+    if (trimmedPw.length < 6) {
+      setResetPwError('New password must be at least 6 characters.');
+      return;
+    }
+
+    setResettingPw(true);
+    setResetPwError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await adminApi.updateStudent(resetTarget.id, {
+        password: trimmedPw,
+      });
+      setResetTarget(null);
+      setResetPasswordValue('');
+      setNotice(
+        `Password reset and audit logged for ${updated.fullName} (${updated.enrollmentNo ?? updated.email}).`,
+      );
+    } catch (err) {
+      setResetPwError(
+        err instanceof Error ? err.message : 'Failed to reset student password',
+      );
+    } finally {
+      setResettingPw(false);
+    }
+  };
 
   const handleSubmitForm = async (e: FormEvent) => {
     e.preventDefault();
@@ -307,6 +363,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
       }
       setModalOpen(false);
       await loadStudents();
+      void loadLookups();
       onMutated?.();
     } catch (err) {
       setFormError(
@@ -332,6 +389,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
         `Bulk import finished: ${summary.createdCount} created, ${summary.skippedCount} skipped, ${summary.errorCount} error(s).`,
       );
       await loadStudents();
+      void loadLookups();
       onMutated?.();
     } catch (err) {
       setImportError(
@@ -388,17 +446,53 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
       {
         key: 'mentor',
         header: 'Assigned Mentor',
-        render: (row) =>
-          row.mentor ? (
+        render: (row) => {
+          const isInactiveMentor =
+            row.mentorStatus === 'INACTIVE_MENTOR' ||
+            (Boolean(row.counselorId) &&
+              (!row.mentor || row.mentor.isActive === false));
+
+          if (!row.counselorId && !row.mentor) {
+            return (
+              <Badge tone="amber" size="xs" rounded="md">
+                Unassigned Mentor
+              </Badge>
+            );
+          }
+
+          if (isInactiveMentor) {
+            return (
+              <div className="space-y-0.5 text-[11px]">
+                {row.mentor ? (
+                  <p className="font-semibold text-slate-800">
+                    {row.mentor.fullName}
+                  </p>
+                ) : (
+                  <p className="font-semibold text-slate-700">
+                    Mentor #{row.counselorId}
+                  </p>
+                )}
+                <Badge tone="rose" size="xs" rounded="md">
+                  Inactive Mentor
+                </Badge>
+              </div>
+            );
+          }
+
+          return (
             <div className="text-[11px]">
-              <p className="font-semibold text-slate-800">
-                {row.mentor.fullName}
-              </p>
-              <p className="text-slate-500">{row.mentor.email}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="font-semibold text-slate-800">
+                  {row.mentor?.fullName}
+                </p>
+                <span className="rounded bg-emerald-50 px-1 py-0.2 text-[9.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                  Active
+                </span>
+              </div>
+              <p className="text-slate-500">{row.mentor?.email}</p>
             </div>
-          ) : (
-            <span className="text-[11px] text-slate-400">Not Assigned</span>
-          ),
+          );
+        },
       },
       {
         key: 'status',
@@ -426,8 +520,21 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
             </button>
             <button
               type="button"
+              onClick={() => {
+                setResetTarget(row);
+                setResetPasswordValue('');
+                setShowResetPw(false);
+                setResetPwError(null);
+              }}
+              className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50/70 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+            >
+              <KeyRound className="h-3 w-3" />
+              Reset Password
+            </button>
+            <button
+              type="button"
               disabled={togglingId === row.id}
-              onClick={() => void handleToggleActive(row)}
+              onClick={() => setConfirmToggleTarget(row)}
               className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold disabled:opacity-50 ${
                 row.isActive
                   ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
@@ -450,7 +557,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
         ),
       },
     ],
-    [handleToggleActive, openEditModal, togglingId],
+    [openEditModal, togglingId],
   );
 
   return (
@@ -513,11 +620,28 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
               setStatusFilter(e.target.value as '' | 'true' | 'false');
               setPage(1);
             }}
-            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[120px] md:shrink-0"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[115px] md:shrink-0"
           >
             <option value="">All Status</option>
             <option value="true">Active Only</option>
             <option value="false">Deactivated Only</option>
+          </select>
+
+          <select
+            aria-label="Filter by mentor assignment"
+            value={mentorFilter}
+            onChange={(e) => {
+              setMentorFilter(
+                e.target.value as '' | 'UNASSIGNED' | 'ASSIGNED' | 'INACTIVE',
+              );
+              setPage(1);
+            }}
+            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[140px] md:shrink-0"
+          >
+            <option value="">All Mentors</option>
+            <option value="UNASSIGNED">Unassigned Mentor</option>
+            <option value="ASSIGNED">Assigned Mentor</option>
+            <option value="INACTIVE">Inactive Mentor</option>
           </select>
         </div>
 
@@ -812,7 +936,8 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
                 {mentors.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.fullName} ({m.roleCode ?? 'STAFF'}
-                    {m.departmentName ? ` · ${m.departmentName}` : ''})
+                    {m.departmentName ? ` · ${m.departmentName}` : ''}
+                    {` · Mentees: ${m.menteeCount ?? 0}`})
                   </option>
                 ))}
               </select>
@@ -1011,6 +1136,152 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
                 </div>
               )}
             </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Reset Student Password Modal */}
+      <Modal
+        open={Boolean(resetTarget)}
+        onClose={() => !resettingPw && setResetTarget(null)}
+        title={`Reset Password — ${resetTarget?.enrollmentNo ?? resetTarget?.fullName ?? ''}`}
+        subtitle="Administrative password resets are recorded in the system audit log."
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={resettingPw}
+              onClick={() => setResetTarget(null)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="reset-student-password-form"
+              disabled={resettingPw}
+              className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {resettingPw ? 'Resetting...' : 'Confirm Password Reset'}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="reset-student-password-form"
+          onSubmit={(e) => void handleResetPassword(e)}
+          className="space-y-3 text-xs"
+        >
+          {resetPwError && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 font-medium text-rose-700">
+              {resetPwError}
+            </div>
+          )}
+
+          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
+            <p className="font-semibold text-slate-900">
+              {resetTarget?.fullName}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              {resetTarget?.enrollmentNo ? `${resetTarget.enrollmentNo} · ` : ''}
+              {resetTarget?.email}
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+              New Password (minimum 6 characters) *
+            </label>
+            <div className="relative">
+              <input
+                type={showResetPw ? 'text' : 'password'}
+                required
+                minLength={6}
+                value={resetPasswordValue}
+                onChange={(e) => setResetPasswordValue(e.target.value)}
+                placeholder="Enter new temporary password"
+                className="w-full rounded-md border border-slate-300 bg-white py-1.5 pr-9 pl-2.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowResetPw((v) => !v)}
+                aria-label={showResetPw ? 'Hide password' : 'Show password'}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                {showResetPw ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Confirm Student Activate / Deactivate Modal */}
+      <Modal
+        open={Boolean(confirmToggleTarget)}
+        onClose={() =>
+          togglingId === null && setConfirmToggleTarget(null)
+        }
+        title={
+          confirmToggleTarget?.isActive
+            ? 'Deactivate Student Account'
+            : 'Activate Student Account'
+        }
+        subtitle="Account status changes are recorded in the audit log."
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={togglingId !== null}
+              onClick={() => setConfirmToggleTarget(null)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={togglingId !== null || !confirmToggleTarget}
+              onClick={() =>
+                confirmToggleTarget && void handleToggleActive(confirmToggleTarget)
+              }
+              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 ${
+                confirmToggleTarget?.isActive
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
+            >
+              {togglingId !== null
+                ? 'Updating...'
+                : confirmToggleTarget?.isActive
+                  ? 'Confirm Deactivate'
+                  : 'Confirm Activate'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2 text-xs text-slate-700">
+          <p>
+            Are you sure you want to{' '}
+            <strong>
+              {confirmToggleTarget?.isActive ? 'deactivate' : 'activate'}
+            </strong>{' '}
+            the student account for{' '}
+            <strong>{confirmToggleTarget?.fullName}</strong> (
+            <span className="font-mono">
+              {confirmToggleTarget?.enrollmentNo ?? confirmToggleTarget?.email}
+            </span>
+            )?
+          </p>
+          {confirmToggleTarget?.isActive && (
+            <p className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+              Deactivated students are immediately blocked from signing into the Student Portal.
+            </p>
           )}
         </div>
       </Modal>

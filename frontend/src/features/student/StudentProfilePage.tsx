@@ -227,8 +227,8 @@ export function StudentProfilePage() {
             </div>
           </div>
         ) : (
-          <p className="text-xs text-slate-500">
-            No mentor is currently assigned to your record.
+          <p className="rounded-md border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-600">
+            Mentor not assigned yet &mdash; contact administration.
           </p>
         )}
       </section>

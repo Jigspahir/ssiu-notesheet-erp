@@ -866,26 +866,58 @@ export function AdminUsersPanel({
       {
         key: 'user',
         header: 'User & Designation',
-        render: (row) => (
-          <div className="min-w-[175px]">
-            <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-slate-900">
-                {row.fullName}
-              </span>
-              {row.id === currentUser?.userId && (
-                <Badge tone="indigo" size="xs" rounded="md">
-                  You
-                </Badge>
+        render: (row) => {
+          const totalMentees = row.menteeCount ?? 0;
+          const activeMentees = row.activeMenteeCount ?? 0;
+          const roleCode = row.role?.code;
+          const showMenteeBadge =
+            totalMentees > 0 ||
+            roleCode === 'FACULTY' ||
+            roleCode === 'HOD' ||
+            roleCode === 'HOI' ||
+            roleCode === 'ACADEMIC_HEAD';
+
+          return (
+            <div className="min-w-[175px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-slate-900">
+                  {row.fullName}
+                </span>
+                {row.id === currentUser?.userId && (
+                  <Badge tone="indigo" size="xs" rounded="md">
+                    You
+                  </Badge>
+                )}
+                {showMenteeBadge && (
+                  <span
+                    title={`Assigned Mentees: ${totalMentees} total (${activeMentees} active, ${Math.max(0, totalMentees - activeMentees)} deactivated)`}
+                    className={`inline-flex items-center rounded border px-1.5 py-0.2 text-[10px] font-semibold tabular-nums ${
+                      totalMentees > 0
+                        ? 'border-sky-200 bg-sky-50 text-sky-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-500'
+                    }`}
+                  >
+                    Mentees: {totalMentees}
+                    {totalMentees > 0 && activeMentees !== totalMentees
+                      ? ` (${activeMentees} act)`
+                      : ''}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-600">{row.email}</p>
+              {(row.employeeCode || row.designation) && (
+                <p className="text-[10.5px] text-slate-400">
+                  {[
+                    row.employeeCode,
+                    row.designation?.replace(/\bUnivesity\b/g, 'University'),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
               )}
             </div>
-            <p className="text-[11px] text-slate-600">{row.email}</p>
-            {(row.employeeCode || row.designation) && (
-              <p className="text-[10.5px] text-slate-400">
-                {[row.employeeCode, row.designation].filter(Boolean).join(' · ')}
-              </p>
-            )}
-          </div>
-        ),
+          );
+        },
       },
       {
         key: 'role',
@@ -1079,10 +1111,10 @@ export function AdminUsersPanel({
   return (
     <div className="space-y-3">
       {/* Compact Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-2xs">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1">
-            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-2xs">
+        <div className="grid w-full min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:w-auto lg:flex-wrap lg:items-center">
+          <div className="relative w-full lg:min-w-[235px] lg:flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
@@ -1090,18 +1122,19 @@ export function AdminUsersPanel({
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search name, email, employee code..."
-              className="w-full rounded-md border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs focus:border-blue-500 focus:outline-none"
+              placeholder="Search name, email, employee code"
+              className="h-8 w-full rounded-md border border-slate-300 bg-white py-1 pr-2.5 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
             />
           </div>
 
           <select
+            aria-label="Filter by role"
             value={roleFilter}
             onChange={(e) => {
               setRoleFilter(e.target.value);
               setPage(1);
             }}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none lg:w-[115px] lg:shrink-0"
           >
             <option value="">All Roles</option>
             {roles.map((r) => (
@@ -1112,12 +1145,13 @@ export function AdminUsersPanel({
           </select>
 
           <select
+            aria-label="Filter by organization unit"
             value={deptFilter}
             onChange={(e) => {
               setDeptFilter(e.target.value);
               setPage(1);
             }}
-            className="max-w-[190px] rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="h-8 w-full truncate rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none lg:w-[170px] lg:shrink-0"
           >
             <option value="">All Org Units</option>
             {departments.map((d) => (
@@ -1128,12 +1162,13 @@ export function AdminUsersPanel({
           </select>
 
           <select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value as '' | 'true' | 'false');
               setPage(1);
             }}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none lg:w-[120px] lg:shrink-0"
           >
             <option value="">All Statuses</option>
             <option value="true">Active Only</option>
@@ -1141,11 +1176,11 @@ export function AdminUsersPanel({
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setRequestsOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold whitespace-nowrap transition ${
               requestsOpen
                 ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
                 : pendingChangeRequestsCount > 0
@@ -1170,14 +1205,15 @@ export function AdminUsersPanel({
               void loadChangeRequests();
             }}
             title="Refresh users"
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            aria-label="Refresh users"
+            className="inline-flex h-8 items-center justify-center rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700"
+            className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-3 text-xs font-semibold whitespace-nowrap text-white shadow-2xs hover:bg-blue-700"
           >
             <Plus className="h-3.5 w-3.5" />
             Create User

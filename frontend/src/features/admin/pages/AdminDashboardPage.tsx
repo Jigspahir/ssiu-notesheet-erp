@@ -93,7 +93,7 @@ export function AdminDashboardPage() {
       id: 'audit' as const,
       label: 'Audit Log Events',
       value: counts ? String(counts.totalAuditLogs) : '—',
-      sub: 'Security & mutation records',
+      sub: 'Security & audit events',
       icon: ScrollText,
       accent: 'border-emerald-200 bg-emerald-50 text-emerald-600',
       tab: 'logs' as const,
@@ -174,13 +174,13 @@ export function AdminDashboardPage() {
               className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left shadow-2xs transition hover:border-blue-300"
             >
               <div className="min-w-0">
-                <span className="block truncate text-[10.5px] font-semibold tracking-wide text-slate-500 uppercase">
+                <span className="block text-[10.5px] leading-tight font-semibold tracking-wide text-slate-500 uppercase">
                   {kpi.label}
                 </span>
                 <p className="mt-0.5 text-xl font-extrabold text-slate-900 tabular-nums">
                   {loadingOverview ? '—' : kpi.value}
                 </p>
-                <span className="block truncate text-[11px] text-slate-500">
+                <span className="block text-[11px] leading-tight text-slate-500">
                   {kpi.sub}
                 </span>
               </div>

@@ -73,6 +73,10 @@ export class ListAdminUsersQueryDto {
   isActive?: boolean;
 
   @IsOptional()
+  @IsIn(['ASSIGNED', 'UNASSIGNED', 'INACTIVE'])
+  mentorStatus?: 'ASSIGNED' | 'UNASSIGNED' | 'INACTIVE';
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -486,6 +490,10 @@ export class ListAdminAuditLogsQueryDto {
   entityName?: string;
 
   @IsOptional()
+  @IsIn(['ASSIGNED', 'UNASSIGNED', 'INACTIVE'])
+  mentorStatus?: 'ASSIGNED' | 'UNASSIGNED' | 'INACTIVE';
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -519,6 +527,10 @@ export class ListAdminNotesheetHistoryQueryDto {
   @IsString()
   @MaxLength(100)
   outwardNumber?: string;
+
+  @IsOptional()
+  @IsIn(['ASSIGNED', 'UNASSIGNED', 'INACTIVE'])
+  mentorStatus?: 'ASSIGNED' | 'UNASSIGNED' | 'INACTIVE';
 
   @IsOptional()
   @Type(() => Number)
@@ -680,6 +692,10 @@ export class ListAdminStudentsQueryDto {
   isActive?: boolean;
 
   @IsOptional()
+  @IsIn(['ASSIGNED', 'UNASSIGNED', 'INACTIVE'])
+  mentorStatus?: 'ASSIGNED' | 'UNASSIGNED' | 'INACTIVE';
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -694,16 +710,23 @@ export class ListAdminStudentsQueryDto {
 }
 
 export class CreateAdminStudentDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(150)
   fullName: string;
 
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsString()
   @IsNotEmpty({ message: 'Enrollment number is required' })
   @MaxLength(50)
   enrollmentNo: string;
 
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @IsEmail()
   @MaxLength(255)
   email: string;
@@ -763,18 +786,25 @@ export class CreateAdminStudentDto {
 
 export class UpdateAdminStudentDto {
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(150)
   fullName?: string;
 
   @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
   enrollmentNo?: string;
 
   @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @IsEmail()
   @MaxLength(255)
   email?: string;

@@ -74,6 +74,8 @@ export interface AdminUser {
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
+  menteeCount?: number;
+  activeMenteeCount?: number;
   role: {
     id: number;
     code: RoleCode;
@@ -338,7 +340,15 @@ export interface AdminSafeStudentMentor {
   roleCode: RoleCode | null;
   roleName: string | null;
   departmentName: string | null;
+  isActive?: boolean;
+  menteeCount?: number;
+  activeMenteeCount?: number;
 }
+
+export type AdminStudentMentorStatus =
+  | 'ASSIGNED'
+  | 'UNASSIGNED'
+  | 'INACTIVE_MENTOR';
 
 export interface AdminSafeStudent {
   id: number;
@@ -354,6 +364,7 @@ export interface AdminSafeStudent {
   instituteId: number | null;
   departmentId: number | null;
   counselorId: number | null;
+  mentorStatus?: AdminStudentMentorStatus;
   institute: {
     id: number;
     code: string;
@@ -750,6 +761,7 @@ export const adminApi = {
     departmentId?: number;
     semester?: number;
     isActive?: boolean;
+    mentorStatus?: 'ASSIGNED' | 'UNASSIGNED' | 'INACTIVE';
     page?: number;
     limit?: number;
   } = {}): Promise<PaginatedResponse<AdminSafeStudent>> {
@@ -782,7 +794,7 @@ export const adminApi = {
       method: 'POST',
       body: payload,
     });
-    invalidateQueryCache('admin:overview');
+    invalidateQueryCache(['admin:overview', 'admin:student-mentors']);
     return res;
   },
 
@@ -807,7 +819,7 @@ export const adminApi = {
       method: 'PATCH',
       body: payload,
     });
-    invalidateQueryCache('admin:overview');
+    invalidateQueryCache(['admin:overview', 'admin:student-mentors']);
     return res;
   },
 
@@ -821,7 +833,7 @@ export const adminApi = {
         body: formData,
       },
     );
-    invalidateQueryCache('admin:overview');
+    invalidateQueryCache(['admin:overview', 'admin:student-mentors']);
     return res;
   },
 

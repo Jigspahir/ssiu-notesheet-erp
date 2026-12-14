@@ -100,16 +100,17 @@ export class StudentService {
             name: user.department.name,
           }
         : null,
-      mentor: user.counselor
-        ? {
-            id: user.counselor.id,
-            fullName: user.counselor.fullName,
-            email: user.counselor.email,
-            designation: user.counselor.designation ?? null,
-            roleName: user.counselor.role?.name ?? null,
-            departmentName: user.counselor.department?.name ?? null,
-          }
-        : null,
+      mentor:
+        user.counselor && user.counselor.isActive
+          ? {
+              id: user.counselor.id,
+              fullName: user.counselor.fullName,
+              email: user.counselor.email,
+              designation: user.counselor.designation ?? null,
+              roleName: user.counselor.role?.name ?? null,
+              departmentName: user.counselor.department?.name ?? null,
+            }
+          : null,
     };
   }
 }
