@@ -586,9 +586,9 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
   return (
     <div className="space-y-3">
       {/* Toolbar & Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-2xs">
-        <div className="grid w-full min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2 md:flex md:w-auto md:flex-nowrap md:items-center md:gap-2">
-          <div className="relative w-full md:min-w-[215px] md:flex-1">
+      <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-2xs 2xl:flex-row 2xl:items-center 2xl:justify-between">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 2xl:flex-1">
+          <div className="relative min-w-[220px] flex-1 basis-full sm:basis-[220px]">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -609,7 +609,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
               setInstituteFilter(e.target.value);
               setPage(1);
             }}
-            className="h-8 w-full truncate rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[138px] md:shrink-0"
+            className="h-8 min-w-[140px] flex-1 truncate rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-[155px] sm:flex-none"
           >
             <option value="">All Institutes</option>
             {instituteOptions.map((d) => (
@@ -626,7 +626,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
               setDeptFilter(e.target.value);
               setPage(1);
             }}
-            className="h-8 w-full truncate rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[152px] md:shrink-0"
+            className="h-8 min-w-[150px] flex-1 truncate rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-[165px] sm:flex-none"
           >
             <option value="">All Departments</option>
             {departmentOptions.map((d) => (
@@ -643,7 +643,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
               setStatusFilter(e.target.value as '' | 'true' | 'false');
               setPage(1);
             }}
-            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[115px] md:shrink-0"
+            className="h-8 min-w-[128px] flex-1 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-[134px] sm:flex-none"
           >
             <option value="">All Status</option>
             <option value="true">Active Only</option>
@@ -659,7 +659,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
               );
               setPage(1);
             }}
-            className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none md:w-[140px] md:shrink-0"
+            className="h-8 min-w-[140px] flex-1 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-[150px] sm:flex-none"
           >
             <option value="">All Mentors</option>
             <option value="UNASSIGNED">Unassigned Mentor</option>
@@ -668,7 +668,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
           </select>
         </div>
 
-        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
             disabled={exportingCsv}
