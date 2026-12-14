@@ -71,7 +71,11 @@ function createEmptyStudentForm(): StudentFormState {
   };
 }
 
-export function AdminStudentsPanel() {
+interface AdminStudentsPanelProps {
+  onMutated?: () => void;
+}
+
+export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
   const [students, setStudents] = useState<AdminSafeStudent[]>([]);
   const [departments, setDepartments] = useState<AdminDepartmentRecord[]>([]);
   const [mentors, setMentors] = useState<AdminSafeStudentMentor[]>([]);
@@ -218,6 +222,7 @@ export function AdminStudentsPanel() {
         setNotice(
           `${updated.fullName} (${updated.enrollmentNo ?? updated.email}) is now ${updated.isActive ? 'Active' : 'Deactivated'}.`,
         );
+        onMutated?.();
       } catch (err) {
         setError(
           err instanceof Error
@@ -228,7 +233,7 @@ export function AdminStudentsPanel() {
         setTogglingId(null);
       }
     },
-    [],
+    [onMutated],
   );
 
   const handleSubmitForm = async (e: FormEvent) => {
@@ -302,6 +307,7 @@ export function AdminStudentsPanel() {
       }
       setModalOpen(false);
       await loadStudents();
+      onMutated?.();
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Unable to save student',
@@ -326,6 +332,7 @@ export function AdminStudentsPanel() {
         `Bulk import finished: ${summary.createdCount} created, ${summary.skippedCount} skipped, ${summary.errorCount} error(s).`,
       );
       await loadStudents();
+      onMutated?.();
     } catch (err) {
       setImportError(
         err instanceof Error ? err.message : 'Bulk CSV import failed',

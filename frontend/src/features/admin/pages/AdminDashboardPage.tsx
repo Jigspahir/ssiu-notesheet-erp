@@ -59,18 +59,29 @@ export function AdminDashboardPage() {
   const kpis = [
     {
       id: 'users' as const,
-      label: 'Users & Accounts',
+      label: 'ERP Users & Staff',
       value: counts ? `${counts.activeUsers}/${counts.totalUsers}` : '—',
-      sub: 'Active / Total ERP users',
+      sub: 'Active / Total ERP staff',
       icon: Users,
       accent: 'border-blue-200 bg-blue-50 text-blue-600',
       tab: 'users' as const,
     },
     {
+      id: 'students' as const,
+      label: 'Students',
+      value: counts
+        ? `${counts.activeStudents ?? 0}/${counts.totalStudents ?? 0}`
+        : '—',
+      sub: 'Active / Total Students',
+      icon: GraduationCap,
+      accent: 'border-sky-200 bg-sky-50 text-sky-600',
+      tab: 'students' as const,
+    },
+    {
       id: 'departments' as const,
       label: 'Organization Units',
       value: counts ? String(counts.totalDepartments) : '—',
-      sub: 'Institutes, Depts, Offices & Branches',
+      sub: 'Institutes, Depts & Offices',
       icon: Building2,
       accent: 'border-indigo-200 bg-indigo-50 text-indigo-600',
       tab: 'settings' as const,
@@ -148,8 +159,8 @@ export function AdminDashboardPage() {
         </div>
       </section>
 
-      {/* Condensed 4-Card Admin KPI Row */}
-      <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Condensed 5-Card Admin KPI Row */}
+      <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {kpis.map((kpi) => {
           const Icon = kpi.icon;
           return (
@@ -157,16 +168,16 @@ export function AdminDashboardPage() {
               key={kpi.id}
               type="button"
               onClick={() => setActiveTab(kpi.tab)}
-              className="flex items-start justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left shadow-2xs transition hover:border-blue-300"
+              className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left shadow-2xs transition hover:border-blue-300"
             >
-              <div>
-                <span className="text-[10.5px] font-semibold tracking-wide text-slate-500 uppercase">
+              <div className="min-w-0">
+                <span className="block truncate text-[10.5px] font-semibold tracking-wide text-slate-500 uppercase">
                   {kpi.label}
                 </span>
                 <p className="mt-0.5 text-xl font-extrabold text-slate-900 tabular-nums">
                   {loadingOverview ? '—' : kpi.value}
                 </p>
-                <span className="block text-[11px] text-slate-500">
+                <span className="block truncate text-[11px] text-slate-500">
                   {kpi.sub}
                 </span>
               </div>
@@ -279,7 +290,9 @@ export function AdminDashboardPage() {
             onMutated={() => void loadOverview()}
           />
         )}
-        {activeTab === 'students' && <AdminStudentsPanel />}
+        {activeTab === 'students' && (
+          <AdminStudentsPanel onMutated={() => void loadOverview()} />
+        )}
         {activeTab === 'tickets' && <AdminTicketsPanel />}
         {activeTab === 'logs' && <AdminLogsPanel />}
         {activeTab === 'reports' && <AdminReportsPanel />}

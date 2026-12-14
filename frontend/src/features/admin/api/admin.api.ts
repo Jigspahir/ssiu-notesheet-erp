@@ -155,6 +155,8 @@ export interface AdminSystemInfo {
   counts: {
     totalUsers: number;
     activeUsers: number;
+    totalStudents: number;
+    activeStudents: number;
     totalDepartments: number;
     totalNotesheets: number;
     totalAuditLogs: number;

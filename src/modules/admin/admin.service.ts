@@ -1427,18 +1427,37 @@ export class AdminService {
   async getSystemInfo(scope: TenantScope): Promise<Record<string, unknown>> {
     const [
       university,
-      totalUsers,
-      activeUsers,
+      userRoleCounts,
       totalDepartments,
       totalNotesheets,
       totalAuditLogs,
       totalHistoryEvents,
     ] = await Promise.all([
       this.universityRepository.findOne({ where: { id: scope.universityId } }),
-      this.userRepository.count({ where: { universityId: scope.universityId } }),
-      this.userRepository.count({
-        where: { universityId: scope.universityId, isActive: true },
-      }),
+      this.userRepository
+        .createQueryBuilder('u')
+        .innerJoin('u.role', 'role')
+        .select(
+          "CASE WHEN role.code = :studentRole THEN 'STUDENT' ELSE 'STAFF' END",
+          'bucket',
+        )
+        .addSelect('COUNT(u.id)', 'totalCount')
+        .addSelect(
+          'SUM(CASE WHEN u.isActive = 1 THEN 1 ELSE 0 END)',
+          'activeCount',
+        )
+        .where('u.universityId = :universityId', {
+          universityId: scope.universityId,
+        })
+        .setParameter('studentRole', RoleCode.STUDENT)
+        .groupBy(
+          "CASE WHEN role.code = :studentRole THEN 'STUDENT' ELSE 'STAFF' END",
+        )
+        .getRawMany<{
+          bucket: 'STUDENT' | 'STAFF';
+          totalCount: string;
+          activeCount: string;
+        }>(),
       this.departmentRepository.count({
         where: { universityId: scope.universityId },
       }),
@@ -1452,6 +1471,13 @@ export class AdminService {
         where: { universityId: scope.universityId },
       }),
     ]);
+
+    const staffRow = userRoleCounts.find((r) => r.bucket === 'STAFF');
+    const studentRow = userRoleCounts.find((r) => r.bucket === 'STUDENT');
+    const totalUsers = Number(staffRow?.totalCount ?? 0) || 0;
+    const activeUsers = Number(staffRow?.activeCount ?? 0) || 0;
+    const totalStudents = Number(studentRow?.totalCount ?? 0) || 0;
+    const activeStudents = Number(studentRow?.activeCount ?? 0) || 0;
 
     return {
       university: university
@@ -1468,6 +1494,8 @@ export class AdminService {
       counts: {
         totalUsers,
         activeUsers,
+        totalStudents,
+        activeStudents,
         totalDepartments,
         totalNotesheets,
         totalAuditLogs,
