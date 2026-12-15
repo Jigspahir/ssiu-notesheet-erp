@@ -1,4 +1,4 @@
-import { Building2 } from 'lucide-react';
+import { Building2, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import swarrnimLogo from '../assets/swarrnim-logo.png';
 import swarrnimSquareLogo from '../assets/swarrnim-square-logo.png';
@@ -30,6 +30,21 @@ export function TenantLogo({
         onError={() => setImgError(true)}
         className={className}
       />
+    );
+  }
+
+  if (slug === 'jmg-platform') {
+    const shapeClass = className.includes('rounded-full') ? '' : 'rounded-lg';
+    return (
+      <div
+        title={name}
+        className={`inline-flex items-center justify-center gap-1.5 border border-indigo-200 bg-gradient-to-br from-slate-800 via-slate-900 to-indigo-900 px-2 py-1 font-extrabold tracking-wide text-white shadow-2xs ${shapeClass} ${className}`}
+      >
+        <ShieldCheck className="h-5 w-5 shrink-0 text-indigo-300" />
+        {variant === 'wide' && (
+          <span className="truncate text-xs">JMG SaaS</span>
+        )}
+      </div>
     );
   }
 

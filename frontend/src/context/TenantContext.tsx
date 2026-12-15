@@ -9,16 +9,32 @@ import {
 } from 'react';
 import { ApiError, apiRequest } from '../services/api-client';
 import type { TenantBranding } from '../types/notesheet.types';
-import { DEFAULT_TENANT_SLUG, getActiveTenantSlug } from '../utils/tenant';
+import {
+  DEFAULT_TENANT_SLUG,
+  getActiveTenantSlug,
+  isPlatformMasterAdminHost,
+} from '../utils/tenant';
 
 interface TenantContextValue {
   tenant: TenantBranding | null;
   tenantSlug: string;
+  isMasterAdminHost: boolean;
   loading: boolean;
   notFound: boolean;
   notFoundMessage: string | null;
   refreshTenant: () => Promise<void>;
 }
+
+const PLATFORM_MASTER_TENANT: TenantBranding = {
+  id: 1,
+  slug: 'jmg-platform',
+  code: 'JMG',
+  name: 'Jay Murlidhar Group',
+  shortName: 'Jay Murlidhar Group',
+  logoUrl: null,
+  tagline: 'Master SaaS Platform Administration',
+  isActive: true,
+};
 
 const FALLBACK_DEFAULT_TENANT: TenantBranding = {
   id: 1,
@@ -35,6 +51,9 @@ const TenantContext = createContext<TenantContextValue | undefined>(undefined);
 
 export function TenantProvider({ children }: { children: ReactNode }) {
   const [tenantSlug] = useState<string>(() => getActiveTenantSlug());
+  const [isMasterAdminHost] = useState<boolean>(() =>
+    isPlatformMasterAdminHost(),
+  );
   const [tenant, setTenant] = useState<TenantBranding | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [notFound, setNotFound] = useState<boolean>(false);
@@ -42,6 +61,17 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
   const loadTenant = useCallback(async () => {
     setLoading(true);
+    if (isMasterAdminHost) {
+      setTenant(PLATFORM_MASTER_TENANT);
+      setNotFound(false);
+      setNotFoundMessage(null);
+      if (typeof document !== 'undefined') {
+        document.title = 'Jay Murlidhar Group · Master SaaS Platform';
+      }
+      setLoading(false);
+      return;
+    }
+
     try {
       const resolved = await apiRequest<TenantBranding>('/tenants/resolve', {
         query: { slug: tenantSlug },
@@ -83,7 +113,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [tenantSlug]);
+  }, [isMasterAdminHost, tenantSlug]);
 
   useEffect(() => {
     void loadTenant();
@@ -93,12 +123,21 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     () => ({
       tenant,
       tenantSlug,
+      isMasterAdminHost,
       loading,
       notFound,
       notFoundMessage,
       refreshTenant: loadTenant,
     }),
-    [tenant, tenantSlug, loading, notFound, notFoundMessage, loadTenant],
+    [
+      tenant,
+      tenantSlug,
+      isMasterAdminHost,
+      loading,
+      notFound,
+      notFoundMessage,
+      loadTenant,
+    ],
   );
 
   return (

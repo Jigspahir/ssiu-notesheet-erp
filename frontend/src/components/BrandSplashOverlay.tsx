@@ -7,7 +7,7 @@ const UNMOUNT_DELAY_MS = 840;
 const HARD_FALLBACK_TIMEOUT_MS = 1280;
 
 export function BrandSplashOverlay() {
-  const { tenant } = useTenant();
+  const { tenant, isMasterAdminHost } = useTenant();
   const [fadingOut, setFadingOut] = useState(false);
   const [mounted, setMounted] = useState(true);
 
@@ -68,7 +68,7 @@ export function BrandSplashOverlay() {
           />
         </div>
         <p className="brand-splash-text text-[11px] font-semibold tracking-[0.18em] text-slate-500 uppercase">
-          University ERP Portal
+          {isMasterAdminHost ? 'Master SaaS Platform' : 'University ERP Portal'}
         </p>
       </div>
     </div>

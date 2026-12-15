@@ -97,15 +97,28 @@ export function LoginPage() {
     }
   };
 
+  const useCampusBackdrop =
+    !isMasterAdminHost && (!tenant || tenant.slug === 'ssiu');
+
   return (
     <div
-      className="relative flex min-h-screen w-full flex-col justify-between overflow-x-hidden bg-cover bg-center"
-      style={{ backgroundImage: `url(${loginBg})` }}
+      className={`relative flex min-h-screen w-full flex-col justify-between overflow-x-hidden ${
+        useCampusBackdrop
+          ? 'bg-cover bg-center'
+          : isMasterAdminHost
+            ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950'
+            : 'bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950'
+      }`}
+      style={useCampusBackdrop ? { backgroundImage: `url(${loginBg})` } : undefined}
     >
-      {/* Subtle dark scrim overlay for legibility over background imagery */}
+      {/* Subtle overlay for legibility */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/50 to-slate-950/80"
+        className={
+          useCampusBackdrop
+            ? 'pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/50 to-slate-950/80'
+            : 'pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(59,130,246,0.16),_transparent_60%)]'
+        }
       />
 
       {/* Main centered portal layout */}
@@ -131,18 +144,20 @@ export function LoginPage() {
 
         {/* Centered Frosted-Glass Sign-In Card */}
         <div className="relative w-full max-w-md rounded-2xl border border-white/20 bg-slate-900/65 px-5 pt-14 pb-7 text-white shadow-2xl backdrop-blur-md sm:px-8">
-          {/* Overlapping circular University emblem */}
-          <div className="absolute -top-10 left-1/2 flex h-20 w-20 -translate-x-1/2 items-center justify-center rounded-full border-2 border-white/40 bg-white p-2 shadow-xl ring-4 ring-slate-950/35">
+          {/* Overlapping circular University / Platform emblem */}
+          <div className="absolute -top-10 left-1/2 flex h-20 w-20 -translate-x-1/2 items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white p-1.5 shadow-xl ring-4 ring-slate-950/35">
             <TenantLogo
               tenant={tenant}
               variant="square"
-              className="h-full w-full object-contain"
+              className="h-full w-full rounded-full object-contain"
             />
           </div>
 
           <div className="mb-5 text-center">
             <h2 className="text-base font-extrabold tracking-wider text-white uppercase sm:text-lg">
-              UNIVERSITY ERP PORTAL
+              {isMasterAdminHost
+                ? 'MASTER SAAS PORTAL'
+                : 'UNIVERSITY ERP PORTAL'}
             </h2>
           </div>
 
@@ -162,8 +177,9 @@ export function LoginPage() {
 
           {forgotNotice && (
             <div className="mb-4 rounded-xl border border-sky-300/35 bg-sky-500/20 px-3.5 py-2.5 text-xs font-medium text-sky-100">
-              Please contact your University ERP Administrator to reset your
-              account password.
+              {isMasterAdminHost
+                ? 'Super Admin credentials are managed via platform environment settings (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD).'
+                : 'Please contact your University ERP Administrator to reset your account password.'}
             </div>
           )}
 
@@ -295,8 +311,9 @@ export function LoginPage() {
 
       {/* Slim Dark Footer */}
       <footer className="relative z-10 border-t border-white/10 bg-slate-950/75 px-4 py-2.5 text-center text-[11px] font-medium text-slate-300 backdrop-blur-sm">
-        &copy; {tenant?.name ?? 'Swarrnim Startup & Innovation University'}{' '}
-        &middot; Official ERP Portal
+        {isMasterAdminHost
+          ? '© Jay Murlidhar Group · Master SaaS Platform'
+          : `© ${tenant?.name ?? 'Swarrnim Startup & Innovation University'} · Official ERP Portal`}
       </footer>
     </div>
   );
