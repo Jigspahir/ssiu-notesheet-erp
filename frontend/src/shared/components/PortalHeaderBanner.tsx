@@ -72,6 +72,9 @@ export function PortalHeaderBanner({
   const resolvedScopeLabel = useMemo(() => {
     if (scopeLabel !== undefined) return scopeLabel;
     if (!user) return '';
+    if (user.role === 'SUPER_ADMIN') {
+      return 'Jay Murlidhar Group · Platform SaaS (All Universities)';
+    }
     const univ = user.universityCode || formatUniversityLabel(user);
     const dept = scope?.isUniversityWide
       ? 'All Departments'

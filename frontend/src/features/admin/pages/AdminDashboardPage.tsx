@@ -1,9 +1,12 @@
 import {
   BarChart3,
   Building2,
+  CheckCircle2,
   Globe2,
   GraduationCap,
   History,
+  PauseCircle,
+  RefreshCw,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -14,6 +17,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { PortalHeaderBanner } from '../../../shared/components';
+import type { SuperAdminTenantItem } from '../../../types/notesheet.types';
 import { adminApi, type AdminOverviewResult } from '../api/admin.api';
 import { AdminDepartmentsSettingsPanel } from '../components/AdminDepartmentsSettingsPanel';
 import { AdminLogsPanel } from '../components/AdminLogsPanel';
@@ -47,6 +51,7 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
     return isPlatformSuperAdmin ? 'tenants' : 'users';
   });
   const [overview, setOverview] = useState<AdminOverviewResult | null>(null);
+  const [tenants, setTenants] = useState<SuperAdminTenantItem[]>([]);
   const [loadingOverview, setLoadingOverview] = useState(true);
 
   useEffect(() => {
@@ -60,18 +65,131 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
     try {
-      const data = await adminApi.getOverview();
-      setOverview(data);
+      if (isPlatformSuperAdmin) {
+        const list = await adminApi.listTenants();
+        setTenants(list);
+      } else {
+        const data = await adminApi.getOverview();
+        setOverview(data);
+      }
     } catch {
       // Panels below surface detailed errors if API fails
     } finally {
       setLoadingOverview(false);
     }
-  }, []);
+  }, [isPlatformSuperAdmin]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  if (isPlatformSuperAdmin) {
+    const activeTenantsCount = tenants.filter((t) => t.isActive).length;
+    const suspendedTenantsCount = tenants.length - activeTenantsCount;
+    const totalTenantUsers = tenants.reduce(
+      (sum, t) => sum + (t.stats?.usersCount ?? 0),
+      0,
+    );
+    const totalTenantNotesheets = tenants.reduce(
+      (sum, t) => sum + (t.stats?.notesheetsCount ?? 0),
+      0,
+    );
+
+    const saasKpis = [
+      {
+        id: 'total-tenants',
+        label: 'Total Universities',
+        value: loadingOverview ? '—' : String(tenants.length),
+        sub: 'Onboarded SaaS workspaces',
+        icon: Globe2,
+        accent: 'border-indigo-200 bg-indigo-50 text-indigo-600',
+      },
+      {
+        id: 'active-tenants',
+        label: 'Active Portals',
+        value: loadingOverview ? '—' : String(activeTenantsCount),
+        sub: 'Live university subdomains',
+        icon: CheckCircle2,
+        accent: 'border-emerald-200 bg-emerald-50 text-emerald-600',
+      },
+      {
+        id: 'suspended-tenants',
+        label: 'Suspended Portals',
+        value: loadingOverview ? '—' : String(suspendedTenantsCount),
+        sub: 'Paused university workspaces',
+        icon: PauseCircle,
+        accent: 'border-amber-200 bg-amber-50 text-amber-600',
+      },
+      {
+        id: 'tenant-users',
+        label: 'Total Tenant Users',
+        value: loadingOverview ? '—' : String(totalTenantUsers),
+        sub: 'Accounts across all portals',
+        icon: Users,
+        accent: 'border-blue-200 bg-blue-50 text-blue-600',
+      },
+      {
+        id: 'tenant-notesheets',
+        label: 'Total Notesheets',
+        value: loadingOverview ? '—' : String(totalTenantNotesheets),
+        sub: 'Tracked across all universities',
+        icon: History,
+        accent: 'border-sky-200 bg-sky-50 text-sky-600',
+      },
+    ];
+
+    return (
+      <div className="space-y-3.5">
+        <PortalHeaderBanner
+          badgeLabel="SUPER_ADMIN"
+          badgeIcon={<ShieldCheck className="mr-1 inline h-3 w-3" />}
+          actions={
+            <button
+              type="button"
+              onClick={() => void loadOverview()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
+              Refresh SaaS Metrics
+            </button>
+          }
+        />
+
+        <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {saasKpis.map((kpi) => {
+            const Icon = kpi.icon;
+            return (
+              <div
+                key={kpi.id}
+                className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left shadow-2xs"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[10.5px] leading-tight font-semibold tracking-wide text-slate-500 uppercase">
+                    {kpi.label}
+                  </span>
+                  <p className="mt-0.5 text-xl font-extrabold text-slate-900 tabular-nums">
+                    {kpi.value}
+                  </p>
+                  <span className="block text-[11px] leading-tight text-slate-500">
+                    {kpi.sub}
+                  </span>
+                </div>
+                <div
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${kpi.accent}`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
+          <AdminTenantsPanel onMutated={() => void loadOverview()} />
+        </section>
+      </div>
+    );
+  }
 
   const counts = overview?.systemInfo.counts;
 

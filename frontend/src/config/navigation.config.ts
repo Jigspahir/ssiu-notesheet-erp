@@ -90,7 +90,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         end: true,
         icon: FilePenLine,
         keywords: ['notesheets', 'inbox', 'queue', 'registry', 'approvals'],
-        excludedRoles: ['STUDENT'],
+        excludedRoles: ['STUDENT', 'SUPER_ADMIN'],
       },
       {
         id: 'notesheet-verify',
@@ -98,7 +98,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/verify',
         icon: ShieldCheck,
         keywords: ['verify', 'qr', 'verification', 'authenticity'],
-        excludedRoles: ['STUDENT'],
+        excludedRoles: ['STUDENT', 'SUPER_ADMIN'],
       },
     ],
   },
@@ -112,7 +112,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/users',
         icon: Users,
         keywords: ['users', 'roles', 'accounts', 'passwords', 'staff', 'admin'],
-        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        allowedRoles: ['ADMIN'],
       },
       {
         id: 'admin-students',
@@ -120,7 +120,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/students',
         icon: GraduationCap,
         keywords: ['students', 'enrollment', 'mentor', 'csv', 'import', 'admin'],
-        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        allowedRoles: ['ADMIN'],
       },
       {
         id: 'admin-logs',
@@ -128,7 +128,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/logs',
         icon: ScrollText,
         keywords: ['audit', 'history', 'logs', 'changes', 'trail', 'admin'],
-        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        allowedRoles: ['ADMIN'],
       },
       {
         id: 'admin-reports',
@@ -136,7 +136,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/reports',
         icon: BarChart3,
         keywords: ['reports', 'activity', 'logins', 'usage', 'csv', 'pdf', 'admin'],
-        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        allowedRoles: ['ADMIN'],
       },
       {
         id: 'admin-tickets',
@@ -144,7 +144,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/tickets',
         icon: Ticket,
         keywords: ['tickets', 'support', 'change requests', 'it', 'resolution', 'tkt'],
-        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        allowedRoles: ['ADMIN'],
       },
       {
         id: 'admin-settings',
@@ -162,7 +162,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
           'config',
           'admin',
         ],
-        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        allowedRoles: ['ADMIN'],
       },
     ],
   },

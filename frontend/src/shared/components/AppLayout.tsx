@@ -33,13 +33,18 @@ export function AppLayout() {
     });
   };
 
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const universityLabel = user
-    ? user.universityCode || formatUniversityLabel(user)
+    ? isSuperAdmin
+      ? 'Jay Murlidhar Group'
+      : user.universityCode || formatUniversityLabel(user)
     : '';
   const scopeLabel = user
-    ? scope?.isUniversityWide
-      ? 'All Departments'
-      : formatDepartmentLabel(user)
+    ? isSuperAdmin
+      ? 'Platform SaaS (All Universities)'
+      : scope?.isUniversityWide
+        ? 'All Departments'
+        : formatDepartmentLabel(user)
     : '';
 
   const isStudent = user?.role === 'STUDENT';
@@ -88,7 +93,7 @@ export function AppLayout() {
 
             {user && (
               <div className="flex items-center gap-2.5">
-                {!isStudent && <NotificationBell />}
+                {!isStudent && !isSuperAdmin && <NotificationBell />}
 
                 <div className="hidden md:block">
                   <Badge

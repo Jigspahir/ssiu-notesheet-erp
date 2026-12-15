@@ -100,12 +100,26 @@ function StaffOnlyRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function UniversityStaffRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role === 'STUDENT') {
+    return <Navigate to="/student/dashboard" replace />;
+  }
+  if (user?.role === 'SUPER_ADMIN') {
+    return <Navigate to="/admin/tenants" replace />;
+  }
+  return <>{children}</>;
+}
+
 function AdminOnlyRoute({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   if (user?.role === 'STUDENT') {
     return <Navigate to="/student/dashboard" replace />;
   }
-  if (user?.role !== 'ADMIN' && user?.role !== 'SUPER_ADMIN') {
+  if (user?.role === 'SUPER_ADMIN') {
+    return <Navigate to="/admin/tenants" replace />;
+  }
+  if (user?.role !== 'ADMIN') {
     return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
@@ -196,41 +210,41 @@ export function App() {
             <Route
               path="notesheets"
               element={
-                <StaffOnlyRoute>
+                <UniversityStaffRoute>
                   <NotesheetsListPage />
-                </StaffOnlyRoute>
+                </UniversityStaffRoute>
               }
             />
             <Route
               path="notesheets/new"
               element={
-                <StaffOnlyRoute>
+                <UniversityStaffRoute>
                   <NotesheetFormPage />
-                </StaffOnlyRoute>
+                </UniversityStaffRoute>
               }
             />
             <Route
               path="notesheets/:id"
               element={
-                <StaffOnlyRoute>
+                <UniversityStaffRoute>
                   <NotesheetDetailPage />
-                </StaffOnlyRoute>
+                </UniversityStaffRoute>
               }
             />
             <Route
               path="notesheets/:id/edit"
               element={
-                <StaffOnlyRoute>
+                <UniversityStaffRoute>
                   <NotesheetFormPage />
-                </StaffOnlyRoute>
+                </UniversityStaffRoute>
               }
             />
             <Route
               path="notesheets/:id/print"
               element={
-                <StaffOnlyRoute>
+                <UniversityStaffRoute>
                   <NotesheetPrintPage />
-                </StaffOnlyRoute>
+                </UniversityStaffRoute>
               }
             />
             <Route

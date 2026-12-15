@@ -29,7 +29,6 @@ export interface CoInitiatorDirectoryItem {
   RoleCode.ACADEMIC_HEAD,
   RoleCode.ACCOUNTS,
   RoleCode.ADMIN,
-  RoleCode.SUPER_ADMIN,
 )
 export class CoreDepartmentsController {
   constructor(

@@ -59,8 +59,12 @@ export function BrandSplashOverlay() {
         <div className="brand-splash-logo relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
           <TenantLogo
             tenant={tenant}
-            variant="square"
-            className="h-20 w-20 object-contain sm:h-24 sm:w-24"
+            variant={isMasterAdminHost ? 'wide' : 'square'}
+            className={
+              isMasterAdminHost
+                ? 'h-16 w-44 object-contain sm:h-20 sm:w-52'
+                : 'h-20 w-20 object-contain sm:h-24 sm:w-24'
+            }
           />
           <span
             aria-hidden="true"

@@ -68,7 +68,11 @@ function createInitialForm(): TenantFormState {
   };
 }
 
-export function AdminTenantsPanel() {
+interface AdminTenantsPanelProps {
+  onMutated?: () => void;
+}
+
+export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
   const { tenant: activeTenant, refreshTenant } = useTenant();
   const [tenants, setTenants] = useState<SuperAdminTenantItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -220,6 +224,7 @@ export function AdminTenantsPanel() {
       }
       setModalOpen(false);
       await loadTenants();
+      onMutated?.();
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Unable to save university tenant',

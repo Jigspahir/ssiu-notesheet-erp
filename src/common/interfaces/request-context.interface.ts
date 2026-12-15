@@ -6,7 +6,7 @@ export interface JwtPayload {
   sub: number;
   role: RoleCode;
   universityId: number;
-  tenantId?: number;
+  tenantId?: number | null;
   departmentId: number | null;
   email: string;
   iat?: number;

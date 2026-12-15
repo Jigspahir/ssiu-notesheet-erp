@@ -26,6 +26,19 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const { tenant } = useTenant();
+  const brandTenant =
+    user?.role === 'SUPER_ADMIN'
+      ? {
+          id: 1,
+          slug: 'jmg-platform',
+          code: 'JMG',
+          name: 'Jay Murlidhar Group',
+          shortName: 'Jay Murlidhar Group',
+          logoUrl: null,
+          tagline: 'Master SaaS Platform Administration',
+          isActive: true,
+        }
+      : tenant;
   const { pathname } = useLocation();
   const [menuQuery, setMenuQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -98,25 +111,37 @@ export function Sidebar({
       >
         {!isCollapsed ? (
           <Link
-            to={user?.role === 'STUDENT' ? '/student/dashboard' : '/dashboard'}
+            to={
+              user?.role === 'STUDENT'
+                ? '/student/dashboard'
+                : user?.role === 'SUPER_ADMIN'
+                  ? '/admin/tenants'
+                  : '/dashboard'
+            }
             onClick={isMobileDrawer ? onCloseMobile : undefined}
-            title={tenant?.name ?? 'University ERP'}
+            title={brandTenant?.name ?? 'University ERP'}
             className="flex min-w-0 flex-1 items-center"
           >
             <TenantLogo
-              tenant={tenant}
+              tenant={brandTenant}
               variant="wide"
               className="h-11 w-auto max-w-[195px] object-contain"
             />
           </Link>
         ) : (
           <Link
-            to={user?.role === 'STUDENT' ? '/student/dashboard' : '/dashboard'}
-            title={tenant?.name ?? 'University ERP'}
+            to={
+              user?.role === 'STUDENT'
+                ? '/student/dashboard'
+                : user?.role === 'SUPER_ADMIN'
+                  ? '/admin/tenants'
+                  : '/dashboard'
+            }
+            title={brandTenant?.name ?? 'University ERP'}
             className="flex h-9 w-9 items-center justify-center overflow-hidden"
           >
             <TenantLogo
-              tenant={tenant}
+              tenant={brandTenant}
               variant="square"
               className="h-full w-full object-contain"
             />

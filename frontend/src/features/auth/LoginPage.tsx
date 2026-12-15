@@ -144,14 +144,24 @@ export function LoginPage() {
 
         {/* Centered Frosted-Glass Sign-In Card */}
         <div className="relative w-full max-w-md rounded-2xl border border-white/20 bg-slate-900/65 px-5 pt-14 pb-7 text-white shadow-2xl backdrop-blur-md sm:px-8">
-          {/* Overlapping circular University / Platform emblem */}
-          <div className="absolute -top-10 left-1/2 flex h-20 w-20 -translate-x-1/2 items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white p-1.5 shadow-xl ring-4 ring-slate-950/35">
-            <TenantLogo
-              tenant={tenant}
-              variant="square"
-              className="h-full w-full rounded-full object-contain"
-            />
-          </div>
+          {/* Overlapping University / Platform logo container */}
+          {isMasterAdminHost ? (
+            <div className="absolute -top-9 left-1/2 flex h-18 w-44 -translate-x-1/2 items-center justify-center overflow-hidden rounded-2xl border border-white/70 bg-white/95 px-3.5 py-2 shadow-xl ring-4 ring-slate-950/35 sm:-top-10 sm:h-20 sm:w-52">
+              <TenantLogo
+                tenant={tenant}
+                variant="wide"
+                className="h-full w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div className="absolute -top-10 left-1/2 flex h-20 w-20 -translate-x-1/2 items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white p-1.5 shadow-xl ring-4 ring-slate-950/35">
+              <TenantLogo
+                tenant={tenant}
+                variant="square"
+                className="h-full w-full rounded-full object-contain"
+              />
+            </div>
+          )}
 
           <div className="mb-5 text-center">
             <h2 className="text-base font-extrabold tracking-wider text-white uppercase sm:text-lg">

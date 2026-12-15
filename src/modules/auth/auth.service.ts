@@ -70,11 +70,13 @@ export class AuthService {
     });
 
     const authUser = toAuthenticatedUser(user);
-    const activeTenantId =
-      authUser.isSuperAdmin && tenant ? tenant.id : authUser.universityId;
+    const isPlatformSuperAdmin = authUser.role === RoleCode.SUPER_ADMIN;
+    const activeTenantId = isPlatformSuperAdmin
+      ? null
+      : (tenant?.id ?? authUser.universityId);
     const tenantScope = resolveTenantScope({
       ...authUser,
-      universityId: activeTenantId,
+      universityId: isPlatformSuperAdmin ? 0 : authUser.universityId,
     });
     const payload: JwtPayload = {
       sub: authUser.userId,

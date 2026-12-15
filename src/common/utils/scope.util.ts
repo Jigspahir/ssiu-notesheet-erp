@@ -186,9 +186,9 @@ export function enforceRequestScope(
   );
 
   if (baseScope.isSuperAdmin) {
+    const explicitUniversityId = suppliedUniversityIds[0];
     const resolvedScope: TenantScope = {
-      universityId:
-        request.tenant?.id ?? suppliedUniversityIds[0] ?? baseScope.universityId,
+      universityId: explicitUniversityId ?? request.tenant?.id ?? 0,
       accessScope: AccessScope.ALL_UNIVERSITY,
       instituteId: null,
       departmentId: suppliedDepartmentIds[0] ?? null,

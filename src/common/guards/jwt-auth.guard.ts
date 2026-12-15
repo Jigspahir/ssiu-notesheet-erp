@@ -93,6 +93,7 @@ export class JwtAuthGuard implements CanActivate {
       isPlatformSuperAdmin &&
       request.tenant &&
       payload.tenantId !== undefined &&
+      payload.tenantId !== null &&
       payload.tenantId !== request.tenant.id
     ) {
       throw new UnauthorizedException(
