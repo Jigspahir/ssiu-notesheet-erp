@@ -125,6 +125,17 @@ export function AdminTenantsPanel() {
       return;
     }
 
+    const trimmedLogoUrl = form.logoUrl.trim();
+    if (
+      trimmedLogoUrl &&
+      !/^(https?:\/\/|\/)/i.test(trimmedLogoUrl)
+    ) {
+      setFormError(
+        'Custom Logo URL must be an image URL starting with https://, http://, or /.',
+      );
+      return;
+    }
+
     if (form.mode === 'create') {
       if (
         !form.adminFullName.trim() ||
@@ -301,6 +312,7 @@ export function AdminTenantsPanel() {
                     href={portalUrl}
                     target="_blank"
                     rel="noreferrer"
+                    title={portalUrl}
                     className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
                   >
                     <Building2 className="h-3 w-3" />
@@ -444,7 +456,7 @@ export function AdminTenantsPanel() {
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
                 Custom Logo URL{' '}
                 <span className="font-normal text-slate-400">
-                  (Optional https:// or / path)
+                  (Optional https:// or / image path)
                 </span>
               </label>
               <input

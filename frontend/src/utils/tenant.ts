@@ -110,7 +110,10 @@ export function getActiveTenantSlug(): string {
 }
 
 export function buildTenantPortalUrl(slug: string): string {
-  if (typeof window === 'undefined') return '#';
+  const normalizedSlug = (slug || DEFAULT_TENANT_SLUG).trim().toLowerCase();
+  if (typeof window === 'undefined') {
+    return `https://${normalizedSlug}.erp.jaymurlidhargroup.co.in/login`;
+  }
   const { protocol, hostname, port } = window.location;
   const hostLower = hostname.toLowerCase();
 
@@ -119,7 +122,7 @@ export function buildTenantPortalUrl(slug: string): string {
     hostLower === '127.0.0.1' ||
     PLATFORM_MULTI_LABEL_ROOTS.some((s) => hostLower.endsWith(s))
   ) {
-    return `${protocol}//${hostLower}${port ? `:${port}` : ''}/login?tenant=${encodeURIComponent(slug)}`;
+    return `${protocol}//${hostLower}${port ? `:${port}` : ''}/login?tenant=${encodeURIComponent(normalizedSlug)}`;
   }
 
   const parts = hostLower.split('.').filter(Boolean);
@@ -127,5 +130,9 @@ export function buildTenantPortalUrl(slug: string): string {
   const baseParts = TWO_PART_PUBLIC_SUFFIXES.has(lastTwo)
     ? parts.slice(-3)
     : parts.slice(-2);
-  return `${protocol}//${slug}.${baseParts.join('.')}${port ? `:${port}` : ''}/login`;
+  const erpIndex = parts.indexOf('erp');
+  const portalBaseHost =
+    erpIndex >= 0 ? parts.slice(erpIndex).join('.') : `erp.${baseParts.join('.')}`;
+
+  return `${protocol}//${normalizedSlug}.${portalBaseHost}${port ? `:${port}` : ''}/login`;
 }
