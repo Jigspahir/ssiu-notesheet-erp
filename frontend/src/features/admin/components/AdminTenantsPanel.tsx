@@ -46,7 +46,7 @@ const RESERVED_SLUGS = new Set([
 const CODE_PATTERN = /^[A-Z0-9_-]{2,50}$/;
 
 const INPUT_CLASS =
-  'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none';
+  'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 focus:outline-none';
 
 function createInitialForm(): TenantFormState {
   return {
@@ -239,7 +239,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-            <Globe2 className="h-4 w-4 text-blue-600" />
+            <Globe2 className="h-4 w-4 text-fuchsia-600" />
             University SaaS Tenants
           </h2>
           <p className="text-[11.5px] text-slate-500">
@@ -250,7 +250,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700"
+          className="inline-flex items-center gap-1.5 rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-800 focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none"
         >
           <Plus className="h-3.5 w-3.5" />
           Add University Tenant
@@ -270,7 +270,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
 
       {loading ? (
         <div className="flex items-center justify-center rounded-lg border border-slate-200 bg-white py-10 text-xs text-slate-500">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
+          <Loader2 className="mr-2 h-4 w-4 animate-spin text-fuchsia-600" />
           Loading university tenants...
         </div>
       ) : (
@@ -306,7 +306,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
                       </div>
                       <p className="mt-0.5 text-[11px] text-slate-500">
                         Subdomain:{' '}
-                        <span className="font-mono font-semibold text-blue-700">
+                        <span className="font-mono font-semibold text-violet-700">
                           {t.slug}
                         </span>{' '}
                         &middot; Code:{' '}
@@ -323,7 +323,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
                   <button
                     type="button"
                     onClick={() => openEditModal(t)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-fuchsia-200 hover:bg-fuchsia-50/60 hover:text-fuchsia-800"
                   >
                     <Edit3 className="h-3 w-3" />
                     Edit
@@ -348,7 +348,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
                     target="_blank"
                     rel="noreferrer"
                     title={portalUrl}
-                    className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
+                    className="inline-flex items-center gap-1 font-semibold text-blue-700 transition hover:text-fuchsia-700 hover:underline"
                   >
                     <Building2 className="h-3 w-3" />
                     Open Portal
@@ -385,7 +385,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
               type="submit"
               form="superadmin-tenant-form"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-800 focus-visible:ring-2 focus-visible:ring-fuchsia-500 focus-visible:outline-none disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {saving
@@ -551,8 +551,8 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
           </div>
 
           {form.mode === 'create' && (
-            <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-2.5">
-              <p className="text-[10.5px] font-bold tracking-wider text-blue-900 uppercase">
+            <div className="space-y-2 rounded-md border border-violet-200 bg-violet-50/40 p-2.5">
+              <p className="text-[10.5px] font-bold tracking-wider text-violet-900 uppercase">
                 Initial University ERP Admin &amp; Default Unit
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

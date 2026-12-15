@@ -230,7 +230,9 @@ export function LoginPage() {
                   className={`w-full rounded-xl border bg-white/95 py-2 pr-3.5 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:outline-none disabled:opacity-75 ${
                     fieldErrors.email
                       ? 'border-rose-400 focus:border-rose-400 focus:ring-rose-400/35'
-                      : 'border-white/30 focus:border-blue-400 focus:ring-blue-400/35'
+                      : isMasterAdminHost
+                        ? 'border-white/30 focus:border-fuchsia-400 focus:ring-fuchsia-400/35'
+                        : 'border-white/30 focus:border-blue-400 focus:ring-blue-400/35'
                   }`}
                 />
               </div>
@@ -252,7 +254,11 @@ export function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setForgotNotice((prev) => !prev)}
-                  className="text-[11px] font-medium text-blue-300 transition hover:text-blue-200 hover:underline focus:outline-none"
+                  className={`text-[11px] font-medium transition hover:underline focus:outline-none ${
+                    isMasterAdminHost
+                      ? 'text-cyan-300 hover:text-cyan-200'
+                      : 'text-blue-300 hover:text-blue-200'
+                  }`}
                 >
                   Forgot your password?
                 </button>
@@ -281,7 +287,9 @@ export function LoginPage() {
                   className={`w-full rounded-xl border bg-white/95 py-2 pr-10 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:outline-none disabled:opacity-75 ${
                     fieldErrors.password
                       ? 'border-rose-400 focus:border-rose-400 focus:ring-rose-400/35'
-                      : 'border-white/30 focus:border-blue-400 focus:ring-blue-400/35'
+                      : isMasterAdminHost
+                        ? 'border-white/30 focus:border-fuchsia-400 focus:ring-fuchsia-400/35'
+                        : 'border-white/30 focus:border-blue-400 focus:ring-blue-400/35'
                   }`}
                 />
                 <button
@@ -310,7 +318,11 @@ export function LoginPage() {
               type="submit"
               disabled={submitting}
               aria-busy={submitting}
-              className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-900/30 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-65"
+              className={`mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition disabled:cursor-not-allowed disabled:opacity-65 ${
+                isMasterAdminHost
+                  ? 'bg-blue-700 shadow-indigo-950/40 hover:bg-blue-600 focus-visible:ring-2 focus-visible:ring-fuchsia-400 focus-visible:outline-none'
+                  : 'bg-blue-600 shadow-blue-900/30 hover:bg-blue-500'
+              }`}
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {submitting ? 'Signing In...' : 'Sign In'}

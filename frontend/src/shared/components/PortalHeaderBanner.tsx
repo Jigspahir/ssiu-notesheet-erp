@@ -98,11 +98,25 @@ export function PortalHeaderBanner({
     normalizedDesignation.toLowerCase() !== resolvedBadge.toLowerCase() &&
     normalizedDesignation.toLowerCase() !== resolvedTitle.toLowerCase();
 
+  const isPlatformSuperAdmin = role === 'SUPER_ADMIN';
+
   return (
-    <section className="flex flex-col gap-2.5 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-2xs lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+    <section
+      className={`flex flex-col gap-2.5 rounded-lg border bg-white px-4 py-3 shadow-2xs lg:flex-row lg:items-center lg:justify-between lg:gap-4 ${
+        isPlatformSuperAdmin
+          ? 'border-slate-200 border-l-4 border-l-fuchsia-600'
+          : 'border-slate-200'
+      }`}
+    >
       <div className="flex min-w-0 flex-1 items-start gap-3">
         {icon && (
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700">
+          <div
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${
+              isPlatformSuperAdmin
+                ? 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700'
+                : 'border-blue-200 bg-blue-50 text-blue-700'
+            }`}
+          >
             {icon}
           </div>
         )}
@@ -111,7 +125,16 @@ export function PortalHeaderBanner({
             <h1 className="text-base font-bold text-slate-900 sm:text-lg">
               {resolvedTitle}
             </h1>
-            <Badge tone="indigo" size="xs" rounded="md">
+            <Badge
+              tone={isPlatformSuperAdmin ? 'purple' : 'indigo'}
+              size="xs"
+              rounded="md"
+              className={
+                isPlatformSuperAdmin
+                  ? 'bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-200'
+                  : undefined
+              }
+            >
               {badgeIcon}
               {resolvedBadge}
             </Badge>

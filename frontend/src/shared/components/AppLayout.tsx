@@ -97,10 +97,14 @@ export function AppLayout() {
 
                 <div className="hidden md:block">
                   <Badge
-                    tone="indigo"
+                    tone={isSuperAdmin ? 'purple' : 'indigo'}
                     size="xs"
                     rounded="md"
-                    className="bg-indigo-50/70 py-1 ring-indigo-200/80"
+                    className={
+                      isSuperAdmin
+                        ? 'bg-fuchsia-50/90 py-1 text-fuchsia-800 ring-fuchsia-200/90'
+                        : 'bg-indigo-50/70 py-1 ring-indigo-200/80'
+                    }
                   >
                     <ShieldCheck className="h-3 w-3" />
                     {ROLE_LABELS[user.role]}

@@ -25,7 +25,9 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const { tenant } = useTenant();
+  const { tenant, isMasterAdminHost } = useTenant();
+  const isPlatformMode =
+    user?.role === 'SUPER_ADMIN' || (isMasterAdminHost && !user);
   const brandTenant =
     user?.role === 'SUPER_ADMIN'
       ? {
@@ -163,7 +165,11 @@ export function Sidebar({
             onClick={onToggleCollapse}
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-orange-200 bg-orange-50/60 text-orange-600 transition hover:bg-orange-100"
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
+              isPlatformMode
+                ? 'border-fuchsia-200 bg-fuchsia-50/70 text-fuchsia-700 hover:bg-fuchsia-100'
+                : 'border-orange-200 bg-orange-50/60 text-orange-600 hover:bg-orange-100'
+            }`}
           >
             <Menu className="h-3.5 w-3.5" />
           </button>
@@ -183,7 +189,11 @@ export function Sidebar({
                 onChange={(e) => setMenuQuery(e.target.value)}
                 placeholder="Search menu..."
                 aria-label="Search sidebar menu"
-                className="w-full rounded-md border border-slate-200 bg-slate-50/70 py-1 pr-7 pl-7.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-orange-400 focus:bg-white focus:outline-none"
+                className={`w-full rounded-md border border-slate-200 bg-slate-50/70 py-1 pr-7 pl-7.5 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none ${
+                  isPlatformMode
+                    ? 'focus:border-fuchsia-500'
+                    : 'focus:border-orange-400'
+                }`}
               />
               {menuQuery ? (
                 <button
@@ -203,9 +213,23 @@ export function Sidebar({
           )}
 
           {user && (
-            <div className="flex items-center justify-center gap-1.5 rounded-md border border-amber-200/90 bg-amber-50/90 px-2.5 py-1 text-[11px] font-bold tracking-wide text-amber-800">
-              <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-              <Zap className="h-3 w-3 text-amber-600" />
+            <div
+              className={`flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-bold tracking-wide ${
+                isPlatformMode
+                  ? 'border-fuchsia-200/90 bg-gradient-to-r from-fuchsia-50 via-violet-50 to-sky-50 text-fuchsia-900'
+                  : 'border-amber-200/90 bg-amber-50/90 text-amber-800'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isPlatformMode ? 'bg-fuchsia-600' : 'bg-orange-500'
+                }`}
+              />
+              <Zap
+                className={`h-3 w-3 ${
+                  isPlatformMode ? 'text-violet-600' : 'text-amber-600'
+                }`}
+              />
               <span className="truncate">{ROLE_PORTAL_LABELS[user.role]}</span>
             </div>
           )}
@@ -249,7 +273,9 @@ export function Sidebar({
                           : 'gap-2 px-2.5 py-1.5'
                       } ${
                         active
-                          ? 'bg-orange-600 font-semibold text-white shadow-xs'
+                          ? isPlatformMode
+                            ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 font-semibold text-white shadow-xs'
+                            : 'bg-orange-600 font-semibold text-white shadow-xs'
                           : 'font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                       }`;
                     }}

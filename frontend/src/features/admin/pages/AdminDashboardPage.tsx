@@ -102,7 +102,7 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         value: loadingOverview ? '—' : String(tenants.length),
         sub: 'Onboarded SaaS workspaces',
         icon: Globe2,
-        accent: 'border-indigo-200 bg-indigo-50 text-indigo-600',
+        accent: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700',
       },
       {
         id: 'active-tenants',
@@ -110,7 +110,7 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         value: loadingOverview ? '—' : String(activeTenantsCount),
         sub: 'Live university subdomains',
         icon: CheckCircle2,
-        accent: 'border-emerald-200 bg-emerald-50 text-emerald-600',
+        accent: 'border-emerald-200 bg-emerald-50 text-emerald-700',
       },
       {
         id: 'suspended-tenants',
@@ -118,7 +118,7 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         value: loadingOverview ? '—' : String(suspendedTenantsCount),
         sub: 'Paused university workspaces',
         icon: PauseCircle,
-        accent: 'border-amber-200 bg-amber-50 text-amber-600',
+        accent: 'border-amber-200 bg-amber-50 text-amber-700',
       },
       {
         id: 'tenant-users',
@@ -126,7 +126,7 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         value: loadingOverview ? '—' : String(totalTenantUsers),
         sub: 'Accounts across all portals',
         icon: Users,
-        accent: 'border-blue-200 bg-blue-50 text-blue-600',
+        accent: 'border-blue-200 bg-blue-50 text-blue-700',
       },
       {
         id: 'tenant-notesheets',
@@ -134,7 +134,7 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         value: loadingOverview ? '—' : String(totalTenantNotesheets),
         sub: 'Tracked across all universities',
         icon: History,
-        accent: 'border-sky-200 bg-sky-50 text-sky-600',
+        accent: 'border-cyan-200 bg-cyan-50 text-cyan-700',
       },
     ];
 
@@ -147,9 +147,9 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
             <button
               type="button"
               onClick={() => void loadOverview()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-fuchsia-200 bg-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:border-fuchsia-300 hover:bg-fuchsia-50/50"
             >
-              <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
+              <RefreshCw className="h-3.5 w-3.5 text-fuchsia-600" />
               Refresh SaaS Metrics
             </button>
           }
