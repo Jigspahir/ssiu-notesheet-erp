@@ -53,6 +53,8 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
   const [overview, setOverview] = useState<AdminOverviewResult | null>(null);
   const [tenants, setTenants] = useState<SuperAdminTenantItem[]>([]);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [coldStartHint, setColdStartHint] = useState<string | null>(null);
+  const [tenantsLoadError, setTenantsLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialTab === 'tenants' && isPlatformSuperAdmin) {
@@ -64,18 +66,36 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
+    setColdStartHint(null);
+    setTenantsLoadError(null);
     try {
       if (isPlatformSuperAdmin) {
-        const list = await adminApi.listTenants();
+        const list = await adminApi.listTenants({
+          retries: 2,
+          slowThresholdMs: 8000,
+          onSlowRequest: () =>
+            setColdStartHint('Waking up backend server...'),
+          onRetrying: (attempt, max) =>
+            setColdStartHint(
+              `Waking up backend server... (retrying ${attempt}/${max})`,
+            ),
+        });
         setTenants(list);
       } else {
         const data = await adminApi.getOverview();
         setOverview(data);
       }
-    } catch {
-      // Panels below surface detailed errors if API fails
+    } catch (err) {
+      if (isPlatformSuperAdmin) {
+        setTenantsLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load university tenants',
+        );
+      }
     } finally {
       setLoadingOverview(false);
+      setColdStartHint(null);
     }
   }, [isPlatformSuperAdmin]);
 
@@ -185,7 +205,14 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         </section>
 
         <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <AdminTenantsPanel onMutated={() => void loadOverview()} />
+          <AdminTenantsPanel
+            managedByOverview
+            initialTenants={tenants}
+            initialLoading={loadingOverview}
+            initialColdStartHint={coldStartHint}
+            initialError={tenantsLoadError}
+            onMutated={() => void loadOverview()}
+          />
         </section>
       </div>
     );

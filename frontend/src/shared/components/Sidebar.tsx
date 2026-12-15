@@ -127,7 +127,11 @@ export function Sidebar({
             <TenantLogo
               tenant={brandTenant}
               variant="wide"
-              className="h-11 w-auto max-w-[195px] object-contain"
+              className={
+                isPlatformMode
+                  ? 'h-9 max-h-9 w-auto max-w-[170px] object-contain'
+                  : 'h-11 w-auto max-w-[195px] object-contain'
+              }
             />
           </Link>
         ) : (
@@ -165,10 +169,10 @@ export function Sidebar({
             onClick={onToggleCollapse}
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition ${
               isPlatformMode
-                ? 'border-fuchsia-200 bg-fuchsia-50/70 text-fuchsia-700 hover:bg-fuchsia-100'
-                : 'border-orange-200 bg-orange-50/60 text-orange-600 hover:bg-orange-100'
+                ? 'text-slate-600 hover:bg-fuchsia-50 hover:text-fuchsia-700 focus-visible:ring-2 focus-visible:ring-fuchsia-400 focus-visible:outline-none'
+                : 'border border-orange-200 bg-orange-50/60 text-orange-600 hover:bg-orange-100'
             }`}
           >
             <Menu className="h-3.5 w-3.5" />

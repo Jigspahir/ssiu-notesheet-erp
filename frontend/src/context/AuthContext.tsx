@@ -30,6 +30,10 @@ interface AuthContextValue {
     emailOrEnrollment: string,
     password: string,
     universityCode?: string,
+    hooks?: {
+      onSlowRequest?: () => void;
+      onRetrying?: (attempt: number, maxRetries: number) => void;
+    },
   ) => Promise<AuthenticatedUser>;
   logout: () => void;
 }
@@ -141,6 +145,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       emailOrEnrollment: string,
       password: string,
       universityCode?: string,
+      hooks?: {
+        onSlowRequest?: () => void;
+        onRetrying?: (attempt: number, maxRetries: number) => void;
+      },
     ): Promise<AuthenticatedUser> => {
       clearSessionState(null);
       const trimmed = emailOrEnrollment.trim();
@@ -156,6 +164,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password,
           universityCode,
         },
+        retries: 2,
+        slowThresholdMs: 8000,
+        onSlowRequest: hooks?.onSlowRequest,
+        onRetrying: hooks?.onRetrying,
       });
 
       setStoredToken(res.accessToken);

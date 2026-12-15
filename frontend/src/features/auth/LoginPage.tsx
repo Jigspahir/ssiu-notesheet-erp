@@ -28,6 +28,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [forgotNotice, setForgotNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [slowStatus, setSlowStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{
     email?: string;
@@ -79,8 +80,16 @@ export function LoginPage() {
 
     setFieldErrors({});
     setSubmitting(true);
+    setSlowStatus(null);
     try {
-      const loggedInUser = await login(trimmedIdentifier, password);
+      const loggedInUser = await login(trimmedIdentifier, password, undefined, {
+        onSlowRequest: () =>
+          setSlowStatus('Waking up backend server... Please wait a moment.'),
+        onRetrying: (attempt, maxRetries) =>
+          setSlowStatus(
+            `Waking up backend server... (retrying ${attempt}/${maxRetries})`,
+          ),
+      });
       setPassword('');
       navigate(
         loggedInUser.role === 'STUDENT'
@@ -94,6 +103,7 @@ export function LoginPage() {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
     } finally {
       setSubmitting(false);
+      setSlowStatus(null);
     }
   };
 
@@ -327,6 +337,11 @@ export function LoginPage() {
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {submitting ? 'Signing In...' : 'Sign In'}
             </button>
+            {submitting && slowStatus && (
+              <p className="text-center text-[11px] font-medium text-amber-200/95">
+                {slowStatus}
+              </p>
+            )}
           </form>
         </div>
       </main>

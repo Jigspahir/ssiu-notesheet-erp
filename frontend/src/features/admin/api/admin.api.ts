@@ -3,6 +3,7 @@ import {
   buildApiUrl,
   getStoredToken,
   notifyUnauthorizedSession,
+  type RequestOptions,
 } from '../../../services/api-client';
 import {
   cachedFetch,
@@ -743,8 +744,18 @@ export const adminApi = {
     });
   },
 
-  listTenants(): Promise<SuperAdminTenantItem[]> {
-    return apiRequest<SuperAdminTenantItem[]>('/tenants');
+  listTenants(
+    options?: Pick<
+      RequestOptions,
+      | 'retries'
+      | 'retryDelayMs'
+      | 'attemptTimeoutMs'
+      | 'slowThresholdMs'
+      | 'onSlowRequest'
+      | 'onRetrying'
+    >,
+  ): Promise<SuperAdminTenantItem[]> {
+    return apiRequest<SuperAdminTenantItem[]>('/tenants', options);
   },
 
   async createTenant(payload: {

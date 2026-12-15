@@ -137,13 +137,21 @@ function SuperAdminOnlyRoute({ children }: { children: ReactNode }) {
 }
 
 function TenantGate({ children }: { children: ReactNode }) {
-  const { loading, notFound, tenantSlug, notFoundMessage } = useTenant();
+  const { loading, slowLoading, notFound, tenantSlug, notFoundMessage } =
+    useTenant();
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-xs text-slate-500">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
-        Loading university portal...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-1.5 bg-slate-50 text-xs text-slate-600">
+        <div className="flex items-center">
+          <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
+          <span>Loading university portal...</span>
+        </div>
+        {slowLoading && (
+          <p className="text-[11px] font-medium text-amber-700">
+            Waking up backend server...
+          </p>
+        )}
       </div>
     );
   }

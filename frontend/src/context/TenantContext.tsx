@@ -20,6 +20,7 @@ interface TenantContextValue {
   tenantSlug: string;
   isMasterAdminHost: boolean;
   loading: boolean;
+  slowLoading: boolean;
   notFound: boolean;
   notFoundMessage: string | null;
   refreshTenant: () => Promise<void>;
@@ -56,11 +57,13 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   );
   const [tenant, setTenant] = useState<TenantBranding | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [slowLoading, setSlowLoading] = useState<boolean>(false);
   const [notFound, setNotFound] = useState<boolean>(false);
   const [notFoundMessage, setNotFoundMessage] = useState<string | null>(null);
 
   const loadTenant = useCallback(async () => {
     setLoading(true);
+    setSlowLoading(false);
     if (isMasterAdminHost) {
       setTenant(PLATFORM_MASTER_TENANT);
       setNotFound(false);
@@ -75,6 +78,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     try {
       const resolved = await apiRequest<TenantBranding>('/tenants/resolve', {
         query: { slug: tenantSlug },
+        retries: 2,
+        slowThresholdMs: 8000,
+        onSlowRequest: () => setSlowLoading(true),
+        onRetrying: () => setSlowLoading(true),
       });
       if (!resolved.isActive) {
         setTenant(null);
@@ -112,6 +119,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       setLoading(false);
+      setSlowLoading(false);
     }
   }, [isMasterAdminHost, tenantSlug]);
 
@@ -125,6 +133,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       tenantSlug,
       isMasterAdminHost,
       loading,
+      slowLoading,
       notFound,
       notFoundMessage,
       refreshTenant: loadTenant,
@@ -134,6 +143,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       tenantSlug,
       isMasterAdminHost,
       loading,
+      slowLoading,
       notFound,
       notFoundMessage,
       loadTenant,

@@ -90,14 +90,33 @@ function createInitialForm(): TenantFormState {
 }
 
 interface AdminTenantsPanelProps {
+  managedByOverview?: boolean;
+  initialTenants?: SuperAdminTenantItem[];
+  initialLoading?: boolean;
+  initialColdStartHint?: string | null;
+  initialError?: string | null;
   onMutated?: () => void;
 }
 
-export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
+export function AdminTenantsPanel({
+  managedByOverview = false,
+  initialTenants,
+  initialLoading = false,
+  initialColdStartHint = null,
+  initialError = null,
+  onMutated,
+}: AdminTenantsPanelProps = {}) {
   const { tenant: activeTenant, refreshTenant } = useTenant();
-  const [tenants, setTenants] = useState<SuperAdminTenantItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [tenants, setTenants] = useState<SuperAdminTenantItem[]>(
+    initialTenants ?? [],
+  );
+  const [loading, setLoading] = useState(
+    managedByOverview ? initialLoading : true,
+  );
+  const [coldStartHint, setColdStartHint] = useState<string | null>(
+    initialColdStartHint,
+  );
+  const [error, setError] = useState<string | null>(initialError);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<'emerald' | 'amber'>('emerald');
 
@@ -107,11 +126,39 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
   const [retryingId, setRetryingId] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!managedByOverview) return;
+    if (initialTenants) {
+      setTenants(initialTenants);
+    }
+    setLoading(initialLoading);
+    setColdStartHint(initialColdStartHint);
+    if (initialError !== undefined) {
+      setError(initialError);
+    }
+  }, [
+    managedByOverview,
+    initialTenants,
+    initialLoading,
+    initialColdStartHint,
+    initialError,
+  ]);
+
   const loadTenants = useCallback(async () => {
     setLoading(true);
+    setColdStartHint(null);
     setError(null);
     try {
-      const list = await adminApi.listTenants();
+      const list = await adminApi.listTenants({
+        retries: 2,
+        slowThresholdMs: 8000,
+        onSlowRequest: () =>
+          setColdStartHint('Waking up backend server...'),
+        onRetrying: (attempt, max) =>
+          setColdStartHint(
+            `Waking up backend server... (retrying ${attempt}/${max})`,
+          ),
+      });
       setTenants(list);
     } catch (err) {
       setError(
@@ -119,12 +166,14 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
       );
     } finally {
       setLoading(false);
+      setColdStartHint(null);
     }
   }, []);
 
   useEffect(() => {
+    if (managedByOverview) return;
     void loadTenants();
-  }, [loadTenants]);
+  }, [managedByOverview, loadTenants]);
 
   const openCreateModal = () => {
     setFormError(null);
@@ -312,7 +361,9 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
         }
       }
       setModalOpen(false);
-      await loadTenants();
+      if (!managedByOverview) {
+        await loadTenants();
+      }
       onMutated?.();
     } catch (err) {
       setFormError(
@@ -364,9 +415,16 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center rounded-lg border border-slate-200 bg-white py-10 text-xs text-slate-500">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin text-fuchsia-600" />
-          Loading university tenants...
+        <div className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-10 text-xs text-slate-500">
+          <div className="flex items-center">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-fuchsia-600" />
+            <span>Loading university tenants...</span>
+          </div>
+          {coldStartHint && (
+            <p className="text-[11px] font-medium text-amber-700">
+              {coldStartHint}
+            </p>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">

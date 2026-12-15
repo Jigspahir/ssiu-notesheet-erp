@@ -9,7 +9,18 @@ export class HealthController {
 
   @Public()
   @Get()
-  async check(): Promise<{
+  check(): { ok: true; status: 'ok'; timestamp: string } {
+    return {
+      ok: true,
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Public()
+  @Get('db')
+  async checkDatabase(): Promise<{
+    ok: true;
     status: 'ok';
     database: 'connected';
     timestamp: string;
@@ -17,6 +28,7 @@ export class HealthController {
     try {
       await this.dataSource.query('SELECT 1');
       return {
+        ok: true,
         status: 'ok',
         database: 'connected',
         timestamp: new Date().toISOString(),

@@ -237,13 +237,24 @@ export class TenantsService implements OnModuleInit {
   }
 
   async listAllTenants(): Promise<SuperAdminTenantItem[]> {
-    const universities = await this.universityRepository.find({
-      order: { id: 'ASC' },
-    });
-
-    if (universities.length === 0) return [];
-
-    const [userCounts, deptCounts, nsCounts] = await Promise.all([
+    const [universities, userCounts, deptCounts, nsCounts] = await Promise.all([
+      this.universityRepository.find({
+        select: {
+          id: true,
+          slug: true,
+          code: true,
+          name: true,
+          shortName: true,
+          logoUrl: true,
+          tagline: true,
+          domain: true,
+          address: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        order: { id: 'ASC' },
+      }),
       this.dataSource.query(
         `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.USERS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
       ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
@@ -254,6 +265,8 @@ export class TenantsService implements OnModuleInit {
         `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.NOTESHEETS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
       ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
     ]);
+
+    if (universities.length === 0) return [];
 
     const userMap = new Map(
       userCounts.map((r) => [Number(r.universityId), Number(r.cnt)]),
@@ -277,6 +290,57 @@ export class TenantsService implements OnModuleInit {
         notesheetsCount: nsMap.get(u.id) ?? 0,
       },
     }));
+  }
+
+  private async getTenantWithStats(id: number): Promise<SuperAdminTenantItem> {
+    const [u, userRows, deptRows, nsRows] = await Promise.all([
+      this.universityRepository.findOne({
+        where: { id },
+        select: {
+          id: true,
+          slug: true,
+          code: true,
+          name: true,
+          shortName: true,
+          logoUrl: true,
+          tagline: true,
+          domain: true,
+          address: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      this.dataSource.query(
+        `SELECT COUNT(*) AS cnt FROM \`${TABLE_NAMES.USERS}\` WHERE university_id = ? AND deleted_at IS NULL`,
+        [id],
+      ) as Promise<Array<{ cnt: string | number }>>,
+      this.dataSource.query(
+        `SELECT COUNT(*) AS cnt FROM \`${TABLE_NAMES.DEPARTMENTS}\` WHERE university_id = ? AND deleted_at IS NULL`,
+        [id],
+      ) as Promise<Array<{ cnt: string | number }>>,
+      this.dataSource.query(
+        `SELECT COUNT(*) AS cnt FROM \`${TABLE_NAMES.NOTESHEETS}\` WHERE university_id = ? AND deleted_at IS NULL`,
+        [id],
+      ) as Promise<Array<{ cnt: string | number }>>,
+    ]);
+
+    if (!u) {
+      throw new NotFoundException(`University #${id} not found`);
+    }
+
+    return {
+      ...toPublicBranding(u),
+      domain: u.domain ?? null,
+      address: u.address ?? null,
+      createdAt: u.createdAt,
+      updatedAt: u.updatedAt,
+      stats: {
+        usersCount: Number(userRows[0]?.cnt ?? 0),
+        departmentsCount: Number(deptRows[0]?.cnt ?? 0),
+        notesheetsCount: Number(nsRows[0]?.cnt ?? 0),
+      },
+    };
   }
 
   async createTenant(
@@ -450,11 +514,7 @@ export class TenantsService implements OnModuleInit {
       };
     }
 
-    const all = await this.listAllTenants();
-    const match = all.find((t) => t.id === createdId);
-    if (!match) {
-      throw new NotFoundException(`Created university #${createdId} not found`);
-    }
+    const match = await this.getTenantWithStats(createdId);
     return {
       ...match,
       provisioning,
@@ -563,12 +623,7 @@ export class TenantsService implements OnModuleInit {
       userAgent: meta?.userAgent ?? null,
     });
 
-    const all = await this.listAllTenants();
-    const match = all.find((t) => t.id === existing.id);
-    if (!match) {
-      throw new NotFoundException(`University #${existing.id} not found`);
-    }
-    return match;
+    return this.getTenantWithStats(existing.id);
   }
 
   async retryDomainProvisioning(
