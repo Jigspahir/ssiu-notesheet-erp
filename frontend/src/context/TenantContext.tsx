@@ -87,7 +87,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         setTenant(null);
         setNotFound(true);
         setNotFoundMessage(
-          `University portal '${resolved.slug}' is currently inactive.`,
+          `University portal '${resolved.name}' (${resolved.slug}) is currently inactive.`,
         );
         return;
       }
