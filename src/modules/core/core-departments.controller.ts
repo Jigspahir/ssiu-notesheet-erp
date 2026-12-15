@@ -97,9 +97,14 @@ export class CoreDepartmentsController {
         universityId: scope.universityId,
       })
       .andWhere('u.isActive = :isActive', { isActive: true })
+      .andWhere('u.isSuperAdmin = :isSuperAdmin', { isSuperAdmin: false })
       .andWhere('u.id != :actorUserId', { actorUserId: actor.userId })
       .andWhere('role.code NOT IN (:...excludedRoles)', {
-        excludedRoles: [RoleCode.ADMIN, RoleCode.STUDENT],
+        excludedRoles: [
+          RoleCode.SUPER_ADMIN,
+          RoleCode.ADMIN,
+          RoleCode.STUDENT,
+        ],
       })
       .orderBy('u.fullName', 'ASC')
       .getMany();

@@ -307,12 +307,19 @@ export class TenantsService implements OnModuleInit {
       );
     }
 
-    // Separate university-level ADMIN accounts (e.g. admin@swarrnim.edu.in) from SaaS owner
+    // Separate university-level ADMIN accounts from Platform SUPER_ADMIN accounts
     await this.dataSource.query(`
       UPDATE \`${TABLE_NAMES.USERS}\` u
       INNER JOIN \`${TABLE_NAMES.ROLES}\` r ON r.\`id\` = u.\`role_id\`
       SET u.\`is_super_admin\` = 0
       WHERE r.\`code\` = 'ADMIN' AND u.\`is_super_admin\` = 1
+    `);
+    await this.dataSource.query(`
+      UPDATE \`${TABLE_NAMES.USERS}\` u
+      INNER JOIN \`${TABLE_NAMES.ROLES}\` r ON r.\`id\` = u.\`role_id\`
+      SET u.\`is_super_admin\` = 1
+      WHERE (r.\`code\` = 'SUPER_ADMIN' OR UPPER(COALESCE(u.\`employee_code\`, '')) LIKE 'JMG-SADM-%')
+        AND u.\`is_super_admin\` = 0
     `);
 
     const userRepo = this.dataSource.getRepository(User);
@@ -417,7 +424,14 @@ export class TenantsService implements OnModuleInit {
         order: { id: 'ASC' },
       }),
       this.dataSource.query(
-        `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.USERS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
+        `SELECT u.university_id AS universityId, COUNT(*) AS cnt
+         FROM \`${TABLE_NAMES.USERS}\` u
+         LEFT JOIN \`${TABLE_NAMES.ROLES}\` r ON r.id = u.role_id
+         WHERE u.deleted_at IS NULL
+           AND u.is_super_admin = 0
+           AND (r.code IS NULL OR r.code != 'SUPER_ADMIN')
+           AND UPPER(COALESCE(u.employee_code, '')) NOT LIKE 'JMG-SADM-%'
+         GROUP BY u.university_id`,
       ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
       this.dataSource.query(
         `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.DEPARTMENTS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
@@ -474,7 +488,14 @@ export class TenantsService implements OnModuleInit {
         },
       }),
       this.dataSource.query(
-        `SELECT COUNT(*) AS cnt FROM \`${TABLE_NAMES.USERS}\` WHERE university_id = ? AND deleted_at IS NULL`,
+        `SELECT COUNT(*) AS cnt
+         FROM \`${TABLE_NAMES.USERS}\` u
+         LEFT JOIN \`${TABLE_NAMES.ROLES}\` r ON r.id = u.role_id
+         WHERE u.university_id = ?
+           AND u.deleted_at IS NULL
+           AND u.is_super_admin = 0
+           AND (r.code IS NULL OR r.code != 'SUPER_ADMIN')
+           AND UPPER(COALESCE(u.employee_code, '')) NOT LIKE 'JMG-SADM-%'`,
         [id],
       ) as Promise<Array<{ cnt: string | number }>>,
       this.dataSource.query(
@@ -922,6 +943,13 @@ export class TenantsService implements OnModuleInit {
       .leftJoinAndSelect('user.department', 'department')
       .leftJoinAndSelect('user.office', 'office')
       .where('user.universityId = :tenantId', { tenantId })
+      .andWhere('user.isSuperAdmin = :isSuperAdmin', { isSuperAdmin: false })
+      .andWhere('(role.code IS NULL OR role.code != :excludedSuperAdminRole)', {
+        excludedSuperAdminRole: RoleCode.SUPER_ADMIN,
+      })
+      .andWhere(
+        "UPPER(COALESCE(user.employee_code, '')) NOT LIKE 'JMG-SADM-%'",
+      )
       .select([
         'user.id',
         'user.universityId',
@@ -1495,6 +1523,7 @@ export class TenantsService implements OnModuleInit {
       .innerJoinAndSelect('user.role', 'role')
       .where('user.universityId = :tenantId', { tenantId })
       .andWhere('role.code = :adminRole', { adminRole: RoleCode.ADMIN })
+      .andWhere('user.isSuperAdmin = :isSuperAdmin', { isSuperAdmin: false })
       .andWhere('user.isActive = :isActive', { isActive: true })
       .orderBy('user.id', 'ASC')
       .getOne();

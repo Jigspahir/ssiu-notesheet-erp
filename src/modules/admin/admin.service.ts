@@ -611,9 +611,19 @@ export class AdminService {
         'office.type',
       ])
       .where('user.universityId = :universityId', { universityId })
+      .andWhere('user.isSuperAdmin = :isSuperAdmin', { isSuperAdmin: false })
       .andWhere('(role.code IS NULL OR role.code != :excludedStudentRole)', {
         excludedStudentRole: RoleCode.STUDENT,
-      });
+      })
+      .andWhere('(role.code IS NULL OR role.code != :excludedSuperAdminRole)', {
+        excludedSuperAdminRole: RoleCode.SUPER_ADMIN,
+      })
+      .andWhere(
+        "UPPER(COALESCE(user.employee_code, '')) NOT LIKE 'JMG-SADM-%'",
+      )
+      .andWhere(
+        "LOWER(COALESCE(user.full_name, '')) != 'jay murlidhar group super admin'",
+      );
 
     if (query.roleId) {
       qb.andWhere('user.roleId = :roleId', { roleId: query.roleId });
@@ -1267,7 +1277,12 @@ export class AdminService {
         where: { id, universityId: scope.universityId },
         relations: { role: true, institute: true, department: true, office: true },
       });
-      if (!user) {
+      if (
+        !user ||
+        user.isSuperAdmin ||
+        user.role?.code === RoleCode.SUPER_ADMIN ||
+        (user.employeeCode ?? '').toUpperCase().startsWith('JMG-SADM-')
+      ) {
         throw new NotFoundException(`User #${id} not found`);
       }
 
@@ -2139,6 +2154,13 @@ export class AdminService {
         .where('u.universityId = :universityId', {
           universityId: scope.universityId,
         })
+        .andWhere('u.isSuperAdmin = :isSuperAdmin', { isSuperAdmin: false })
+        .andWhere('UPPER(role.code) != :excludedSuperAdminRole', {
+          excludedSuperAdminRole: RoleCode.SUPER_ADMIN,
+        })
+        .andWhere(
+          "UPPER(COALESCE(u.employee_code, '')) NOT LIKE 'JMG-SADM-%'",
+        )
         .groupBy('UPPER(role.code)')
         .getRawMany<{
           roleCode: string | null;
@@ -2174,6 +2196,9 @@ export class AdminService {
 
     for (const row of userRoleCounts) {
       const code = (row.roleCode ?? '').trim().toUpperCase();
+      if (code === RoleCode.SUPER_ADMIN) {
+        continue;
+      }
       const total = Number(row.totalCount ?? 0) || 0;
       const active = Number(row.activeCount ?? 0) || 0;
 
@@ -2313,9 +2338,13 @@ export class AdminService {
       .where('user.universityId = :universityId', {
         universityId: scope.universityId,
       })
-      .andWhere('role.code != :excludedSuperAdminRole', {
+      .andWhere('user.isSuperAdmin = :isSuperAdmin', { isSuperAdmin: false })
+      .andWhere('(role.code IS NULL OR role.code != :excludedSuperAdminRole)', {
         excludedSuperAdminRole: RoleCode.SUPER_ADMIN,
-      });
+      })
+      .andWhere(
+        "UPPER(COALESCE(user.employee_code, '')) NOT LIKE 'JMG-SADM-%'",
+      );
 
     if (query.userId) {
       userQb.andWhere('user.id = :userId', { userId: query.userId });
@@ -3016,6 +3045,7 @@ export class AdminService {
           universityId: scope.universityId,
         })
         .andWhere('u.isActive = :isActive', { isActive: true })
+        .andWhere('u.isSuperAdmin = :isSuperAdmin', { isSuperAdmin: false })
         .andWhere('role.code = :adminRole', { adminRole: RoleCode.ADMIN })
         .orderBy('u.fullName', 'ASC')
         .getMany(),

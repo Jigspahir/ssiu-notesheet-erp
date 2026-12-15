@@ -265,6 +265,15 @@ interface UserModalState {
   };
 }
 
+function isVisibleTenantUser(u: AdminUser): boolean {
+  if (u.role?.code === 'SUPER_ADMIN') return false;
+  if ((u.employeeCode ?? '').toUpperCase().startsWith('JMG-SADM-')) return false;
+  if (u.fullName.trim().toLowerCase() === 'jay murlidhar group super admin') {
+    return false;
+  }
+  return true;
+}
+
 export function AdminUsersPanel({
   onMutated,
   managedByOverview = false,
@@ -366,10 +375,11 @@ export function AdminUsersPanel({
 
   const applyRolesAndDepts = useCallback(
     (roleList: AdminRoleOption[], deptList: AdminDepartmentRecord[]) => {
-      setRoles(roleList);
+      const scopedRoles = roleList.filter((r) => r.code !== 'SUPER_ADMIN');
+      setRoles(scopedRoles);
       setDepartments(deptList);
       const facultyRole =
-        roleList.find((r) => r.code === 'FACULTY') ?? roleList[0];
+        scopedRoles.find((r) => r.code === 'FACULTY') ?? scopedRoles[0];
       if (facultyRole) {
         setUserForm((p) =>
           p.roleId
@@ -488,7 +498,7 @@ export function AdminUsersPanel({
         page,
         limit: 25,
       });
-      setUsers(res.data);
+      setUsers(res.data.filter(isVisibleTenantUser));
       setMeta(res.meta);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load users');
@@ -511,7 +521,7 @@ export function AdminUsersPanel({
       !hydratedOverviewRef.current
     ) {
       if (initialOverview) {
-        setUsers(initialOverview.users.data);
+        setUsers(initialOverview.users.data.filter(isVisibleTenantUser));
         setMeta(initialOverview.users.meta);
         setLoading(false);
         hydratedOverviewRef.current = true;
