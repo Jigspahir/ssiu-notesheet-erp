@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import {
   JwtAuthGuard,
   RolesGuard,
   ScopeGuard,
   TenantGuard,
 } from './common/guards';
+import { AuditContextInterceptor } from './common/interceptors/audit-context.interceptor';
 import { DatabaseModule } from './database/database.module';
 import { AdminModule } from './modules/admin';
 import { AuditLogsModule } from './modules/audit-logs';
@@ -51,6 +52,10 @@ import { HealthController } from './health.controller';
     {
       provide: APP_GUARD,
       useClass: ScopeGuard,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: AuditContextInterceptor,
     },
   ],
 })

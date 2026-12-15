@@ -155,6 +155,9 @@ export interface AuthenticatedUser {
   canViewPriorHistory?: boolean;
   canRouteDirectRegistrar?: boolean;
   isSuperAdmin?: boolean;
+  impersonatedBy?: number | null;
+  impersonatedByEmail?: string | null;
+  impersonatedByName?: string | null;
   email: string;
   fullName: string;
   designation?: string | null;
@@ -168,6 +171,7 @@ export interface TenantBranding {
   shortName: string | null;
   logoUrl: string | null;
   tagline: string | null;
+  allowSelfPasswordChange?: boolean;
   isActive: boolean;
 }
 
@@ -190,6 +194,16 @@ export interface TenantDomainProvisioningResult {
   };
 }
 
+export interface CredentialCsvRow {
+  university: string;
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+  portalUrl: string;
+  temporaryPassword: string;
+}
+
 export interface SuperAdminTenantItem extends TenantBranding {
   domain: string | null;
   address: string | null;
@@ -201,6 +215,123 @@ export interface SuperAdminTenantItem extends TenantBranding {
     notesheetsCount: number;
   };
   provisioning?: TenantDomainProvisioningResult;
+  adminCredential?: CredentialCsvRow;
+}
+
+export interface SuperAdminTenantUserItem {
+  id: number;
+  universityId: number;
+  fullName: string;
+  email: string;
+  employeeCode: string | null;
+  enrollmentNo: string | null;
+  designation: string | null;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  role: {
+    id: number;
+    code: RoleCode;
+    name: string;
+  } | null;
+  institute: { id: number; code: string; name: string } | null;
+  department: { id: number; code: string; name: string } | null;
+  office: { id: number; code: string; name: string } | null;
+}
+
+export interface SuperAdminTenantUsersResponse {
+  tenant: TenantBranding;
+  totalCount: number;
+  activeCount: number;
+  users: SuperAdminTenantUserItem[];
+}
+
+export interface ResetTenantUserPasswordResponse {
+  ok: true;
+  userId: number;
+  universityId: number;
+  email: string;
+  fullName: string;
+  message: string;
+  credential: CredentialCsvRow;
+}
+
+export interface TenantRolesAndUnitsResponse {
+  tenant: TenantBranding;
+  roles: Array<{
+    id: number;
+    code: RoleCode;
+    name: string;
+    hierarchyLevel: number;
+  }>;
+  orgUnits: Array<{
+    id: number;
+    code: string;
+    name: string;
+    type: DepartmentType;
+    parentId: number | null;
+    isActive: boolean;
+  }>;
+}
+
+export interface CreateTenantUserResponse {
+  user: SuperAdminTenantUserItem;
+  credential: CredentialCsvRow;
+}
+
+export interface BulkCreateTenantUsersResponse {
+  totalRows: number;
+  createdCount: number;
+  skippedCount: number;
+  errorCount: number;
+  createdCredentials: CredentialCsvRow[];
+  skipped: Array<{ rowNumber: number; email: string; reason: string }>;
+  errors: Array<{ rowNumber: number; email: string; reason: string }>;
+}
+
+export interface ImpersonateTenantAdminResponse {
+  accessToken: string;
+  expiresInSeconds: number;
+  tenantSlug: string;
+  universityName: string;
+  portalUrl: string;
+  impersonatedBy: number;
+  targetAdmin: {
+    id: number;
+    fullName: string;
+    email: string;
+  };
+}
+
+export interface SuperAdminSecurityLogItem {
+  id: number;
+  createdAt: string;
+  universityId: number | null;
+  universityCode: string | null;
+  universityName: string | null;
+  actionType: string;
+  event: string;
+  targetUserId: number | null;
+  targetUserName: string | null;
+  targetUserEmail: string | null;
+  targetRoleCode: string | null;
+  changedByUserId: number | null;
+  changedByName: string | null;
+  changedByEmail: string | null;
+  changedByRole: string | null;
+  impersonatedBy: number | null;
+  summary: string;
+  ipAddress: string | null;
+}
+
+export interface SuperAdminSecurityLogsResponse {
+  data: SuperAdminSecurityLogItem[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
 }
 
 export interface TenantScope {

@@ -100,10 +100,16 @@ export class CreateAdminUserDto {
   @MaxLength(255)
   email: string;
 
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
   @MaxLength(128)
-  password: string;
+  password?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  autoGeneratePassword?: boolean;
 
   @Type(() => Number)
   @IsInt()
@@ -370,6 +376,10 @@ export class UpdateAdminUserDto {
   @MinLength(8, { message: 'New password must be at least 8 characters' })
   @MaxLength(128)
   password?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoGeneratePassword?: boolean;
 }
 
 export class ListAdminDepartmentsQueryDto {
@@ -774,10 +784,16 @@ export class CreateAdminStudentDto {
   @Min(1)
   counselorId?: number | null;
 
+  @IsOptional()
+  @Transform(({ value }) => transformNullableString(value))
   @IsString()
   @MinLength(6, { message: 'Password must be at least 6 characters' })
   @MaxLength(128)
-  password: string;
+  password?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  autoGeneratePassword?: boolean;
 
   @IsOptional()
   @IsBoolean()
@@ -862,6 +878,10 @@ export class UpdateAdminStudentDto {
   @MinLength(6, { message: 'Password must be at least 6 characters' })
   @MaxLength(128)
   password?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  autoGeneratePassword?: boolean;
 }
 
 export class BulkImportStudentRowDto {
@@ -914,4 +934,56 @@ export class BulkImportStudentRowDto {
 export class BulkImportStudentsDto {
   @IsOptional()
   rows?: BulkImportStudentRowDto[];
+}
+
+export class BulkImportUserRowDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  rowNumber?: number;
+
+  @IsOptional()
+  @IsString()
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  roleCode?: string;
+
+  @IsOptional()
+  @IsString()
+  employeeCode?: string;
+
+  @IsOptional()
+  @IsString()
+  instituteCode?: string;
+
+  @IsOptional()
+  @IsString()
+  departmentCode?: string;
+
+  @IsOptional()
+  @IsString()
+  officeCode?: string;
+
+  @IsOptional()
+  @IsString()
+  designation?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  password?: string;
+}
+
+export class BulkImportUsersDto {
+  @IsOptional()
+  rows?: BulkImportUserRowDto[];
 }

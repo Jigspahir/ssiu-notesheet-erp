@@ -104,3 +104,72 @@ export function parseStudentImportCsv(buffer: Buffer): ParsedCsvRow[] {
 
   return rows;
 }
+
+export interface ParsedStaffUserCsvRow {
+  rowNumber: number;
+  fullName: string;
+  email: string;
+  roleCode?: string;
+  employeeCode?: string;
+  instituteCode?: string;
+  departmentCode?: string;
+  officeCode?: string;
+  designation?: string;
+  phone?: string;
+  password?: string;
+}
+
+export function parseStaffUserImportCsv(buffer: Buffer): ParsedStaffUserCsvRow[] {
+  const rawText = buffer.toString('utf8').replace(/^\uFEFF/, '');
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim().length > 0);
+
+  if (lines.length === 0) {
+    return [];
+  }
+
+  const headerLine = lines[0];
+  const delimiter = headerLine.includes('\t') && !headerLine.includes(',') ? '\t' : ',';
+  const headers = parseCsvLine(headerLine, delimiter).map(normalizeHeader);
+
+  const findIndex = (...candidates: string[]): number =>
+    headers.findIndex((h) => candidates.includes(h));
+
+  const idxFullName = findIndex('full_name', 'fullname', 'name', 'user_name');
+  const idxEmail = findIndex('email', 'official_email', 'userid', 'user_id');
+  const idxRole = findIndex('role_code', 'rolecode', 'role');
+  const idxEmpCode = findIndex('employee_code', 'employeecode', 'emp_code');
+  const idxInstitute = findIndex('institute_code', 'institutecode', 'institute');
+  const idxDepartment = findIndex('department_code', 'departmentcode', 'department', 'dept');
+  const idxOffice = findIndex('office_code', 'officecode', 'office');
+  const idxDesignation = findIndex('designation', 'title');
+  const idxPhone = findIndex('phone', 'mobile', 'mobile_number');
+  const idxPassword = findIndex('password', 'temp_password', 'temporary_password');
+
+  const rows: ParsedStaffUserCsvRow[] = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const cells = parseCsvLine(lines[i], delimiter);
+    if (cells.every((c) => c.trim() === '')) continue;
+
+    const pick = (idx: number): string =>
+      idx >= 0 && idx < cells.length ? (cells[idx] ?? '').trim() : '';
+
+    rows.push({
+      rowNumber: i + 1,
+      fullName: pick(idxFullName),
+      email: pick(idxEmail),
+      roleCode: pick(idxRole) || undefined,
+      employeeCode: pick(idxEmpCode) || undefined,
+      instituteCode: pick(idxInstitute) || undefined,
+      departmentCode: pick(idxDepartment) || undefined,
+      officeCode: pick(idxOffice) || undefined,
+      designation: pick(idxDesignation) || undefined,
+      phone: pick(idxPhone) || undefined,
+      password: pick(idxPassword) || undefined,
+    });
+  }
+
+  return rows;
+}

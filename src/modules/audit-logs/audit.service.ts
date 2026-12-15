@@ -4,6 +4,7 @@ import { EntityManager, Repository } from 'typeorm';
 import { SENSITIVE_AUDIT_FIELDS } from '../../common/constants';
 import { AuditAction } from '../../common/enums';
 import { AuditLog } from '../core/entities';
+import { getRequestAuditContext } from './audit-context';
 
 export interface CreateAuditLogInput {
   universityId?: number | null;
@@ -33,6 +34,24 @@ export class AuditService {
       ? manager.getRepository(AuditLog)
       : this.auditLogRepository;
 
+    const auditCtx = getRequestAuditContext();
+    let mergedNewValues = input.newValues ?? null;
+    if (auditCtx && (auditCtx.isImpersonatedSession || auditCtx.isSuperAdminActor)) {
+      mergedNewValues = {
+        ...(mergedNewValues ?? {}),
+        platformInternal: true,
+        ...(auditCtx.isImpersonatedSession
+          ? {
+              impersonatedSession: true,
+              impersonatedBy: auditCtx.impersonatedBy,
+              impersonatedByEmail: auditCtx.impersonatedByEmail,
+              impersonatedByName: auditCtx.impersonatedByName,
+            }
+          : {}),
+        ...(auditCtx.isSuperAdminActor ? { superAdminAction: true } : {}),
+      };
+    }
+
     const entry = repository.create({
       universityId: input.universityId ?? null,
       actorUserId: input.userId ?? null,
@@ -40,7 +59,7 @@ export class AuditService {
       entityName: input.tableName.slice(0, 100),
       entityId: String(input.recordId).slice(0, 64),
       oldValues: this.sanitizePayload(input.oldValues),
-      newValues: this.sanitizePayload(input.newValues),
+      newValues: this.sanitizePayload(mergedNewValues),
       ipAddress: input.ipAddress ? input.ipAddress.slice(0, 45) : null,
       userAgent: input.userAgent ? input.userAgent.slice(0, 500) : null,
       ...(input.createdAt ? { createdAt: input.createdAt } : {}),

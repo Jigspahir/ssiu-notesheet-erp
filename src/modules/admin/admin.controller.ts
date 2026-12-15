@@ -34,10 +34,12 @@ import {
   AdminService,
   AdminTicketsWorkReportResult,
   BulkStudentImportSummary,
+  BulkUserImportSummary,
   PaginatedAdminResult,
 } from './admin.service';
 import {
   BulkImportStudentsDto,
+  BulkImportUsersDto,
   CreateAdminDepartmentDto,
   CreateAdminStudentDto,
   CreateAdminUserDto,
@@ -54,7 +56,10 @@ import {
   UpdateAdminStudentDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
-import { parseStudentImportCsv } from './helpers/csv-import.helper';
+import {
+  parseStaffUserImportCsv,
+  parseStudentImportCsv,
+} from './helpers/csv-import.helper';
 
 @Controller('admin')
 @Roles(RoleCode.ADMIN)
@@ -75,6 +80,64 @@ export class AdminController {
     @CurrentTenantScope() scope: TenantScope,
   ): Promise<AdminOverviewResult> {
     return this.adminService.getOverview(scope);
+  }
+
+  @Get('users/template')
+  downloadUsersTemplate(@Res() res: Response): void {
+    const csv = [
+      'full_name,email,role_code,employee_code,institute_code,department_code,office_code,designation,phone,password',
+      'Dr. Priya Sharma,priya.sharma@swarrnim.edu.in,FACULTY,EMP-101,SSCIT,CSE,,Assistant Professor,9876543210,',
+      'Prof. Rajesh Verma,rajesh.verma@swarrnim.edu.in,HOD,EMP-102,SSCIT,CSE,,Head of Department,9876543211,',
+    ].join('\n');
+    this.sendCsvResponse(res, 'staff-users-import-template.csv', csv);
+  }
+
+  @Post('users/bulk-import')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  bulkImportUsers(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: BulkImportUsersDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenantScope() scope: TenantScope,
+    @Req() req: Request,
+  ): Promise<BulkUserImportSummary> {
+    if (file?.buffer) {
+      const parsed = parseStaffUserImportCsv(file.buffer);
+      return this.adminService.bulkImportUsers(
+        parsed,
+        user,
+        scope,
+        extractRequestMeta(req),
+      );
+    }
+    if (Array.isArray(dto?.rows) && dto.rows.length > 0) {
+      const parsed = dto.rows.map((r, index) => ({
+        rowNumber: r.rowNumber ?? index + 1,
+        fullName: r.fullName ?? '',
+        email: r.email ?? '',
+        roleCode: r.roleCode ?? 'FACULTY',
+        employeeCode: r.employeeCode,
+        instituteCode: r.instituteCode,
+        departmentCode: r.departmentCode,
+        officeCode: r.officeCode,
+        designation: r.designation,
+        phone: r.phone,
+        password: r.password,
+      }));
+      return this.adminService.bulkImportUsers(
+        parsed,
+        user,
+        scope,
+        extractRequestMeta(req),
+      );
+    }
+    throw new BadRequestException(
+      'Please upload a CSV file or provide a non-empty rows array',
+    );
   }
 
   @Get('users/export')

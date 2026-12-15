@@ -9,6 +9,9 @@ export interface JwtPayload {
   tenantId?: number | null;
   departmentId: number | null;
   email: string;
+  impersonatedBy?: number | null;
+  impersonatedByEmail?: string | null;
+  impersonatedByName?: string | null;
   iat?: number;
   exp?: number;
 }
@@ -34,6 +37,9 @@ export interface AuthenticatedUser {
   canViewPriorHistory?: boolean;
   canRouteDirectRegistrar?: boolean;
   isSuperAdmin?: boolean;
+  impersonatedBy?: number | null;
+  impersonatedByEmail?: string | null;
+  impersonatedByName?: string | null;
   email: string;
   fullName: string;
 }
@@ -46,6 +52,7 @@ export interface TenantContext {
   shortName: string | null;
   logoUrl: string | null;
   tagline: string | null;
+  allowSelfPasswordChange: boolean;
   isActive: boolean;
 }
 

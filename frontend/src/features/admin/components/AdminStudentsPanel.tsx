@@ -10,6 +10,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Sparkles,
   ToggleLeft,
   ToggleRight,
   Upload,
@@ -27,6 +28,7 @@ import {
   Modal,
   type DataGridColumn,
 } from '../../../shared/components';
+import type { CredentialCsvRow } from '../../../types/notesheet.types';
 import { useDebouncedValue } from '../../../utils/use-debounced-value';
 import {
   adminApi,
@@ -35,6 +37,7 @@ import {
   type AdminSafeStudentMentor,
   type BulkStudentImportSummary,
 } from '../api/admin.api';
+import { CredentialsReadyBanner } from './CredentialsReadyBanner';
 
 interface StudentFormState {
   mode: 'create' | 'edit';
@@ -117,6 +120,9 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
   const [showResetPw, setShowResetPw] = useState(false);
   const [resettingPw, setResettingPw] = useState(false);
   const [resetPwError, setResetPwError] = useState<string | null>(null);
+  const [credentialsBanner, setCredentialsBanner] = useState<CredentialCsvRow[]>(
+    [],
+  );
 
   // Bulk import state
   const [importOpen, setImportOpen] = useState(false);
@@ -262,11 +268,22 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
     [loadLookups, onMutated],
   );
 
+  const handleGenerateResetStudentPw = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$';
+    let pw = '';
+    for (let i = 0; i < 12; i += 1) {
+      pw += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setResetPasswordValue(pw);
+    setShowResetPw(true);
+    setResetPwError(null);
+  };
+
   const handleResetPassword = async (e: FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
     const trimmedPw = resetPasswordValue.trim();
-    if (trimmedPw.length < 6) {
+    if (trimmedPw && trimmedPw.length < 6) {
       setResetPwError('New password must be at least 6 characters.');
       return;
     }
@@ -277,8 +294,12 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
     setNotice(null);
     try {
       const updated = await adminApi.updateStudent(resetTarget.id, {
-        password: trimmedPw,
+        password: trimmedPw || undefined,
+        autoGeneratePassword: !trimmedPw,
       });
+      if (updated.credential) {
+        setCredentialsBanner([updated.credential]);
+      }
       setResetTarget(null);
       setResetPasswordValue('');
       setNotice(
@@ -300,8 +321,8 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
       setFormError('Full name, enrollment number, and email are required.');
       return;
     }
-    if (form.mode === 'create' && form.password.length < 6) {
-      setFormError('Password must be at least 6 characters.');
+    if (form.mode === 'create' && form.password.trim() && form.password.trim().length < 6) {
+      setFormError('Password must be at least 6 characters when provided.');
       return;
     }
     if (form.mode === 'edit' && form.password && form.password.length < 6) {
@@ -337,9 +358,13 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
           batchYear: form.batchYear.trim() || null,
           program: form.program.trim() || null,
           counselorId: form.counselorId ? Number(form.counselorId) : null,
-          password: form.password,
+          password: form.password.trim() || undefined,
+          autoGeneratePassword: !form.password.trim(),
           isActive: form.isActive,
         });
+        if (created.credential) {
+          setCredentialsBanner([created.credential]);
+        }
         setNotice(
           `Created student ${created.fullName} (${created.enrollmentNo}).`,
         );
@@ -386,6 +411,9 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
     try {
       const summary = await adminApi.bulkImportStudentsCsv(csvFile);
       setImportResult(summary);
+      if (summary.createdCredentials && summary.createdCredentials.length > 0) {
+        setCredentialsBanner(summary.createdCredentials);
+      }
       setNotice(
         `Bulk import finished: ${summary.createdCount} created, ${summary.skippedCount} skipped, ${summary.errorCount} error(s).`,
       );
@@ -714,6 +742,11 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
           {notice}
         </div>
       )}
+      <CredentialsReadyBanner
+        credentials={credentialsBanner}
+        filenamePrefix="student_credentials"
+        onDismiss={() => setCredentialsBanner([])}
+      />
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
           {error}
@@ -999,12 +1032,11 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
                 {form.mode === 'create'
-                  ? 'Initial Password (min 6 chars) *'
+                  ? 'Initial Password (leave blank to auto-generate)'
                   : 'Reset Password (Optional)'}
               </label>
               <input
                 type="text"
-                required={form.mode === 'create'}
                 minLength={form.mode === 'create' ? 6 : undefined}
                 value={form.password}
                 onChange={(e) =>
@@ -1012,7 +1044,7 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
                 }
                 placeholder={
                   form.mode === 'create'
-                    ? 'Minimum 6 characters'
+                    ? 'Leave blank to auto-generate strong password'
                     : 'Leave blank to keep existing'
                 }
                 className={`${INPUT_CLASS} font-mono`}
@@ -1124,6 +1156,14 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
                 </Badge>
               </div>
 
+              {importResult.createdCredentials &&
+                importResult.createdCredentials.length > 0 && (
+                  <CredentialsReadyBanner
+                    credentials={importResult.createdCredentials}
+                    filenamePrefix="student_bulk_credentials"
+                  />
+                )}
+
               {(importResult.skipped.length > 0 ||
                 importResult.errors.length > 0) && (
                 <div className="max-h-48 overflow-y-auto rounded border border-slate-200">
@@ -1229,17 +1269,26 @@ export function AdminStudentsPanel({ onMutated }: AdminStudentsPanelProps) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              New Password (minimum 6 characters) *
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="text-[11px] font-semibold text-slate-700">
+                New Password (leave blank to auto-generate)
+              </label>
+              <button
+                type="button"
+                onClick={handleGenerateResetStudentPw}
+                className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-semibold text-blue-700 hover:bg-blue-100"
+              >
+                <Sparkles className="h-3 w-3" />
+                Auto-Generate
+              </button>
+            </div>
             <div className="relative">
               <input
                 type={showResetPw ? 'text' : 'password'}
-                required
                 minLength={6}
                 value={resetPasswordValue}
                 onChange={(e) => setResetPasswordValue(e.target.value)}
-                placeholder="Enter new temporary password"
+                placeholder="Enter password or leave blank to auto-generate"
                 className="w-full rounded-md border border-slate-300 bg-white py-1.5 pr-9 pl-2.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
               />
               <button

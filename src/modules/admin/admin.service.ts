@@ -6,7 +6,13 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { DataSource, IsNull, Not, Repository } from 'typeorm';
+import {
+  DataSource,
+  IsNull,
+  Not,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import {
   NOTESHEET_WORKFLOW_ORDER,
   TABLE_NAMES,
@@ -23,9 +29,12 @@ import {
   TenantScope,
 } from '../../common/interfaces';
 import {
+  buildTenantPortalLoginUrl,
   escapeLikePattern,
+  generateStrongTemporaryPassword,
   getDefaultAccessScopeForRole,
   normalizeUserPermissions,
+  type OneTimeCredentialExportItem,
   UserModulePermissions,
 } from '../../common/utils';
 import { AuditService } from '../audit-logs';
@@ -60,7 +69,10 @@ import {
   UpdateAdminStudentDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
-import { ParsedCsvRow } from './helpers/csv-import.helper';
+import {
+  ParsedCsvRow,
+  ParsedStaffUserCsvRow,
+} from './helpers/csv-import.helper';
 import { serializeCsv } from './helpers/csv-export.helper';
 
 const MAX_CSV_EXPORT_ROWS = 5000;
@@ -226,6 +238,7 @@ export interface AdminSafeUser {
   institute: AdminSafeUserOrgUnit | null;
   department: AdminSafeUserOrgUnit | null;
   office: AdminSafeUserOrgUnit | null;
+  credential?: OneTimeCredentialExportItem;
 }
 
 export interface AdminSafeStudentMentor {
@@ -267,6 +280,7 @@ export interface AdminSafeStudent {
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  credential?: OneTimeCredentialExportItem;
 }
 
 export interface BulkStudentImportSummary {
@@ -274,6 +288,7 @@ export interface BulkStudentImportSummary {
   createdCount: number;
   skippedCount: number;
   errorCount: number;
+  createdCredentials: OneTimeCredentialExportItem[];
   created: Array<{
     rowNumber: number;
     enrollmentNo: string;
@@ -289,6 +304,24 @@ export interface BulkStudentImportSummary {
   errors: Array<{
     rowNumber: number;
     enrollmentNo: string;
+    email: string;
+    reason: string;
+  }>;
+}
+
+export interface BulkUserImportSummary {
+  totalRows: number;
+  createdCount: number;
+  skippedCount: number;
+  errorCount: number;
+  createdCredentials: OneTimeCredentialExportItem[];
+  skipped: Array<{
+    rowNumber: number;
+    email: string;
+    reason: string;
+  }>;
+  errors: Array<{
+    rowNumber: number;
     email: string;
     reason: string;
   }>;
@@ -786,7 +819,11 @@ export class AdminService {
       }
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const effectivePassword =
+      dto.autoGeneratePassword === true || !dto.password?.trim()
+        ? generateStrongTemporaryPassword(12)
+        : dto.password.trim();
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
     const now = new Date();
 
     const createdId = await this.dataSource.transaction(async (manager) => {
@@ -823,7 +860,7 @@ export class AdminService {
         manager.getRepository(UserAssignmentHistory).create({
           universityId: scope.universityId,
           userId: saved.id,
-          changedBy: actor.userId,
+          changedBy: actor.impersonatedBy ? null : actor.userId,
           oldRoleId: null,
           newRoleId: saved.roleId,
           oldRoleCode: null,
@@ -851,6 +888,15 @@ export class AdminService {
           tableName: TABLE_NAMES.USERS,
           recordId: saved.id,
           newValues: {
+            event: 'PASSWORD_CREATED',
+            actionType: 'USER_CREATED',
+            targetUserId: saved.id,
+            targetUserName: saved.fullName,
+            targetUserEmail: saved.email,
+            targetRoleCode: role.code,
+            changedByUserId: actor.userId,
+            changedByName: actor.fullName,
+            changedByRole: actor.role,
             fullName: saved.fullName,
             email: saved.email,
             employeeCode: saved.employeeCode,
@@ -880,12 +926,323 @@ export class AdminService {
 
     const created = await this.userRepository.findOne({
       where: { id: createdId },
-      relations: { role: true, institute: true, department: true, office: true },
+      relations: {
+        university: true,
+        role: true,
+        institute: true,
+        department: true,
+        office: true,
+      },
     });
     if (!created) {
       throw new NotFoundException(`User #${createdId} not found`);
     }
-    return this.toSafeUser(created);
+
+    const deptLabel =
+      [
+        created.institute?.name ?? created.institute?.code,
+        created.department?.name ?? created.department?.code,
+        created.office?.name ?? created.office?.code,
+      ]
+        .filter(Boolean)
+        .join(' / ') || 'University-wide';
+    const uniLabel = created.university
+      ? `${created.university.name} (${created.university.code})`
+      : actor.universityName || actor.universityCode || 'University';
+    const portalUrl = created.university?.slug
+      ? buildTenantPortalLoginUrl(created.university.slug)
+      : buildTenantPortalLoginUrl('ssiu');
+
+    return {
+      ...this.toSafeUser(created),
+      credential: {
+        university: uniLabel,
+        name: created.fullName,
+        email: created.email,
+        role: created.role?.name ?? created.role?.code ?? 'User',
+        department: deptLabel,
+        portalUrl,
+        temporaryPassword: effectivePassword,
+      },
+    };
+  }
+
+  async bulkImportUsers(
+    rawRows: ParsedStaffUserCsvRow[],
+    actor: AuthenticatedUser,
+    scope: TenantScope,
+    meta?: RequestMeta,
+  ): Promise<BulkUserImportSummary> {
+    if (!Array.isArray(rawRows) || rawRows.length === 0) {
+      throw new BadRequestException(
+        'No user rows found in CSV file or payload',
+      );
+    }
+    if (rawRows.length > 500) {
+      throw new BadRequestException(
+        'Maximum 500 user rows can be imported in a single batch',
+      );
+    }
+
+    const [university, roles, departments, existingUsers] = await Promise.all([
+      this.universityRepository.findOne({ where: { id: scope.universityId } }),
+      this.listRoles(scope),
+      this.departmentRepository.find({
+        where: { universityId: scope.universityId, isActive: true },
+      }),
+      this.userRepository.find({
+        where: { universityId: scope.universityId },
+        select: ['id', 'email', 'employeeCode'],
+      }),
+    ]);
+
+    const roleByCode = new Map(roles.map((r) => [r.code.toUpperCase(), r]));
+    const unitByCode = new Map(
+      departments.map((d) => [d.code.trim().toUpperCase(), d]),
+    );
+    const existingEmails = new Set(
+      existingUsers.map((u) => u.email.trim().toLowerCase()),
+    );
+    const existingEmpCodes = new Set(
+      existingUsers
+        .map((u) => u.employeeCode?.trim().toUpperCase())
+        .filter((v): v is string => Boolean(v)),
+    );
+
+    const createdCredentials: OneTimeCredentialExportItem[] = [];
+    const skipped: BulkUserImportSummary['skipped'] = [];
+    const errors: BulkUserImportSummary['errors'] = [];
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    const uniLabel = university
+      ? `${university.name} (${university.code})`
+      : actor.universityName || 'University';
+    const portalUrl = buildTenantPortalLoginUrl(university?.slug || 'ssiu');
+
+    for (let idx = 0; idx < rawRows.length; idx += 1) {
+      const row = rawRows[idx];
+      const rowNumber = row.rowNumber ?? idx + 2;
+      const fullName = (row.fullName ?? '').trim();
+      const email = (row.email ?? '').trim().toLowerCase();
+      const roleCodeRaw = (row.roleCode ?? 'FACULTY').trim().toUpperCase();
+
+      if (!fullName || !email) {
+        errors.push({
+          rowNumber,
+          email: email || '—',
+          reason: 'Missing required fields (full_name, email)',
+        });
+        continue;
+      }
+
+      if (!emailPattern.test(email)) {
+        errors.push({
+          rowNumber,
+          email,
+          reason: `Invalid email format '${email}'`,
+        });
+        continue;
+      }
+
+      if (existingEmails.has(email)) {
+        skipped.push({
+          rowNumber,
+          email,
+          reason: `Email '${email}' already exists`,
+        });
+        continue;
+      }
+
+      const role = roleByCode.get(roleCodeRaw);
+      if (!role || role.code === RoleCode.SUPER_ADMIN) {
+        errors.push({
+          rowNumber,
+          email,
+          reason: `Unknown role_code '${roleCodeRaw}'`,
+        });
+        continue;
+      }
+
+      const empCode = row.employeeCode?.trim() || null;
+      if (empCode && existingEmpCodes.has(empCode.toUpperCase())) {
+        skipped.push({
+          rowNumber,
+          email,
+          reason: `Employee code '${empCode}' already exists`,
+        });
+        continue;
+      }
+
+      const inst = row.instituteCode
+        ? unitByCode.get(row.instituteCode.trim().toUpperCase()) ?? null
+        : null;
+      const dept = row.departmentCode
+        ? unitByCode.get(row.departmentCode.trim().toUpperCase()) ?? null
+        : null;
+      const office = row.officeCode
+        ? unitByCode.get(row.officeCode.trim().toUpperCase()) ?? null
+        : null;
+
+      if (row.instituteCode && !inst) {
+        errors.push({
+          rowNumber,
+          email,
+          reason: `Unknown institute_code '${row.instituteCode}'`,
+        });
+        continue;
+      }
+      if (row.departmentCode && !dept) {
+        errors.push({
+          rowNumber,
+          email,
+          reason: `Unknown department_code '${row.departmentCode}'`,
+        });
+        continue;
+      }
+      if (row.officeCode && !office) {
+        errors.push({
+          rowNumber,
+          email,
+          reason: `Unknown office_code '${row.officeCode}'`,
+        });
+        continue;
+      }
+
+      const effectiveInstituteId =
+        inst?.id ??
+        (dept?.type === DepartmentType.INSTITUTE
+          ? dept.id
+          : dept?.parentId ?? null);
+      const effectivePassword =
+        row.password?.trim() || generateStrongTemporaryPassword(12);
+      const passwordHash = await bcrypt.hash(effectivePassword, 10);
+      const now = new Date();
+      const accessScope = getDefaultAccessScopeForRole(role.code);
+
+      const saved = await this.userRepository.save(
+        this.userRepository.create({
+          universityId: scope.universityId,
+          roleId: role.id,
+          instituteId: effectiveInstituteId,
+          departmentId: dept?.id ?? null,
+          officeId: office?.id ?? null,
+          accessScope,
+          permissions: normalizeUserPermissions(undefined, role.code),
+          assignmentEffectiveFrom: now,
+          canViewPriorHistory: false,
+          canRouteDirectRegistrar: false,
+          employeeCode: empCode,
+          fullName,
+          email,
+          passwordHash,
+          designation: row.designation?.trim() || null,
+          phone: row.phone?.trim() || null,
+          mobileNumber: row.phone?.trim() || null,
+          isActive: true,
+          isSuperAdmin: false,
+        }),
+      );
+
+      await this.assignmentHistoryRepository.save(
+        this.assignmentHistoryRepository.create({
+          universityId: scope.universityId,
+          userId: saved.id,
+          changedBy: actor.impersonatedBy ? null : actor.userId,
+          oldRoleId: null,
+          newRoleId: saved.roleId,
+          oldRoleCode: null,
+          newRoleCode: role.code,
+          oldAccessScope: null,
+          newAccessScope: saved.accessScope,
+          oldInstituteId: null,
+          newInstituteId: saved.instituteId,
+          oldDepartmentId: null,
+          newDepartmentId: saved.departmentId,
+          oldOfficeId: null,
+          newOfficeId: saved.officeId,
+          oldPermissions: null,
+          newPermissions: saved.permissions,
+          effectiveFrom: now,
+          reason: 'Bulk CSV/User Creation',
+        }),
+      );
+
+      await this.auditService.log({
+        universityId: scope.universityId,
+        userId: actor.userId,
+        action: AuditAction.CREATE,
+        tableName: TABLE_NAMES.USERS,
+        recordId: saved.id,
+        newValues: {
+          event: 'PASSWORD_CREATED',
+          actionType: 'USER_CREATED',
+          targetUserId: saved.id,
+          targetUserName: saved.fullName,
+          targetUserEmail: saved.email,
+          targetRoleCode: role.code,
+          changedByUserId: actor.userId,
+          changedByName: actor.fullName,
+          changedByRole: actor.role,
+          bulkImport: true,
+        },
+        ipAddress: meta?.ipAddress ?? null,
+        userAgent: meta?.userAgent ?? null,
+      });
+
+      existingEmails.add(email);
+      if (empCode) existingEmpCodes.add(empCode.toUpperCase());
+
+      const deptLabel =
+        [
+          inst?.name ?? inst?.code,
+          dept?.name ?? dept?.code,
+          office?.name ?? office?.code,
+        ]
+          .filter(Boolean)
+          .join(' / ') || 'University-wide';
+
+      createdCredentials.push({
+        university: uniLabel,
+        name: saved.fullName,
+        email: saved.email,
+        role: role.name,
+        department: deptLabel,
+        portalUrl,
+        temporaryPassword: effectivePassword,
+      });
+    }
+
+    if (createdCredentials.length > 0) {
+      await this.auditService.log({
+        universityId: scope.universityId,
+        userId: actor.userId,
+        action: AuditAction.CREATE,
+        tableName: TABLE_NAMES.USERS,
+        recordId: actor.userId,
+        newValues: {
+          event: 'BULK_PASSWORD_CREATED',
+          actionType: 'BULK_USER_CREATED',
+          createdCount: createdCredentials.length,
+          skippedCount: skipped.length,
+          errorCount: errors.length,
+          changedByUserId: actor.userId,
+          changedByName: actor.fullName,
+          changedByRole: actor.role,
+        },
+        ipAddress: meta?.ipAddress ?? null,
+        userAgent: meta?.userAgent ?? null,
+      });
+    }
+
+    return {
+      totalRows: rawRows.length,
+      createdCount: createdCredentials.length,
+      skippedCount: skipped.length,
+      errorCount: errors.length,
+      createdCredentials,
+      skipped,
+      errors,
+    };
   }
 
   async updateUser(
@@ -896,6 +1253,13 @@ export class AdminService {
     meta?: RequestMeta,
   ): Promise<AdminSafeUser> {
     let notifyAssignmentChanges: string[] = [];
+
+    let resetPasswordPlaintext: string | null = null;
+    if (dto.autoGeneratePassword) {
+      resetPasswordPlaintext = generateStrongTemporaryPassword(12);
+    } else if (dto.password?.trim()) {
+      resetPasswordPlaintext = dto.password.trim();
+    }
 
     await this.dataSource.transaction(async (manager) => {
       const userRepo = manager.getRepository(User);
@@ -1133,8 +1497,8 @@ export class AdminService {
       if (dto.canRouteDirectRegistrar !== undefined) {
         user.canRouteDirectRegistrar = dto.canRouteDirectRegistrar;
       }
-      if (dto.password) {
-        user.passwordHash = await bcrypt.hash(dto.password, 10);
+      if (resetPasswordPlaintext) {
+        user.passwordHash = await bcrypt.hash(resetPasswordPlaintext, 10);
       }
 
       await userRepo.save(user);
@@ -1144,7 +1508,7 @@ export class AdminService {
           manager.getRepository(UserAssignmentHistory).create({
             universityId: scope.universityId,
             userId: user.id,
-            changedBy: actor.userId,
+            changedBy: actor.impersonatedBy ? null : actor.userId,
             oldRoleId,
             newRoleId: user.roleId,
             oldRoleCode,
@@ -1244,7 +1608,20 @@ export class AdminService {
             bloodGroup: user.bloodGroup,
             photoUrl: user.photoUrl,
             isActive: user.isActive,
-            passwordReset: Boolean(dto.password),
+            passwordReset: Boolean(resetPasswordPlaintext),
+            ...(resetPasswordPlaintext
+              ? {
+                  event: 'ADMIN_PASSWORD_RESET',
+                  actionType: 'ADMIN_RESET',
+                  targetUserId: user.id,
+                  targetUserName: user.fullName,
+                  targetUserEmail: user.email,
+                  targetRoleCode: nextRole?.code ?? null,
+                  changedByUserId: actor.userId,
+                  changedByName: actor.fullName,
+                  changedByRole: actor.role,
+                }
+              : {}),
           },
           ipAddress: meta?.ipAddress ?? null,
           userAgent: meta?.userAgent ?? null,
@@ -1255,7 +1632,13 @@ export class AdminService {
 
     const updated = await this.userRepository.findOne({
       where: { id, universityId: scope.universityId },
-      relations: { role: true, institute: true, department: true, office: true },
+      relations: {
+        university: true,
+        role: true,
+        institute: true,
+        department: true,
+        office: true,
+      },
     });
     if (!updated) {
       throw new NotFoundException(`User #${id} not found`);
@@ -1273,7 +1656,35 @@ export class AdminService {
       });
     }
 
-    return this.toSafeUser(updated);
+    const safeUpdated = this.toSafeUser(updated);
+    if (resetPasswordPlaintext) {
+      const deptLabel =
+        [
+          updated.institute?.name ?? updated.institute?.code,
+          updated.department?.name ?? updated.department?.code,
+          updated.office?.name ?? updated.office?.code,
+        ]
+          .filter(Boolean)
+          .join(' / ') || 'University-wide';
+      return {
+        ...safeUpdated,
+        credential: {
+          university: updated.university
+            ? `${updated.university.name} (${updated.university.code})`
+            : actor.universityName || 'University',
+          name: updated.fullName,
+          email: updated.email,
+          role: updated.role?.name ?? updated.role?.code ?? 'User',
+          department: deptLabel,
+          portalUrl: buildTenantPortalLoginUrl(
+            updated.university?.slug || 'ssiu',
+          ),
+          temporaryPassword: resetPasswordPlaintext,
+        },
+      };
+    }
+
+    return safeUpdated;
   }
 
   async listUserAssignmentHistory(
@@ -1288,11 +1699,28 @@ export class AdminService {
       throw new NotFoundException(`User #${userId} not found`);
     }
 
-    return this.assignmentHistoryRepository.find({
+    const rows = await this.assignmentHistoryRepository.find({
       where: { universityId: scope.universityId, userId },
-      relations: { changedByUser: true },
+      relations: { changedByUser: { role: true } },
       order: { createdAt: 'DESC', id: 'DESC' },
       take: 25,
+    });
+
+    return rows.map((row) => {
+      const changedBySuperAdmin =
+        Boolean(row.changedByUser?.isSuperAdmin) ||
+        row.changedByUser?.role?.code === RoleCode.SUPER_ADMIN;
+      if (!changedBySuperAdmin) {
+        return row;
+      }
+      return {
+        ...row,
+        changedBy: null,
+        changedByUser: null,
+        reason: row.reason?.includes('Super Admin')
+          ? 'System assignment update'
+          : row.reason,
+      };
     });
   }
 
@@ -1490,6 +1918,29 @@ export class AdminService {
     });
   }
 
+  private excludePlatformInternalAuditLogs(
+    qb: SelectQueryBuilder<AuditLog>,
+    alias = 'audit',
+    actorRoleAlias?: string,
+  ): SelectQueryBuilder<AuditLog> {
+    if (actorRoleAlias) {
+      qb.andWhere(
+        `(${actorRoleAlias}.code IS NULL OR ${actorRoleAlias}.code != :excludedSuperAdminRole)`,
+        { excludedSuperAdminRole: RoleCode.SUPER_ADMIN },
+      );
+    }
+    return qb.andWhere(
+      `(${alias}.new_values IS NULL OR (
+        COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}.new_values, '$.event')), '') NOT IN ('SUPER_ADMIN_IMPERSONATION', 'SUPER_ADMIN_PASSWORD_RESET')
+        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}.new_values, '$.actionType')), '') NOT IN ('IMPERSONATION', 'SUPER_ADMIN_RESET', 'POLICY_CHANGE')
+        AND JSON_EXTRACT(${alias}.new_values, '$.impersonatedBy') IS NULL
+        AND COALESCE(JSON_EXTRACT(${alias}.new_values, '$.impersonatedSession'), FALSE) != TRUE
+        AND COALESCE(JSON_EXTRACT(${alias}.new_values, '$.superAdminAction'), FALSE) != TRUE
+        AND COALESCE(JSON_EXTRACT(${alias}.new_values, '$.platformInternal'), FALSE) != TRUE
+      ))`,
+    );
+  }
+
   async listAuditLogs(
     query: ListAdminAuditLogsQueryDto,
     scope: TenantScope,
@@ -1511,6 +1962,8 @@ export class AdminService {
       .where('audit.universityId = :universityId', {
         universityId: scope.universityId,
       });
+
+    this.excludePlatformInternalAuditLogs(qb, 'audit', 'actorRole');
 
     if (query.userId) {
       qb.andWhere('audit.actorUserId = :userId', { userId: query.userId });
@@ -1592,7 +2045,11 @@ export class AdminService {
       ])
       .where('history.universityId = :universityId', {
         universityId: scope.universityId,
-      });
+      })
+      .andWhere(
+        '(actorRole.code IS NULL OR actorRole.code != :excludedSuperAdminRole)',
+        { excludedSuperAdminRole: RoleCode.SUPER_ADMIN },
+      );
 
     if (query.userId) {
       qb.andWhere('history.actedBy = :userId', { userId: query.userId });
@@ -1694,9 +2151,17 @@ export class AdminService {
       this.notesheetRepository.count({
         where: { universityId: scope.universityId },
       }),
-      this.auditLogRepository.count({
-        where: { universityId: scope.universityId },
-      }),
+      this.excludePlatformInternalAuditLogs(
+        this.auditLogRepository
+          .createQueryBuilder('audit')
+          .leftJoin('audit.actorUser', 'actor')
+          .leftJoin('actor.role', 'actorRole')
+          .where('audit.universityId = :universityId', {
+            universityId: scope.universityId,
+          }),
+        'audit',
+        'actorRole',
+      ).getCount(),
       this.historyRepository.count({
         where: { universityId: scope.universityId },
       }),
@@ -1847,6 +2312,9 @@ export class AdminService {
       ])
       .where('user.universityId = :universityId', {
         universityId: scope.universityId,
+      })
+      .andWhere('role.code != :excludedSuperAdminRole', {
+        excludedSuperAdminRole: RoleCode.SUPER_ADMIN,
       });
 
     if (query.userId) {
@@ -1882,6 +2350,8 @@ export class AdminService {
       .andWhere('audit.action != :workflowTransitionAction', {
         workflowTransitionAction: AuditAction.WORKFLOW_TRANSITION,
       });
+
+    this.excludePlatformInternalAuditLogs(auditQb, 'audit', 'actorRole');
 
     if (fromBound) {
       auditQb.andWhere('audit.createdAt >= :fromBound', { fromBound });
@@ -1928,7 +2398,11 @@ export class AdminService {
       ])
       .where('history.universityId = :universityId', {
         universityId: scope.universityId,
-      });
+      })
+      .andWhere(
+        '(actorRole.code IS NULL OR actorRole.code != :excludedSuperAdminRole)',
+        { excludedSuperAdminRole: RoleCode.SUPER_ADMIN },
+      );
 
     if (fromBound) {
       historyQb.andWhere('history.actedAt >= :fromBound', { fromBound });
@@ -1974,6 +2448,8 @@ export class AdminService {
       })
       .setParameter('loginAction', AuditAction.LOGIN);
 
+    this.excludePlatformInternalAuditLogs(auditAggQb, 'audit', 'actorRole');
+
     if (fromBound) {
       auditAggQb.andWhere('audit.createdAt >= :fromBound', { fromBound });
     }
@@ -1998,7 +2474,11 @@ export class AdminService {
       .addSelect('COUNT(history.id)', 'changeCount')
       .where('history.universityId = :universityId', {
         universityId: scope.universityId,
-      });
+      })
+      .andWhere(
+        '(actorRole.code IS NULL OR actorRole.code != :excludedSuperAdminRole)',
+        { excludedSuperAdminRole: RoleCode.SUPER_ADMIN },
+      );
 
     if (fromBound) {
       historyAggQb.andWhere('history.actedAt >= :fromBound', { fromBound });
@@ -3106,7 +3586,11 @@ export class AdminService {
         ? department.id
         : department?.parentId ?? null);
 
-    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const effectivePassword =
+      dto.autoGeneratePassword === true || !dto.password?.trim()
+        ? generateStrongTemporaryPassword(12)
+        : dto.password.trim();
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
     const cleanPhone = dto.phone?.trim() || null;
 
     const saved = await this.userRepository.save(
@@ -3143,6 +3627,15 @@ export class AdminService {
       tableName: TABLE_NAMES.USERS,
       recordId: saved.id,
       newValues: {
+        event: 'PASSWORD_CREATED',
+        actionType: 'USER_CREATED',
+        targetUserId: saved.id,
+        targetUserName: saved.fullName,
+        targetUserEmail: saved.email,
+        targetRoleCode: RoleCode.STUDENT,
+        changedByUserId: actor.userId,
+        changedByName: actor.fullName,
+        changedByRole: actor.role,
         roleCode: RoleCode.STUDENT,
         fullName: saved.fullName,
         enrollmentNo: saved.enrollmentNo,
@@ -3162,6 +3655,7 @@ export class AdminService {
     const reloaded = await this.userRepository.findOne({
       where: { id: saved.id, universityId: scope.universityId },
       relations: {
+        university: true,
         role: true,
         institute: true,
         department: true,
@@ -3171,7 +3665,30 @@ export class AdminService {
     if (!reloaded) {
       throw new NotFoundException(`Student #${saved.id} not found after save`);
     }
-    return this.toSafeStudent(reloaded);
+    const safe = this.toSafeStudent(reloaded);
+    const deptLabel =
+      [
+        reloaded.institute?.name ?? reloaded.institute?.code,
+        reloaded.department?.name ?? reloaded.department?.code,
+      ]
+        .filter(Boolean)
+        .join(' / ') || 'Student';
+    return {
+      ...safe,
+      credential: {
+        university: reloaded.university
+          ? `${reloaded.university.name} (${reloaded.university.code})`
+          : actor.universityName || 'University',
+        name: reloaded.fullName,
+        email: reloaded.enrollmentNo
+          ? `${reloaded.enrollmentNo} / ${reloaded.email}`
+          : reloaded.email,
+        role: 'STUDENT',
+        department: deptLabel,
+        portalUrl: buildTenantPortalLoginUrl(reloaded.university?.slug || 'ssiu'),
+        temporaryPassword: effectivePassword,
+      },
+    };
   }
 
   async updateStudent(
@@ -3301,8 +3818,15 @@ export class AdminService {
       }
     }
 
-    if (dto.password && dto.password.trim()) {
-      student.passwordHash = await bcrypt.hash(dto.password.trim(), 10);
+    let resetStudentPasswordPlaintext: string | null = null;
+    if (dto.autoGeneratePassword) {
+      resetStudentPasswordPlaintext = generateStrongTemporaryPassword(12);
+    } else if (dto.password && dto.password.trim()) {
+      resetStudentPasswordPlaintext = dto.password.trim();
+    }
+
+    if (resetStudentPasswordPlaintext) {
+      student.passwordHash = await bcrypt.hash(resetStudentPasswordPlaintext, 10);
     }
 
     await this.userRepository.save(student);
@@ -3326,10 +3850,21 @@ export class AdminService {
         program: student.program,
         counselorId: student.counselorId,
         isActive: student.isActive,
-        passwordReset: Boolean(dto.password?.trim()),
-        actionDetail: dto.password?.trim()
-          ? 'STUDENT_PASSWORD_RESET'
-          : undefined,
+        passwordReset: Boolean(resetStudentPasswordPlaintext),
+        ...(resetStudentPasswordPlaintext
+          ? {
+              event: 'ADMIN_PASSWORD_RESET',
+              actionType: 'ADMIN_RESET',
+              targetUserId: student.id,
+              targetUserName: student.fullName,
+              targetUserEmail: student.email,
+              targetRoleCode: RoleCode.STUDENT,
+              changedByUserId: actor.userId,
+              changedByName: actor.fullName,
+              changedByRole: actor.role,
+              actionDetail: 'STUDENT_PASSWORD_RESET',
+            }
+          : {}),
         actorRole: actor.role,
       },
       ipAddress: meta?.ipAddress ?? null,
@@ -3339,6 +3874,7 @@ export class AdminService {
     const reloaded = await this.userRepository.findOne({
       where: { id: student.id, universityId: scope.universityId },
       relations: {
+        university: true,
         role: true,
         institute: true,
         department: true,
@@ -3348,7 +3884,35 @@ export class AdminService {
     if (!reloaded) {
       throw new NotFoundException(`Student #${student.id} not found`);
     }
-    return this.toSafeStudent(reloaded);
+    const safeUpdated = this.toSafeStudent(reloaded);
+    if (resetStudentPasswordPlaintext) {
+      const deptLabel =
+        [
+          reloaded.institute?.name ?? reloaded.institute?.code,
+          reloaded.department?.name ?? reloaded.department?.code,
+        ]
+          .filter(Boolean)
+          .join(' / ') || 'Student';
+      return {
+        ...safeUpdated,
+        credential: {
+          university: reloaded.university
+            ? `${reloaded.university.name} (${reloaded.university.code})`
+            : actor.universityName || 'University',
+          name: reloaded.fullName,
+          email: reloaded.enrollmentNo
+            ? `${reloaded.enrollmentNo} / ${reloaded.email}`
+            : reloaded.email,
+          role: 'STUDENT',
+          department: deptLabel,
+          portalUrl: buildTenantPortalLoginUrl(
+            reloaded.university?.slug || 'ssiu',
+          ),
+          temporaryPassword: resetStudentPasswordPlaintext,
+        },
+      };
+    }
+    return safeUpdated;
   }
 
   async bulkImportStudents(
@@ -3369,7 +3933,8 @@ export class AdminService {
     }
 
     const studentRole = await this.ensureStudentRole(scope.universityId);
-    const [existingUsers, departments] = await Promise.all([
+    const [university, existingUsers, departments] = await Promise.all([
+      this.universityRepository.findOne({ where: { id: scope.universityId } }),
       this.userRepository.find({
         where: { universityId: scope.universityId },
         relations: { role: true },
@@ -3378,6 +3943,13 @@ export class AdminService {
         where: { universityId: scope.universityId, isActive: true },
       }),
     ]);
+
+    const uniLabel = university
+      ? `${university.name} (${university.code})`
+      : actor.universityName || 'University';
+    const studentPortalUrl = buildTenantPortalLoginUrl(
+      university?.slug || 'ssiu',
+    );
 
     const existingEmails = new Set(
       existingUsers.map((u) => u.email.trim().toLowerCase()),
@@ -3406,6 +3978,7 @@ export class AdminService {
     }
 
     const created: BulkStudentImportSummary['created'] = [];
+    const createdCredentials: OneTimeCredentialExportItem[] = [];
     const skipped: BulkStudentImportSummary['skipped'] = [];
     const errors: BulkStudentImportSummary['errors'] = [];
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -3416,15 +3989,15 @@ export class AdminService {
       const enrollmentNo = (row.enrollmentNo ?? '').trim().toUpperCase();
       const fullName = (row.fullName ?? '').trim();
       const email = (row.email ?? '').trim().toLowerCase();
-      const password = (row.password ?? '').trim();
+      const rawPw = (row.password ?? '').trim();
 
-      if (!enrollmentNo || !fullName || !email || !password) {
+      if (!enrollmentNo || !fullName || !email) {
         errors.push({
           rowNumber,
           enrollmentNo,
           email,
           reason:
-            'Missing required fields (enrollment_no, full_name, email, password)',
+            'Missing required fields (enrollment_no, full_name, email)',
         });
         continue;
       }
@@ -3439,15 +4012,17 @@ export class AdminService {
         continue;
       }
 
-      if (password.length < 6) {
+      if (rawPw && rawPw.length < 6) {
         errors.push({
           rowNumber,
           enrollmentNo,
           email,
-          reason: 'Password must be at least 6 characters',
+          reason: 'Password must be at least 6 characters when provided',
         });
         continue;
       }
+
+      const password = rawPw || generateStrongTemporaryPassword(12);
 
       if (existingEmails.has(email)) {
         skipped.push({
@@ -3559,6 +4134,22 @@ export class AdminService {
       existingEmails.add(email);
       existingEnrollments.add(enrollmentNo);
       created.push({ rowNumber, enrollmentNo, fullName, email });
+      const deptLabel =
+        [
+          institute?.name ?? institute?.code,
+          department?.name ?? department?.code,
+        ]
+          .filter(Boolean)
+          .join(' / ') || 'Student';
+      createdCredentials.push({
+        university: uniLabel,
+        name: fullName,
+        email: `${enrollmentNo} / ${email}`,
+        role: 'STUDENT',
+        department: deptLabel,
+        portalUrl: studentPortalUrl,
+        temporaryPassword: password,
+      });
     }
 
     await this.auditService.log({
@@ -3568,6 +4159,11 @@ export class AdminService {
       tableName: TABLE_NAMES.USERS,
       recordId: actor.userId,
       newValues: {
+        event: 'BULK_PASSWORD_CREATED',
+        actionType: 'BULK_USER_CREATED',
+        changedByUserId: actor.userId,
+        changedByName: actor.fullName,
+        changedByRole: actor.role,
         bulkStudentImport: true,
         totalRows: rawRows.length,
         createdCount: created.length,
@@ -3584,6 +4180,7 @@ export class AdminService {
       createdCount: created.length,
       skippedCount: skipped.length,
       errorCount: errors.length,
+      createdCredentials,
       created,
       skipped,
       errors,

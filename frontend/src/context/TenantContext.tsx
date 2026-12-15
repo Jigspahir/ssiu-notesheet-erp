@@ -99,7 +99,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         document.title = `${displayName} · Official Notesheet ERP`;
       }
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 400)) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 403 || err.status === 404 || err.status === 400)
+      ) {
         setTenant(null);
         setNotFound(true);
         setNotFoundMessage(err.message);

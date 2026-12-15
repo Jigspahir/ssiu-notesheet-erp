@@ -10,6 +10,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Badge } from '../../shared/components';
 import { normalizeAcademicCasing } from '../../utils/formatters';
+import { SelfPasswordChangeCard } from '../auth/SelfPasswordChangeCard';
 import { studentApi, type StudentPortalProfile } from './student.api';
 
 export function StudentProfilePage() {
@@ -232,6 +233,8 @@ export function StudentProfilePage() {
           </p>
         )}
       </section>
+
+      <SelfPasswordChangeCard />
     </div>
   );
 }

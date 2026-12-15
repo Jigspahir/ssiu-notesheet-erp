@@ -12,13 +12,21 @@ import {
 import { getActiveTenantSlug } from '../../../utils/tenant';
 import type {
   AccessScope,
+  BulkCreateTenantUsersResponse,
+  CreateTenantUserResponse,
+  CredentialCsvRow,
   DepartmentType,
+  ImpersonateTenantAdminResponse,
   NotesheetAction,
   NotesheetStatus,
   PaginatedResponse,
+  ResetTenantUserPasswordResponse,
   RoleCode,
+  SuperAdminSecurityLogsResponse,
   SuperAdminTenantItem,
+  SuperAdminTenantUsersResponse,
   TenantDomainProvisioningResult,
+  TenantRolesAndUnitsResponse,
   UserModulePermissions,
 } from '../../../types/notesheet.types';
 
@@ -87,6 +95,7 @@ export interface AdminUser {
   institute: AdminUserOrgUnit | null;
   department: AdminUserOrgUnit | null;
   office: AdminUserOrgUnit | null;
+  credential?: CredentialCsvRow;
 }
 
 export interface AdminAuditLogRecord {
@@ -182,7 +191,8 @@ export interface AdminSystemInfo {
 export interface CreateAdminUserPayload {
   fullName: string;
   email: string;
-  password: string;
+  password?: string;
+  autoGeneratePassword?: boolean;
   roleId: number;
   instituteId?: number | null;
   departmentId?: number | null;
@@ -227,6 +237,7 @@ export interface UpdateAdminUserPayload {
   resetEffectiveFrom?: boolean;
   assignmentReason?: string | null;
   password?: string;
+  autoGeneratePassword?: boolean;
 }
 
 export interface AdminUserAssignmentHistoryRecord {
@@ -383,6 +394,7 @@ export interface AdminSafeStudent {
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
+  credential?: CredentialCsvRow;
 }
 
 export interface BulkStudentImportSummary {
@@ -390,6 +402,7 @@ export interface BulkStudentImportSummary {
   createdCount: number;
   skippedCount: number;
   errorCount: number;
+  createdCredentials?: CredentialCsvRow[];
   created: Array<{
     rowNumber: number;
     enrollmentNo: string;
@@ -405,6 +418,24 @@ export interface BulkStudentImportSummary {
   errors: Array<{
     rowNumber: number;
     enrollmentNo: string;
+    email: string;
+    reason: string;
+  }>;
+}
+
+export interface BulkUserImportSummary {
+  totalRows: number;
+  createdCount: number;
+  skippedCount: number;
+  errorCount: number;
+  createdCredentials: CredentialCsvRow[];
+  skipped: Array<{
+    rowNumber: number;
+    email: string;
+    reason: string;
+  }>;
+  errors: Array<{
+    rowNumber: number;
     email: string;
     reason: string;
   }>;
@@ -593,6 +624,57 @@ export const adminApi = {
     return res;
   },
 
+  async bulkImportUsersCsv(file: File): Promise<BulkUserImportSummary> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await apiRequest<BulkUserImportSummary>(
+      '/admin/users/bulk-import',
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+    invalidateQueryCache([
+      'admin:overview',
+      'admin:student-mentors',
+      'notesheets:co-initiators',
+    ]);
+    return res;
+  },
+
+  async bulkCreateUsersRows(
+    rows: Array<{
+      fullName: string;
+      email: string;
+      roleCode: string;
+      employeeCode?: string;
+      departmentCode?: string;
+      designation?: string;
+      password?: string;
+    }>,
+  ): Promise<BulkUserImportSummary> {
+    const res = await apiRequest<BulkUserImportSummary>(
+      '/admin/users/bulk-import',
+      {
+        method: 'POST',
+        body: { rows },
+      },
+    );
+    invalidateQueryCache([
+      'admin:overview',
+      'admin:student-mentors',
+      'notesheets:co-initiators',
+    ]);
+    return res;
+  },
+
+  async downloadUsersTemplate(): Promise<void> {
+    await downloadAuthorizedCsv(
+      '/admin/users/template',
+      'staff-users-import-template.csv',
+    );
+  },
+
   listUserAssignmentHistory(
     id: number,
   ): Promise<AdminUserAssignmentHistoryRecord[]> {
@@ -773,6 +855,7 @@ export const adminApi = {
     adminEmployeeCode?: string | null;
     defaultDepartmentName?: string | null;
     defaultDepartmentCode?: string | null;
+    allowSelfPasswordChange?: boolean;
   }): Promise<SuperAdminTenantItem> {
     const res = await apiRequest<SuperAdminTenantItem>('/tenants', {
       method: 'POST',
@@ -793,6 +876,7 @@ export const adminApi = {
       logoUrl?: string | null;
       domain?: string | null;
       address?: string | null;
+      allowSelfPasswordChange?: boolean;
       isActive?: boolean;
     },
   ): Promise<SuperAdminTenantItem> {
@@ -813,6 +897,154 @@ export const adminApi = {
         method: 'POST',
       },
     );
+  },
+
+  listTenantUsers(tenantId: number): Promise<SuperAdminTenantUsersResponse> {
+    return apiRequest<SuperAdminTenantUsersResponse>(
+      `/tenants/${tenantId}/users`,
+    );
+  },
+
+  resetTenantUserPassword(
+    tenantId: number,
+    userId: number,
+    newPassword?: string,
+    autoGeneratePassword?: boolean,
+  ): Promise<ResetTenantUserPasswordResponse> {
+    return apiRequest<ResetTenantUserPasswordResponse>(
+      `/tenants/${tenantId}/users/${userId}/password`,
+      {
+        method: 'PATCH',
+        body: { newPassword, autoGeneratePassword },
+      },
+    );
+  },
+
+  getTenantRolesAndUnits(
+    tenantId: number,
+  ): Promise<TenantRolesAndUnitsResponse> {
+    return apiRequest<TenantRolesAndUnitsResponse>(
+      `/tenants/${tenantId}/roles-and-units`,
+    );
+  },
+
+  createTenantUser(
+    tenantId: number,
+    payload: {
+      fullName: string;
+      email: string;
+      roleId?: number;
+      roleCode?: string;
+      instituteId?: number | null;
+      departmentId?: number | null;
+      officeId?: number | null;
+      employeeCode?: string | null;
+      designation?: string | null;
+      phone?: string | null;
+      password?: string;
+      autoGeneratePassword?: boolean;
+      isActive?: boolean;
+    },
+  ): Promise<CreateTenantUserResponse> {
+    return apiRequest<CreateTenantUserResponse>(
+      `/tenants/${tenantId}/users`,
+      {
+        method: 'POST',
+        body: payload,
+      },
+    );
+  },
+
+  bulkCreateTenantUsers(
+    tenantId: number,
+    users: Array<{
+      fullName: string;
+      email: string;
+      roleId?: number;
+      roleCode?: string;
+      departmentCode?: string | null;
+      employeeCode?: string | null;
+      designation?: string | null;
+      password?: string;
+      autoGeneratePassword?: boolean;
+    }>,
+  ): Promise<BulkCreateTenantUsersResponse> {
+    return apiRequest<BulkCreateTenantUsersResponse>(
+      `/tenants/${tenantId}/users/bulk`,
+      {
+        method: 'POST',
+        body: { users },
+      },
+    );
+  },
+
+  bulkImportTenantUsersCsv(
+    tenantId: number,
+    file: File,
+  ): Promise<BulkCreateTenantUsersResponse> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiRequest<BulkCreateTenantUsersResponse>(
+      `/tenants/${tenantId}/users/bulk-import`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+  },
+
+  impersonateTenantAdmin(
+    tenantId: number,
+  ): Promise<ImpersonateTenantAdminResponse> {
+    return apiRequest<ImpersonateTenantAdminResponse>(
+      `/tenants/${tenantId}/impersonate`,
+      {
+        method: 'POST',
+      },
+    );
+  },
+
+  updateTenantPasswordPolicy(
+    tenantId: number,
+    allowSelfPasswordChange: boolean,
+  ): Promise<SuperAdminTenantItem> {
+    return apiRequest<SuperAdminTenantItem>(
+      `/tenants/${tenantId}/password-policy`,
+      {
+        method: 'PATCH',
+        body: { allowSelfPasswordChange },
+      },
+    );
+  },
+
+  listSecurityLogs(params: {
+    universityId?: number;
+    actionType?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  } = {}): Promise<SuperAdminSecurityLogsResponse> {
+    return apiRequest<SuperAdminSecurityLogsResponse>(
+      '/tenants/security-logs',
+      {
+        query: { ...params },
+      },
+    );
+  },
+
+  async updateTenantStatus(
+    tenantId: number,
+    isActive: boolean,
+  ): Promise<SuperAdminTenantItem> {
+    const res = await apiRequest<SuperAdminTenantItem>(
+      `/tenants/${tenantId}/status`,
+      {
+        method: 'PATCH',
+        body: { isActive, status: isActive ? 'ACTIVE' : 'SUSPENDED' },
+      },
+    );
+    invalidateQueryCache(['admin:overview']);
+    return res;
   },
 
   listStudents(params: {
@@ -847,7 +1079,8 @@ export const adminApi = {
     batchYear?: string | null;
     program?: string | null;
     counselorId?: number | null;
-    password: string;
+    password?: string;
+    autoGeneratePassword?: boolean;
     isActive?: boolean;
   }): Promise<AdminSafeStudent> {
     const res = await apiRequest<AdminSafeStudent>('/admin/students', {
@@ -873,6 +1106,7 @@ export const adminApi = {
       counselorId?: number | null;
       isActive?: boolean;
       password?: string | null;
+      autoGeneratePassword?: boolean;
     },
   ): Promise<AdminSafeStudent> {
     const res = await apiRequest<AdminSafeStudent>(`/admin/students/${id}`, {

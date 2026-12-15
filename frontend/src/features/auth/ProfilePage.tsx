@@ -16,6 +16,7 @@ import { Badge, Modal } from '../../shared/components';
 import { formatDateTime, toSafeHttpsUrl } from '../../utils/formatters';
 import { ACCESS_SCOPE_LABELS } from '../../utils/permissions';
 import { ApiError } from '../../services/api-client';
+import { SelfPasswordChangeCard } from './SelfPasswordChangeCard';
 import {
   getProfileCategoryLabel,
   PROFILE_CHANGE_CATEGORY_LABELS,
@@ -451,6 +452,8 @@ export function ProfilePage() {
           </div>
         )}
       </section>
+
+      <SelfPasswordChangeCard />
 
       {/* Request Update Modal */}
       <Modal

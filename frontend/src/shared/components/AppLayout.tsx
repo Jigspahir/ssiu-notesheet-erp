@@ -61,6 +61,30 @@ export function AppLayout() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {Boolean(user?.impersonatedBy) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fuchsia-200 bg-fuchsia-50/90 px-4 py-1.5 text-[11px] text-fuchsia-950 sm:px-6 print:hidden">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-fuchsia-700" />
+              <span className="font-bold text-fuchsia-900">
+                Super Admin Session
+              </span>
+              <span className="hidden text-fuchsia-700 sm:inline">&middot;</span>
+              <span className="truncate text-fuchsia-800">
+                Scoped University Admin access as <strong>{user?.email}</strong>
+                {user?.impersonatedByEmail
+                  ? ` (launched by ${user.impersonatedByEmail})`
+                  : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={logout}
+              className="rounded border border-fuchsia-300 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-fuchsia-900 hover:bg-fuchsia-100"
+            >
+              End Session
+            </button>
+          </div>
+        )}
         <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white print:hidden">
           <div className="flex h-11 items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-2">

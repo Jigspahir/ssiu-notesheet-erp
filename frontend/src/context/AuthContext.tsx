@@ -35,6 +35,7 @@ interface AuthContextValue {
       onRetrying?: (attempt: number, maxRetries: number) => void;
     },
   ) => Promise<AuthenticatedUser>;
+  loginWithToken: (token: string) => Promise<AuthenticatedUser>;
   logout: () => void;
 }
 
@@ -179,6 +180,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [clearSessionState],
   );
 
+  const loginWithToken = useCallback(
+    async (token: string): Promise<AuthenticatedUser> => {
+      const trimmed = token.trim();
+      if (!trimmed || isJwtExpiredOrMalformed(trimmed)) {
+        throw new Error('Impersonation session token is invalid or expired.');
+      }
+      clearSessionState(null);
+      setStoredToken(trimmed);
+      try {
+        const res = await apiRequest<{
+          user: AuthenticatedUser;
+          scope: TenantScope;
+        }>('/auth/me');
+        setUser(res.user);
+        setScope(res.scope);
+        setSessionNotice(null);
+        return res.user;
+      } catch (err) {
+        clearSessionState(null);
+        throw err;
+      }
+    },
+    [clearSessionState],
+  );
+
   const logout = useCallback(() => {
     clearSessionState(null);
   }, [clearSessionState]);
@@ -196,9 +222,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionNotice,
       clearSessionNotice,
       login,
+      loginWithToken,
       logout,
     }),
-    [user, scope, isLoading, sessionNotice, clearSessionNotice, login, logout],
+    [
+      user,
+      scope,
+      isLoading,
+      sessionNotice,
+      clearSessionNotice,
+      login,
+      loginWithToken,
+      logout,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

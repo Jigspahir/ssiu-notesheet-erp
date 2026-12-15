@@ -2,6 +2,7 @@ import {
   BadRequestException,
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -45,12 +46,19 @@ export class TenantGuard implements CanActivate {
       where: { slug },
     });
 
-    if (!university || !university.isActive) {
+    if (!university) {
       if (skipTenant) {
         return true;
       }
-      throw new NotFoundException(
-        `University portal '${slug}' was not found or is inactive`,
+      throw new NotFoundException(`University portal '${slug}' was not found`);
+    }
+
+    if (!university.isActive) {
+      if (skipTenant) {
+        return true;
+      }
+      throw new ForbiddenException(
+        `University portal '${university.name}' (${university.slug}) is currently suspended. Please contact platform administration.`,
       );
     }
 
@@ -62,6 +70,7 @@ export class TenantGuard implements CanActivate {
       shortName: university.shortName,
       logoUrl: university.logoUrl,
       tagline: university.tagline,
+      allowSelfPasswordChange: Boolean(university.allowSelfPasswordChange ?? true),
       isActive: university.isActive,
     };
     request.tenant = tenant;

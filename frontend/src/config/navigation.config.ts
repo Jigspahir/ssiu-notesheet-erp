@@ -178,6 +178,21 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         keywords: ['universities', 'saas', 'tenants', 'subdomains', 'onboarding'],
         allowedRoles: ['SUPER_ADMIN'],
       },
+      {
+        id: 'platform-security-logs',
+        label: 'Password & Security Logs',
+        to: '/admin/security-logs',
+        icon: ShieldCheck,
+        keywords: [
+          'security',
+          'password',
+          'audit',
+          'impersonation',
+          'resets',
+          'logs',
+        ],
+        allowedRoles: ['SUPER_ADMIN'],
+      },
     ],
   },
 ] as const;

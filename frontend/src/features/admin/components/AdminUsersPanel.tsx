@@ -1,10 +1,12 @@
 import {
   Check,
+  CheckCircle2,
   ClipboardList,
   Copy,
   Download,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   KeyRound,
   Loader2,
   Pencil,
@@ -13,6 +15,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Upload,
   UserCheck,
   UserX,
 } from 'lucide-react';
@@ -36,6 +39,7 @@ import {
 } from '../../../shared/components';
 import type {
   AccessScope,
+  CredentialCsvRow,
   UserModulePermissions,
 } from '../../../types/notesheet.types';
 import { formatDateTime } from '../../../utils/formatters';
@@ -59,7 +63,9 @@ import {
   type AdminProfileChangeRequestStatus,
   type AdminRoleOption,
   type AdminUser,
+  type BulkUserImportSummary,
 } from '../api/admin.api';
+import { CredentialsReadyBanner } from './CredentialsReadyBanner';
 
 interface AdminUsersPanelProps {
   onMutated?: () => void;
@@ -332,6 +338,19 @@ export function AdminUsersPanel({
   const [showResetPw, setShowResetPw] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [credentialsBanner, setCredentialsBanner] = useState<CredentialCsvRow[]>(
+    [],
+  );
+
+  // Bulk user import/create modal state
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkCsvFile, setBulkCsvFile] = useState<File | null>(null);
+  const [bulkQuickText, setBulkQuickText] = useState('');
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkUserImportSummary | null>(
+    null,
+  );
   const hydratedOverviewRef = useRef(false);
   const formErrorRef = useRef<HTMLDivElement | null>(null);
 
@@ -680,8 +699,14 @@ export function AdminUsersPanel({
     }
 
     const selectedRole = roles.find((r) => String(r.id) === userForm.roleId);
-    if (userForm.mode === 'create' && userForm.password.length < 8) {
-      setFormError('Temporary password must be at least 8 characters.');
+    if (
+      userForm.mode === 'create' &&
+      userForm.password.trim() &&
+      userForm.password.trim().length < 8
+    ) {
+      setFormError(
+        'Temporary password must be at least 8 characters when provided.',
+      );
       return;
     }
     if (
@@ -726,10 +751,13 @@ export function AdminUsersPanel({
       const officeId = userForm.officeId ? Number(userForm.officeId) : null;
 
       if (userForm.mode === 'create') {
+        const shouldAuto =
+          userForm.passwordMode === 'auto' || !userForm.password.trim();
         const created = await adminApi.createUser({
           fullName: userForm.fullName.trim(),
           email: userForm.email.trim(),
-          password: userForm.password,
+          password: userForm.password.trim() || undefined,
+          autoGeneratePassword: shouldAuto,
           roleId: Number(userForm.roleId),
           instituteId,
           departmentId,
@@ -749,6 +777,9 @@ export function AdminUsersPanel({
           canViewPriorHistory: userForm.canViewPriorHistory,
           canRouteDirectRegistrar: userForm.canRouteDirectRegistrar,
         });
+        if (created.credential) {
+          setCredentialsBanner([created.credential]);
+        }
         setNotice(`Created user ${created.fullName} (${created.email}).`);
       } else if (userForm.userId) {
         const unitOrScopeChanged = Boolean(
@@ -805,15 +836,23 @@ export function AdminUsersPanel({
     e.preventDefault();
     if (!resetTarget) return;
     setResetError(null);
-    if (resetPasswordValue.length < 8) {
-      setResetError('New password must be at least 8 characters.');
+    if (resetPasswordValue.trim() && resetPasswordValue.trim().length < 8) {
+      setResetError(
+        'New password must be at least 8 characters when entered manually.',
+      );
       return;
     }
     setResetting(true);
     try {
-      await adminApi.updateUser(resetTarget.id, {
-        password: resetPasswordValue,
+      const shouldAuto =
+        resetPasswordMode === 'auto' || !resetPasswordValue.trim();
+      const updated = await adminApi.updateUser(resetTarget.id, {
+        password: resetPasswordValue.trim() || undefined,
+        autoGeneratePassword: shouldAuto,
       });
+      if (updated.credential) {
+        setCredentialsBanner([updated.credential]);
+      }
       setNotice(`Password reset cleanly for ${resetTarget.email}.`);
       setResetTarget(null);
       setResetPasswordValue('');
@@ -824,6 +863,59 @@ export function AdminUsersPanel({
       );
     } finally {
       setResetting(false);
+    }
+  };
+
+  const handleRunBulkUsers = async () => {
+    setBulkError(null);
+    setBulkResult(null);
+    if (!bulkCsvFile && !bulkQuickText.trim()) {
+      setBulkError(
+        'Select a CSV file or paste user rows (Full Name, Email, RoleCode, DeptCode).',
+      );
+      return;
+    }
+    setBulkSubmitting(true);
+    try {
+      const summary = bulkCsvFile
+        ? await adminApi.bulkImportUsersCsv(bulkCsvFile)
+        : await adminApi.bulkCreateUsersRows(
+            bulkQuickText
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => {
+                const [
+                  fullName,
+                  email,
+                  roleCode,
+                  departmentCode,
+                  employeeCode,
+                ] = line.split(',').map((c) => c.trim());
+                return {
+                  fullName: fullName || '',
+                  email: email || '',
+                  roleCode: roleCode || 'FACULTY',
+                  departmentCode: departmentCode || undefined,
+                  employeeCode: employeeCode || undefined,
+                };
+              }),
+          );
+      setBulkResult(summary);
+      if (summary.createdCredentials.length > 0) {
+        setCredentialsBanner(summary.createdCredentials);
+        setNotice(
+          `Created ${summary.createdCount} user(s) with generated temporary passwords.`,
+        );
+        await loadUsers();
+        onMutated?.();
+      }
+    } catch (err) {
+      setBulkError(
+        err instanceof Error ? err.message : 'Bulk user creation failed',
+      );
+    } finally {
+      setBulkSubmitting(false);
     }
   };
 
@@ -1250,6 +1342,20 @@ export function AdminUsersPanel({
           </button>
           <button
             type="button"
+            onClick={() => {
+              setBulkCsvFile(null);
+              setBulkQuickText('');
+              setBulkError(null);
+              setBulkResult(null);
+              setBulkOpen(true);
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            Bulk Create / CSV
+          </button>
+          <button
+            type="button"
             onClick={openCreateModal}
             className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-3 text-xs font-semibold whitespace-nowrap text-white shadow-2xs hover:bg-blue-700"
           >
@@ -1419,6 +1525,11 @@ export function AdminUsersPanel({
           {notice}
         </div>
       )}
+      <CredentialsReadyBanner
+        credentials={credentialsBanner}
+        filenamePrefix="university_staff_credentials"
+        onDismiss={() => setCredentialsBanner([])}
+      />
 
       <DataGrid
         compact
@@ -1656,8 +1767,7 @@ export function AdminUsersPanel({
           {/* Temporary Password (Create Mode) */}
           {userForm.mode === 'create' && (
             <PasswordGeneratorField
-              label="Temporary Password (min 8 chars)"
-              required
+              label="Temporary Password (leave blank to auto-generate strong password)"
               mode={userForm.passwordMode}
               onModeChange={(mode) =>
                 setUserForm((p) => ({ ...p, passwordMode: mode }))
@@ -2288,8 +2398,7 @@ export function AdminUsersPanel({
           )}
 
           <PasswordGeneratorField
-            label="New Password (minimum 8 characters)"
-            required
+            label="New Password (leave blank to auto-generate strong password)"
             mode={resetPasswordMode}
             onModeChange={setResetPasswordMode}
             value={resetPasswordValue}
@@ -2298,6 +2407,137 @@ export function AdminUsersPanel({
             onToggleVisible={() => setShowResetPw((v) => !v)}
           />
         </form>
+      </Modal>
+
+      {/* Bulk Staff Users Import / Create Modal */}
+      <Modal
+        open={bulkOpen}
+        onClose={() => !bulkSubmitting && setBulkOpen(false)}
+        title="Bulk Create / Import Staff Users"
+        subtitle="Passwords left blank are automatically generated using strong 12-character temporary passwords for instant CSV export."
+        maxWidthClass="max-w-2xl"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={bulkSubmitting}
+              onClick={() => setBulkOpen(false)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={bulkSubmitting}
+              onClick={() => void handleRunBulkUsers()}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {bulkSubmitting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              {bulkSubmitting ? 'Creating Users...' : 'Create Bulk Users'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+            <div>
+              <p className="font-semibold text-slate-800">
+                CSV Columns (password optional — auto-generated if empty):
+              </p>
+              <p className="mt-0.5 font-mono text-[10.5px] text-slate-600">
+                full_name, email, role_code, employee_code, institute_code, department_code, office_code, designation, phone, password
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void adminApi.downloadUsersTemplate()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Sample CSV
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Option A: Upload CSV File
+              </label>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => {
+                  setBulkCsvFile(e.target.files?.[0] ?? null);
+                  setBulkError(null);
+                }}
+                className="block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Option B: Paste Lines (Name, Email, RoleCode, DeptCode)
+              </label>
+              <textarea
+                rows={3}
+                value={bulkQuickText}
+                onChange={(e) => {
+                  setBulkQuickText(e.target.value);
+                  setBulkError(null);
+                }}
+                placeholder="Dr. A. Patel, a.patel@swarrnim.edu.in, FACULTY, CSE&#10;Prof. R. Shah, r.shah@swarrnim.edu.in, HOD, CSE"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+          </div>
+
+          {bulkError && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 font-medium text-rose-700">
+              {bulkError}
+            </div>
+          )}
+
+          {bulkResult && (
+            <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <span className="font-bold text-slate-900">
+                  Summary ({bulkResult.totalRows} rows):
+                </span>
+                <Badge tone="emerald" size="xs" rounded="md">
+                  Created: {bulkResult.createdCount}
+                </Badge>
+                <Badge tone="amber" size="xs" rounded="md">
+                  Skipped: {bulkResult.skippedCount}
+                </Badge>
+                <Badge tone="rose" size="xs" rounded="md">
+                  Errors: {bulkResult.errorCount}
+                </Badge>
+              </div>
+
+              {bulkResult.createdCredentials.length > 0 && (
+                <CredentialsReadyBanner
+                  credentials={bulkResult.createdCredentials}
+                  filenamePrefix="staff_bulk_credentials"
+                />
+              )}
+
+              {bulkResult.errors.length > 0 && (
+                <ul className="list-disc pl-4 text-[11px] text-rose-700">
+                  {bulkResult.errors.slice(0, 6).map((err, i) => (
+                    <li key={i}>
+                      Row {err.rowNumber} ({err.email}): {err.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );

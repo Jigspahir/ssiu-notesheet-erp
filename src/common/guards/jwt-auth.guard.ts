@@ -71,10 +71,15 @@ export class JwtAuthGuard implements CanActivate {
       !user.isActive ||
       !user.role ||
       !user.university ||
-      !user.university.isActive ||
       payload.universityId !== user.universityId
     ) {
       throw new UnauthorizedException('User account is inactive or unavailable');
+    }
+
+    if (!user.university.isActive) {
+      throw new UnauthorizedException(
+        `University portal '${user.university.name}' is currently suspended. Please contact platform administration.`,
+      );
     }
 
     const isPlatformSuperAdmin = user.role.code === RoleCode.SUPER_ADMIN;
@@ -101,7 +106,13 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
-    request.user = toAuthenticatedUser(user);
+    const authUser = toAuthenticatedUser(user);
+    if (payload.impersonatedBy) {
+      authUser.impersonatedBy = Number(payload.impersonatedBy);
+      authUser.impersonatedByEmail = payload.impersonatedByEmail ?? null;
+      authUser.impersonatedByName = payload.impersonatedByName ?? null;
+    }
+    request.user = authUser;
     return true;
   }
 

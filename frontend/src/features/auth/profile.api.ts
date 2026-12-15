@@ -136,4 +136,14 @@ export const profileApi = {
       },
     );
   },
+
+  changeOwnPassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ ok: true; message: string }> {
+    return apiRequest<{ ok: true; message: string }>('/auth/change-password', {
+      method: 'POST',
+      body: payload,
+    });
+  },
 };

@@ -30,6 +30,9 @@ export class University extends BaseTimestampEntity {
   @Column({ type: 'text', nullable: true })
   address: string | null;
 
+  @Column({ name: 'allow_self_password_change', type: 'boolean', default: true })
+  allowSelfPasswordChange: boolean;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 }

@@ -1,4 +1,10 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
@@ -15,7 +21,7 @@ import {
 import { resolveTenantScope, toAuthenticatedUser } from '../../common/utils';
 import { AuditService } from '../audit-logs';
 import { User } from '../core/entities';
-import { LoginDto } from './dto/login.dto';
+import { ChangeOwnPasswordDto, LoginDto } from './dto/login.dto';
 
 export interface LoginResult {
   accessToken: string;
@@ -179,8 +185,15 @@ export class AuthService {
         'Account is deactivated. Please contact administration.',
       );
     }
-    if (!user.university?.isActive || !user.role) {
-      throw new UnauthorizedException('Account or university is inactive');
+    if (!user.role) {
+      throw new UnauthorizedException('Account role is unavailable');
+    }
+    if (!user.university || !user.university.isActive) {
+      throw new UnauthorizedException(
+        user.university
+          ? `University portal '${user.university.name}' is currently suspended. Please contact platform administration.`
+          : 'Assigned university portal is unavailable',
+      );
     }
 
     if (!user.passwordHash) {
@@ -193,5 +206,97 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  async changeOwnPassword(
+    actor: AuthenticatedUser,
+    dto: ChangeOwnPasswordDto,
+    meta?: RequestMeta,
+    tenant?: TenantContext,
+  ): Promise<{ ok: true; message: string }> {
+    const user = await this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.role', 'role')
+      .leftJoinAndSelect('user.university', 'university')
+      .addSelect('user.passwordHash')
+      .where('user.id = :userId', { userId: actor.userId })
+      .getOne();
+
+    if (!user || !user.isActive || !user.role || !user.university) {
+      throw new NotFoundException('Active user account was not found');
+    }
+
+    const isSuperAdmin = user.role.code === RoleCode.SUPER_ADMIN;
+    const allowSelf = Boolean(
+      tenant?.allowSelfPasswordChange ??
+        user.university.allowSelfPasswordChange ??
+        true,
+    );
+    if (!isSuperAdmin && !allowSelf) {
+      throw new ForbiddenException(
+        'Self-service password changes are disabled by your university security policy. Please contact your University Administrator or Platform Super Admin to reset your password.',
+      );
+    }
+
+    if (actor.impersonatedBy) {
+      throw new ForbiddenException(
+        'Cannot change the target admin password inside an impersonated Super Admin session. Use Password Reset from the Super Admin console instead.',
+      );
+    }
+
+    if (!user.passwordHash) {
+      throw new BadRequestException('Account password is not initialized');
+    }
+
+    const currentMatches = await bcrypt.compare(
+      dto.currentPassword,
+      user.passwordHash,
+    );
+    if (!currentMatches) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    const trimmedNew = dto.newPassword;
+    if (trimmedNew.trim().length < 8) {
+      throw new BadRequestException(
+        'New password must contain at least 8 non-whitespace characters',
+      );
+    }
+
+    const sameAsOld = await bcrypt.compare(trimmedNew, user.passwordHash);
+    if (sameAsOld) {
+      throw new BadRequestException(
+        'New password must be different from your current password',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(trimmedNew, 10);
+    await this.userRepository.update({ id: user.id }, { passwordHash });
+
+    await this.auditService.log({
+      universityId: user.universityId,
+      userId: user.id,
+      action: AuditAction.UPDATE,
+      tableName: TABLE_NAMES.USERS,
+      recordId: user.id,
+      newValues: {
+        event: 'PASSWORD_SELF_CHANGED',
+        actionType: 'SELF_CHANGE',
+        targetUserId: user.id,
+        targetUserName: user.fullName,
+        targetUserEmail: user.email,
+        targetRoleCode: user.role.code,
+        changedByUserId: user.id,
+        changedByName: user.fullName,
+        changedByRole: user.role.code,
+      },
+      ipAddress: meta?.ipAddress ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+
+    return {
+      ok: true,
+      message: 'Your password has been updated securely.',
+    };
   }
 }

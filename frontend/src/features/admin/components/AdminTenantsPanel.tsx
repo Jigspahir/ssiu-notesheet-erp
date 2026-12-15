@@ -1,22 +1,51 @@
 import {
   Building2,
+  CheckCircle2,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
   Globe2,
+  KeyRound,
   Loader2,
+  Lock,
+  LogIn,
+  PauseCircle,
+  PlayCircle,
   Plus,
   RefreshCw,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  UserPlus,
+  Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
 import { TenantLogo } from '../../../components/TenantLogo';
 import { useTenant } from '../../../context/TenantContext';
 import { Badge, Modal } from '../../../shared/components';
 import type {
+  BulkCreateTenantUsersResponse,
+  CredentialCsvRow,
   SuperAdminTenantItem,
+  SuperAdminTenantUserItem,
+  SuperAdminTenantUsersResponse,
   TenantDomainProvisioningResult,
+  TenantRolesAndUnitsResponse,
 } from '../../../types/notesheet.types';
-import { buildTenantPortalUrl } from '../../../utils/tenant';
+import {
+  buildTenantImpersonateUrl,
+  buildTenantPortalUrl,
+} from '../../../utils/tenant';
 import { adminApi } from '../api/admin.api';
+import { CredentialsReadyBanner } from './CredentialsReadyBanner';
 
 interface TenantFormState {
   mode: 'create' | 'edit';
@@ -29,6 +58,7 @@ interface TenantFormState {
   logoUrl: string;
   domain: string;
   address: string;
+  allowSelfPasswordChange: boolean;
   isActive: boolean;
   adminFullName: string;
   adminEmail: string;
@@ -80,6 +110,7 @@ function createInitialForm(): TenantFormState {
     logoUrl: '',
     domain: '',
     address: '',
+    allowSelfPasswordChange: true,
     isActive: true,
     adminFullName: '',
     adminEmail: '',
@@ -125,6 +156,67 @@ export function AdminTenantsPanel({
   const [saving, setSaving] = useState(false);
   const [retryingId, setRetryingId] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [usersModalTenant, setUsersModalTenant] =
+    useState<SuperAdminTenantItem | null>(null);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [usersResponse, setUsersResponse] =
+    useState<SuperAdminTenantUsersResponse | null>(null);
+  const [userSearch, setUserSearch] = useState('');
+
+  const [resetTargetUser, setResetTargetUser] =
+    useState<SuperAdminTenantUserItem | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resetSaving, setResetSaving] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
+
+  const [statusConfirmTenant, setStatusConfirmTenant] =
+    useState<SuperAdminTenantItem | null>(null);
+  const [statusNextActive, setStatusNextActive] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+
+  const [panelCredentials, setPanelCredentials] = useState<CredentialCsvRow[]>(
+    [],
+  );
+  const [impersonatingId, setImpersonatingId] = useState<number | null>(null);
+  const [impersonationFallbackUrl, setImpersonationFallbackUrl] = useState<
+    string | null
+  >(null);
+  const [togglingPolicyId, setTogglingPolicyId] = useState<number | null>(null);
+
+  const [directoryCredentials, setDirectoryCredentials] = useState<
+    CredentialCsvRow[]
+  >([]);
+  const [directoryMode, setDirectoryMode] = useState<
+    'list' | 'create' | 'bulk'
+  >('list');
+  const [rolesAndUnits, setRolesAndUnits] =
+    useState<TenantRolesAndUnitsResponse | null>(null);
+  const [createUserForm, setCreateUserForm] = useState({
+    fullName: '',
+    email: '',
+    roleId: '',
+    departmentId: '',
+    employeeCode: '',
+    designation: '',
+    password: '',
+    autoGeneratePassword: true,
+  });
+  const [creatingTenantUser, setCreatingTenantUser] = useState(false);
+  const [createTenantUserError, setCreateTenantUserError] = useState<
+    string | null
+  >(null);
+
+  const [bulkCsvFile, setBulkCsvFile] = useState<File | null>(null);
+  const [bulkQuickText, setBulkQuickText] = useState('');
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkResult, setBulkResult] =
+    useState<BulkCreateTenantUsersResponse | null>(null);
 
   useEffect(() => {
     if (!managedByOverview) return;
@@ -194,6 +286,7 @@ export function AdminTenantsPanel({
       logoUrl: t.logoUrl ?? '',
       domain: t.domain ?? '',
       address: t.address ?? '',
+      allowSelfPasswordChange: t.allowSelfPasswordChange ?? true,
       isActive: t.isActive,
       adminFullName: '',
       adminEmail: '',
@@ -246,6 +339,380 @@ export function AdminTenantsPanel({
       setRetryingId(null);
     }
   };
+
+  const openUsersDirectory = async (tenantItem: SuperAdminTenantItem) => {
+    setUsersModalTenant(tenantItem);
+    setUsersLoading(true);
+    setUsersError(null);
+    setUsersResponse(null);
+    setUserSearch('');
+    setResetTargetUser(null);
+    setResetPasswordValue('');
+    setShowResetPassword(false);
+    setResetError(null);
+    setResetSuccess(null);
+    setDirectoryCredentials([]);
+    setDirectoryMode('list');
+    setRolesAndUnits(null);
+    setCreateTenantUserError(null);
+    setBulkError(null);
+    setBulkResult(null);
+    setBulkCsvFile(null);
+    setBulkQuickText('');
+    try {
+      const [res, lookups] = await Promise.all([
+        adminApi.listTenantUsers(tenantItem.id),
+        adminApi.getTenantRolesAndUnits(tenantItem.id),
+      ]);
+      setUsersResponse(res);
+      setRolesAndUnits(lookups);
+      const defaultRole =
+        lookups.roles.find((r) => r.code === 'FACULTY') ?? lookups.roles[0];
+      setCreateUserForm({
+        fullName: '',
+        email: '',
+        roleId: defaultRole ? String(defaultRole.id) : '',
+        departmentId: '',
+        employeeCode: '',
+        designation: '',
+        password: '',
+        autoGeneratePassword: true,
+      });
+    } catch (err) {
+      setUsersError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to load university user directory',
+      );
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  const handleCreateTenantUser = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!usersModalTenant) return;
+    setCreateTenantUserError(null);
+    if (!createUserForm.fullName.trim() || !createUserForm.email.trim()) {
+      setCreateTenantUserError('Full name and email are required.');
+      return;
+    }
+    if (
+      !createUserForm.autoGeneratePassword &&
+      createUserForm.password.trim().length < 8
+    ) {
+      setCreateTenantUserError(
+        'Password must be at least 8 characters when auto-generate is off.',
+      );
+      return;
+    }
+
+    setCreatingTenantUser(true);
+    try {
+      const selectedDept = rolesAndUnits?.orgUnits.find(
+        (u) => String(u.id) === createUserForm.departmentId,
+      );
+      const res = await adminApi.createTenantUser(usersModalTenant.id, {
+        fullName: createUserForm.fullName.trim(),
+        email: createUserForm.email.trim().toLowerCase(),
+        roleId: createUserForm.roleId
+          ? Number(createUserForm.roleId)
+          : undefined,
+        instituteId:
+          selectedDept?.type === 'INSTITUTE'
+            ? selectedDept.id
+            : selectedDept?.parentId ?? null,
+        departmentId:
+          selectedDept?.type === 'DEPARTMENT' ? selectedDept.id : null,
+        officeId:
+          selectedDept &&
+          (selectedDept.type === 'OFFICE' || selectedDept.type === 'BRANCH')
+            ? selectedDept.id
+            : null,
+        employeeCode: createUserForm.employeeCode.trim() || null,
+        designation: createUserForm.designation.trim() || null,
+        password: createUserForm.autoGeneratePassword
+          ? undefined
+          : createUserForm.password,
+        autoGeneratePassword: createUserForm.autoGeneratePassword,
+      });
+      setUsersResponse((prev) =>
+        prev
+          ? {
+              ...prev,
+              totalCount: prev.totalCount + 1,
+              activeCount: prev.activeCount + (res.user.isActive ? 1 : 0),
+              users: [res.user, ...prev.users],
+            }
+          : prev,
+      );
+      setDirectoryCredentials([res.credential]);
+      setResetSuccess(
+        `Created ${res.user.fullName} (${res.user.email}) with a generated temporary password.`,
+      );
+      setDirectoryMode('list');
+      setCreateUserForm((p) => ({
+        ...p,
+        fullName: '',
+        email: '',
+        employeeCode: '',
+        designation: '',
+        password: '',
+      }));
+      onMutated?.();
+    } catch (err) {
+      setCreateTenantUserError(
+        err instanceof Error ? err.message : 'Unable to create university user',
+      );
+    } finally {
+      setCreatingTenantUser(false);
+    }
+  };
+
+  const handleBulkTenantUsers = async () => {
+    if (!usersModalTenant) return;
+    setBulkError(null);
+    setBulkResult(null);
+
+    if (!bulkCsvFile && !bulkQuickText.trim()) {
+      setBulkError(
+        'Upload a CSV file or paste user lines (Full Name, Email, RoleCode, DeptCode).',
+      );
+      return;
+    }
+
+    setBulkSubmitting(true);
+    try {
+      let summary: BulkCreateTenantUsersResponse;
+      if (bulkCsvFile) {
+        summary = await adminApi.bulkImportTenantUsersCsv(
+          usersModalTenant.id,
+          bulkCsvFile,
+        );
+      } else {
+        const parsedRows = bulkQuickText
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line) => {
+            const [fullName, email, roleCode, departmentCode, employeeCode] =
+              line.split(',').map((c) => c.trim());
+            return {
+              fullName: fullName || '',
+              email: email || '',
+              roleCode: roleCode || 'FACULTY',
+              departmentCode: departmentCode || null,
+              employeeCode: employeeCode || null,
+              autoGeneratePassword: true,
+            };
+          });
+        summary = await adminApi.bulkCreateTenantUsers(
+          usersModalTenant.id,
+          parsedRows,
+        );
+      }
+      setBulkResult(summary);
+      if (summary.createdCredentials.length > 0) {
+        setDirectoryCredentials(summary.createdCredentials);
+        const refreshed = await adminApi.listTenantUsers(usersModalTenant.id);
+        setUsersResponse(refreshed);
+        onMutated?.();
+      }
+    } catch (err) {
+      setBulkError(
+        err instanceof Error ? err.message : 'Bulk user creation failed',
+      );
+    } finally {
+      setBulkSubmitting(false);
+    }
+  };
+
+  const handleLoginAsAdmin = async (tenantItem: SuperAdminTenantItem) => {
+    setImpersonatingId(tenantItem.id);
+    setError(null);
+    setImpersonationFallbackUrl(null);
+    const popup = window.open('', '_blank');
+    try {
+      const res = await adminApi.impersonateTenantAdmin(tenantItem.id);
+      const launchUrl = buildTenantImpersonateUrl(
+        res.tenantSlug,
+        res.accessToken,
+      );
+      if (popup && !popup.closed) {
+        popup.opener = null;
+        popup.location.href = launchUrl;
+      } else {
+        setImpersonationFallbackUrl(launchUrl);
+      }
+      setNoticeTone('emerald');
+      setNotice(
+        `Super Admin impersonation session issued (30m) for ${res.universityName} (${res.targetAdmin.email}).`,
+      );
+    } catch (err) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to launch University Admin session',
+      );
+    } finally {
+      setImpersonatingId(null);
+    }
+  };
+
+  const handleToggleSelfPasswordPolicy = async (
+    tenantItem: SuperAdminTenantItem,
+  ) => {
+    setTogglingPolicyId(tenantItem.id);
+    setError(null);
+    setNotice(null);
+    const nextAllowed = !(tenantItem.allowSelfPasswordChange ?? true);
+    try {
+      const updated = await adminApi.updateTenantPasswordPolicy(
+        tenantItem.id,
+        nextAllowed,
+      );
+      setTenants((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      if (activeTenant?.id === updated.id) {
+        await refreshTenant();
+      }
+      onMutated?.();
+      setNoticeTone(nextAllowed ? 'emerald' : 'amber');
+      setNotice(
+        `Self-service password change is now ${nextAllowed ? 'ENABLED' : 'DISABLED (Admin Reset Only)'} for ${updated.name}.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update password change policy',
+      );
+    } finally {
+      setTogglingPolicyId(null);
+    }
+  };
+
+  const handleOpenResetPassword = (u: SuperAdminTenantUserItem) => {
+    setResetTargetUser(u);
+    setResetPasswordValue('');
+    setShowResetPassword(true);
+    setResetError(null);
+    setResetSuccess(null);
+  };
+
+  const handleGeneratePassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$';
+    let out = '';
+    for (let i = 0; i < 12; i += 1) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setResetPasswordValue(out);
+    setShowResetPassword(true);
+    setResetError(null);
+  };
+
+  const handleSubmitResetPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!usersModalTenant || !resetTargetUser) return;
+    if (resetPasswordValue.trim().length < 8) {
+      setResetError('New password must contain at least 8 non-space characters.');
+      return;
+    }
+
+    setResetSaving(true);
+    setResetError(null);
+    setResetSuccess(null);
+    try {
+      const res = await adminApi.resetTenantUserPassword(
+        usersModalTenant.id,
+        resetTargetUser.id,
+        resetPasswordValue,
+      );
+      setResetSuccess(res.message);
+      setDirectoryCredentials([res.credential]);
+      setResetTargetUser(null);
+      setResetPasswordValue('');
+    } catch (err) {
+      setResetError(
+        err instanceof Error ? err.message : 'Unable to reset user password',
+      );
+    } finally {
+      setResetSaving(false);
+    }
+  };
+
+  const openStatusConfirmation = (tenantItem: SuperAdminTenantItem) => {
+    setStatusConfirmTenant(tenantItem);
+    setStatusNextActive(!tenantItem.isActive);
+    setStatusError(null);
+  };
+
+  const handleConfirmStatusToggle = async () => {
+    if (!statusConfirmTenant) return;
+    setStatusSaving(true);
+    setStatusError(null);
+    setNotice(null);
+    try {
+      const updated = await adminApi.updateTenantStatus(
+        statusConfirmTenant.id,
+        statusNextActive,
+      );
+      setTenants((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      if (activeTenant && activeTenant.id === updated.id) {
+        await refreshTenant();
+      }
+      onMutated?.();
+      setNoticeTone(updated.isActive ? 'emerald' : 'amber');
+      setNotice(
+        updated.isActive
+          ? `Activated '${updated.name}' (${updated.slug}). Portal logins and API access are live.`
+          : `Suspended '${updated.name}' (${updated.slug}). User logins and portal access are paused while data remains preserved.`,
+      );
+      setStatusConfirmTenant(null);
+    } catch (err) {
+      setStatusError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update university portal status',
+      );
+    } finally {
+      setStatusSaving(false);
+    }
+  };
+
+  const filteredDirectoryUsers = useMemo(() => {
+    const list = usersResponse?.users ?? [];
+    const term = userSearch.trim().toLowerCase();
+    if (!term) return list;
+    return list.filter((u) => {
+      const orgText = [
+        u.institute?.code,
+        u.institute?.name,
+        u.department?.code,
+        u.department?.name,
+        u.office?.code,
+        u.office?.name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return (
+        u.fullName.toLowerCase().includes(term) ||
+        u.email.toLowerCase().includes(term) ||
+        (u.employeeCode ?? '').toLowerCase().includes(term) ||
+        (u.enrollmentNo ?? '').toLowerCase().includes(term) ||
+        (u.role?.name ?? '').toLowerCase().includes(term) ||
+        (u.role?.code ?? '').toLowerCase().includes(term) ||
+        orgText.includes(term)
+      );
+    });
+  }, [usersResponse, userSearch]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -330,7 +797,11 @@ export function AdminTenantsPanel({
           adminPassword: form.adminPassword,
           defaultDepartmentName: form.defaultDepartmentName.trim() || null,
           defaultDepartmentCode: form.defaultDepartmentCode.trim().toUpperCase() || null,
+          allowSelfPasswordChange: form.allowSelfPasswordChange,
         });
+        if (created.adminCredential) {
+          setPanelCredentials([created.adminCredential]);
+        }
         const prov = created.provisioning;
         if (!prov) {
           setNoticeTone('emerald');
@@ -353,6 +824,7 @@ export function AdminTenantsPanel({
           logoUrl: form.logoUrl.trim() || null,
           domain: form.domain.trim() || null,
           address: form.address.trim() || null,
+          allowSelfPasswordChange: form.allowSelfPasswordChange,
           isActive: form.isActive,
         });
         setNotice(`Updated university '${updated.name}' (${updated.slug}).`);
@@ -414,6 +886,29 @@ export function AdminTenantsPanel({
         </div>
       )}
 
+      {impersonationFallbackUrl && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-fuchsia-200 bg-fuchsia-50 px-3 py-2 text-xs text-fuchsia-950">
+          <span>
+            Popup blocked by browser. Click to open your scoped University Admin session:
+          </span>
+          <a
+            href={impersonationFallbackUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded bg-fuchsia-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-fuchsia-800"
+          >
+            <LogIn className="h-3 w-3" />
+            Open Admin Session
+          </a>
+        </div>
+      )}
+
+      <CredentialsReadyBanner
+        credentials={panelCredentials}
+        filenamePrefix="university_admin_credentials"
+        onDismiss={() => setPanelCredentials([])}
+      />
+
       {loading ? (
         <div className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-10 text-xs text-slate-500">
           <div className="flex items-center">
@@ -456,6 +951,22 @@ export function AdminTenantsPanel({
                         >
                           {t.isActive ? 'Active' : 'Inactive'}
                         </Badge>
+                        <button
+                          type="button"
+                          disabled={togglingPolicyId === t.id}
+                          onClick={() => void handleToggleSelfPasswordPolicy(t)}
+                          title="Click to toggle whether users in this university can change their own password"
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                            (t.allowSelfPasswordChange ?? true)
+                              ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                              : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          }`}
+                        >
+                          <Lock className="h-2.5 w-2.5" />
+                          {(t.allowSelfPasswordChange ?? true)
+                            ? 'Self PW: On'
+                            : 'Self PW: Off'}
+                        </button>
                       </div>
                       <p className="mt-0.5 text-[11px] text-slate-500">
                         Subdomain:{' '}
@@ -473,21 +984,59 @@ export function AdminTenantsPanel({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(t)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-fuchsia-200 hover:bg-fuchsia-50/60 hover:text-fuchsia-800"
-                  >
-                    <Edit3 className="h-3 w-3" />
-                    Edit
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={t.slug === 'ssiu'}
+                      onClick={() => openStatusConfirmation(t)}
+                      title={
+                        t.slug === 'ssiu'
+                          ? 'Primary root SSIU portal cannot be suspended'
+                          : t.isActive
+                            ? `Suspend ${t.name} portal`
+                            : `Activate ${t.name} portal`
+                      }
+                      className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                        t.isActive
+                          ? 'border-amber-200 bg-amber-50/70 text-amber-800 hover:border-amber-300 hover:bg-amber-100/70'
+                          : 'border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100/80'
+                      }`}
+                    >
+                      {t.isActive ? (
+                        <>
+                          <PauseCircle className="h-3 w-3" />
+                          Suspend
+                        </>
+                      ) : (
+                        <>
+                          <PlayCircle className="h-3 w-3" />
+                          Activate
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(t)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-fuchsia-200 hover:bg-fuchsia-50/60 hover:text-fuchsia-800"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      Edit
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-3 text-slate-600 tabular-nums">
-                    <span>
+                    <button
+                      type="button"
+                      onClick={() => void openUsersDirectory(t)}
+                      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-slate-700 transition hover:bg-violet-50 hover:text-violet-800"
+                      title={`View ${t.stats.usersCount} users in ${t.name}`}
+                    >
+                      <Users className="h-3 w-3 text-violet-600" />
                       <strong>{t.stats.usersCount}</strong> Users
-                    </span>
+                    </button>
                     <span>
                       <strong>{t.stats.departmentsCount}</strong> Org Units
                     </span>
@@ -496,7 +1045,35 @@ export function AdminTenantsPanel({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!t.isActive || impersonatingId === t.id}
+                      onClick={() => void handleLoginAsAdmin(t)}
+                      title={
+                        !t.isActive
+                          ? 'Activate this university portal before impersonating'
+                          : `Open ${t.slug}.erp.jaymurlidhargroup.co.in as University Admin`
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-fuchsia-300 bg-fuchsia-50 px-2 py-0.5 text-[10.5px] font-semibold text-fuchsia-900 transition hover:bg-fuchsia-100 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {impersonatingId === t.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <LogIn className="h-3 w-3" />
+                      )}
+                      {impersonatingId === t.id ? 'Opening...' : 'Login as Admin'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void openUsersDirectory(t)}
+                      className="inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50/60 px-2 py-0.5 text-[10.5px] font-semibold text-violet-800 transition hover:border-violet-300 hover:bg-violet-100/70"
+                    >
+                      <Users className="h-3 w-3" />
+                      Directory
+                    </button>
+
                     <button
                       type="button"
                       disabled={retryingId === t.id}
@@ -712,7 +1289,7 @@ export function AdminTenantsPanel({
             </div>
 
             {form.mode === 'edit' && (
-              <div className="flex items-end pb-1">
+              <div className="flex flex-wrap items-end gap-4 pb-1">
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
                   <input
                     type="checkbox"
@@ -724,6 +1301,40 @@ export function AdminTenantsPanel({
                     className="rounded border-slate-300"
                   />
                   <span>Portal Active</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.allowSelfPasswordChange}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        allowSelfPasswordChange: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-slate-300"
+                  />
+                  <span>Allow Users Self-Password Change</span>
+                </label>
+              </div>
+            )}
+
+            {form.mode === 'create' && (
+              <div className="flex items-end pb-1">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.allowSelfPasswordChange}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        allowSelfPasswordChange: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-slate-300"
+                  />
+                  <span>Allow Users Self-Password Change</span>
                 </label>
               </div>
             )}
@@ -810,6 +1421,630 @@ export function AdminTenantsPanel({
             </div>
           )}
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(usersModalTenant)}
+        onClose={() => !resetSaving && setUsersModalTenant(null)}
+        title={
+          usersModalTenant
+            ? `Users Directory — ${usersModalTenant.code}`
+            : 'Users Directory'
+        }
+        subtitle={
+          usersModalTenant
+            ? `${usersModalTenant.name} · ${
+                usersResponse
+                  ? `${usersResponse.totalCount} total users (${usersResponse.activeCount} active)`
+                  : `${usersModalTenant.stats.usersCount} registered users`
+              }`
+            : undefined
+        }
+        maxWidthClass="max-w-4xl"
+        footer={
+          <button
+            type="button"
+            disabled={resetSaving}
+            onClick={() => setUsersModalTenant(null)}
+            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Close
+          </button>
+        }
+      >
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDirectoryMode('list')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  directoryMode === 'list'
+                    ? 'bg-slate-900 text-white'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                Directory ({usersResponse?.totalCount ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDirectoryMode('create');
+                  setCreateTenantUserError(null);
+                }}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  directoryMode === 'create'
+                    ? 'bg-blue-700 text-white'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Add User
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDirectoryMode('bulk');
+                  setBulkError(null);
+                }}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  directoryMode === 'bulk'
+                    ? 'bg-fuchsia-700 text-white'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Bulk Import / Create
+              </button>
+            </div>
+          </div>
+
+          <CredentialsReadyBanner
+            credentials={directoryCredentials}
+            filenamePrefix={`${usersModalTenant?.slug ?? 'tenant'}_credentials`}
+            onDismiss={() => setDirectoryCredentials([])}
+          />
+
+          {resetSuccess && (
+            <div className="flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <span>{resetSuccess}</span>
+            </div>
+          )}
+
+          {directoryMode === 'create' && (
+            <form
+              onSubmit={(e) => void handleCreateTenantUser(e)}
+              className="space-y-2.5 rounded-lg border border-blue-200 bg-blue-50/40 p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <UserPlus className="h-3.5 w-3.5 text-blue-700" />
+                  Create User in {usersModalTenant?.code}
+                </p>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={createUserForm.autoGeneratePassword}
+                    onChange={(e) =>
+                      setCreateUserForm((p) => ({
+                        ...p,
+                        autoGeneratePassword: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-slate-300"
+                  />
+                  <Sparkles className="h-3 w-3 text-blue-600" />
+                  Auto-generate strong temporary password
+                </label>
+              </div>
+
+              {createTenantUserError && (
+                <div className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
+                  {createTenantUserError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={createUserForm.fullName}
+                    onChange={(e) =>
+                      setCreateUserForm((p) => ({ ...p, fullName: e.target.value }))
+                    }
+                    placeholder="e.g. Prof. Meera Shah"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Official Email *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={createUserForm.email}
+                    onChange={(e) =>
+                      setCreateUserForm((p) => ({
+                        ...p,
+                        email: e.target.value.toLowerCase(),
+                      }))
+                    }
+                    placeholder="user@university.edu.in"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Role *
+                  </label>
+                  <select
+                    required
+                    value={createUserForm.roleId}
+                    onChange={(e) =>
+                      setCreateUserForm((p) => ({ ...p, roleId: e.target.value }))
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">Select Role...</option>
+                    {rolesAndUnits?.roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({r.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Org Unit / Department
+                  </label>
+                  <select
+                    value={createUserForm.departmentId}
+                    onChange={(e) =>
+                      setCreateUserForm((p) => ({
+                        ...p,
+                        departmentId: e.target.value,
+                      }))
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">University-wide / None</option>
+                    {rolesAndUnits?.orgUnits.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        [{u.type}] {u.code} — {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Employee Code
+                  </label>
+                  <input
+                    type="text"
+                    value={createUserForm.employeeCode}
+                    onChange={(e) =>
+                      setCreateUserForm((p) => ({
+                        ...p,
+                        employeeCode: e.target.value,
+                      }))
+                    }
+                    placeholder="Optional"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                {!createUserForm.autoGeneratePassword && (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Temporary Password *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={8}
+                      value={createUserForm.password}
+                      onChange={(e) =>
+                        setCreateUserForm((p) => ({
+                          ...p,
+                          password: e.target.value,
+                        }))
+                      }
+                      placeholder="Minimum 8 chars"
+                      className={`${INPUT_CLASS} font-mono`}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDirectoryMode('list')}
+                  className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingTenantUser}
+                  className="inline-flex items-center gap-1 rounded bg-blue-700 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                  {creatingTenantUser && (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  )}
+                  {creatingTenantUser ? 'Creating...' : 'Create User'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {directoryMode === 'bulk' && (
+            <div className="space-y-2.5 rounded-lg border border-fuchsia-200 bg-fuchsia-50/30 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                <FileSpreadsheet className="h-3.5 w-3.5 text-fuchsia-700" />
+                Bulk Create / Import Users for {usersModalTenant?.code}
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Passwords left blank are automatically generated using a cryptographically strong 12-character temporary password and available immediately for CSV download.
+              </p>
+
+              {bulkError && (
+                <div className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
+                  {bulkError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Option A: Upload CSV File
+                  </label>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={(e) =>
+                      setBulkCsvFile(e.target.files?.[0] ?? null)
+                    }
+                    className="block w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                  />
+                  <p className="mt-1 text-[10.5px] text-slate-500">
+                    Headers: <code className="font-mono">full_name, email, role_code, department_code, employee_code, password</code>
+                  </p>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Option B: Paste Lines (Name, Email, RoleCode, DeptCode)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={bulkQuickText}
+                    onChange={(e) => setBulkQuickText(e.target.value)}
+                    placeholder="Dr. A. Patel, a.patel@uni.edu.in, FACULTY, CSE&#10;Prof. R. Shah, r.shah@uni.edu.in, HOD, CSE"
+                    className={`${INPUT_CLASS} font-mono`}
+                  />
+                </div>
+              </div>
+
+              {bulkResult && (
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-700">
+                  Created <strong>{bulkResult.createdCount}</strong> &middot; Skipped{' '}
+                  <strong>{bulkResult.skippedCount}</strong> &middot; Errors{' '}
+                  <strong>{bulkResult.errorCount}</strong>
+                  {bulkResult.errors.length > 0 && (
+                    <ul className="mt-1 list-disc pl-4 text-rose-700">
+                      {bulkResult.errors.slice(0, 5).map((err, i) => (
+                        <li key={i}>
+                          Row {err.rowNumber} ({err.email}): {err.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDirectoryMode('list')}
+                  className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Close Panel
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkSubmitting}
+                  onClick={() => void handleBulkTenantUsers()}
+                  className="inline-flex items-center gap-1 rounded bg-fuchsia-700 px-3 py-1 text-xs font-semibold text-white hover:bg-fuchsia-800 disabled:opacity-50"
+                >
+                  {bulkSubmitting && (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  )}
+                  {bulkSubmitting ? 'Creating Users...' : 'Create Bulk Users'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {resetTargetUser && (
+            <form
+              onSubmit={(e) => void handleSubmitResetPassword(e)}
+              className="rounded-lg border border-violet-200 bg-violet-50/50 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                    <KeyRound className="h-3.5 w-3.5 text-violet-700" />
+                    Reset Password for {resetTargetUser.fullName}
+                  </p>
+                  <p className="truncate text-[11px] text-slate-600">
+                    {resetTargetUser.email} &middot;{' '}
+                    {resetTargetUser.role?.name ?? 'User'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGeneratePassword}
+                  className="rounded border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 hover:bg-violet-50"
+                >
+                  Generate Strong Password
+                </button>
+              </div>
+
+              {resetError && (
+                <div className="mt-2 rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
+                  {resetError}
+                </div>
+              )}
+
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[220px] flex-1">
+                  <input
+                    type={showResetPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    value={resetPasswordValue}
+                    onChange={(e) => setResetPasswordValue(e.target.value)}
+                    placeholder="Enter new password (min 8 characters)"
+                    className={`${INPUT_CLASS} pr-8 font-mono`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPassword((prev) => !prev)}
+                    className="absolute inset-y-0 right-2 flex items-center text-slate-400 hover:text-slate-600"
+                    title={showResetPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showResetPassword ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={resetSaving}
+                  onClick={() => {
+                    setResetTargetUser(null);
+                    setResetPasswordValue('');
+                    setResetError(null);
+                  }}
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetSaving}
+                  className="inline-flex items-center gap-1 rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                  {resetSaving && <Loader2 className="h-3 w-3 animate-spin" />}
+                  {resetSaving ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search name, email, role, code, or org unit..."
+                className="w-full rounded-md border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/15 focus:outline-none"
+              />
+            </div>
+
+            {usersResponse && (
+              <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 tabular-nums">
+                <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
+                  Showing {filteredDirectoryUsers.length} / {usersResponse.totalCount}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {usersError && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {usersError}
+            </div>
+          )}
+
+          {usersLoading ? (
+            <div className="flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50/50 py-10 text-xs text-slate-500">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin text-fuchsia-600" />
+              Loading university users...
+            </div>
+          ) : filteredDirectoryUsers.length === 0 ? (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/40 py-8 text-center text-xs text-slate-500">
+              {usersResponse?.totalCount === 0
+                ? 'No users found in this university workspace.'
+                : 'No users match your search query.'}
+            </div>
+          ) : (
+            <div className="max-h-[48vh] overflow-auto rounded-lg border border-slate-200">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50 text-[10.5px] font-bold tracking-wide text-slate-500 uppercase">
+                  <tr>
+                    <th className="px-3 py-2">User</th>
+                    <th className="px-3 py-2">Role</th>
+                    <th className="px-3 py-2">Org Unit / Department</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filteredDirectoryUsers.map((u) => {
+                    const orgParts = [
+                      u.institute?.code ?? u.institute?.name,
+                      u.department?.name ?? u.department?.code,
+                      u.office?.name ?? u.office?.code,
+                    ].filter(Boolean);
+                    const idTag = u.employeeCode || u.enrollmentNo;
+                    const isSuperAdminRow = u.role?.code === 'SUPER_ADMIN';
+                    return (
+                      <tr key={u.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-slate-900">
+                            {u.fullName}
+                            {idTag && (
+                              <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                                {idTag}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {u.email}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge tone="purple" size="xs" rounded="md">
+                            {u.role?.name ?? 'User'}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-[11px] text-slate-600">
+                          {orgParts.length > 0 ? orgParts.join(' · ') : '—'}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            tone={u.isActive ? 'emerald' : 'rose'}
+                            size="xs"
+                            rounded="md"
+                          >
+                            {u.isActive ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            disabled={isSuperAdminRow}
+                            onClick={() => handleOpenResetPassword(u)}
+                            title={
+                              isSuperAdminRow
+                                ? 'Platform Super Admin password cannot be reset here'
+                                : `Reset password for ${u.fullName}`
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 hover:text-violet-800 disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            <KeyRound className="h-3 w-3" />
+                            Reset Password
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(statusConfirmTenant)}
+        onClose={() => !statusSaving && setStatusConfirmTenant(null)}
+        title={
+          statusNextActive
+            ? 'Activate University Portal'
+            : 'Suspend University Portal'
+        }
+        subtitle={
+          statusConfirmTenant
+            ? `${statusConfirmTenant.name} (${statusConfirmTenant.slug}.erp.jaymurlidhargroup.co.in)`
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={statusSaving}
+              onClick={() => setStatusConfirmTenant(null)}
+              className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={statusSaving}
+              onClick={() => void handleConfirmStatusToggle()}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-60 ${
+                statusNextActive
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-amber-600 hover:bg-amber-700'
+              }`}
+            >
+              {statusSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {statusSaving
+                ? statusNextActive
+                  ? 'Activating...'
+                  : 'Suspending...'
+                : statusNextActive
+                  ? 'Confirm Activate'
+                  : 'Confirm Suspend'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2.5 text-xs text-slate-700">
+          <div
+            className={`flex items-start gap-2 rounded-lg border p-3 ${
+              statusNextActive
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-amber-200 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="space-y-1">
+              <p className="font-semibold">
+                {statusNextActive
+                  ? 'Restore live university portal access?'
+                  : 'Pause portal logins and API access?'}
+              </p>
+              <p className="text-[11px] leading-relaxed opacity-90">
+                {statusNextActive
+                  ? 'Users belonging to this university will immediately be able to sign in and access their workspace again.'
+                  : 'All users under this university will be blocked from signing in or calling tenant APIs with a suspended-portal notice. Existing users, notesheets, and logs remain safely preserved in the database.'}
+              </p>
+            </div>
+          </div>
+
+          {statusError && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {statusError}
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );

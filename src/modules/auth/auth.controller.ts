@@ -14,7 +14,7 @@ import type {
 import { extractRequestMeta } from '../../common/utils';
 import { isPlatformMasterAdminHostFromRequest } from '../../common/utils/tenant-slug.util';
 import { AuthService, LoginResult } from './auth.service';
-import { LoginDto } from './dto/login.dto';
+import { ChangeOwnPasswordDto, LoginDto } from './dto/login.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -41,5 +41,20 @@ export class AuthController {
     @CurrentTenantScope() scope: TenantScope | undefined,
   ): { user: AuthenticatedUser; scope: TenantScope | undefined } {
     return { user, scope };
+  }
+
+  @Post('change-password')
+  changeOwnPassword(
+    @Body() dto: ChangeOwnPasswordDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+    @CurrentTenant() tenant?: TenantContext,
+  ): Promise<{ ok: true; message: string }> {
+    return this.authService.changeOwnPassword(
+      user,
+      dto,
+      extractRequestMeta(req),
+      tenant,
+    );
   }
 }

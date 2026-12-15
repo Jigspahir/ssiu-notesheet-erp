@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ScrollText,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Ticket,
   Users,
@@ -26,6 +27,7 @@ import { AdminStudentsPanel } from '../components/AdminStudentsPanel';
 import { AdminTenantsPanel } from '../components/AdminTenantsPanel';
 import { AdminTicketsPanel } from '../components/AdminTicketsPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
+import { SuperAdminSecurityLogsPanel } from '../components/SuperAdminSecurityLogsPanel';
 
 type AdminDashboardTab =
   | 'users'
@@ -34,7 +36,8 @@ type AdminDashboardTab =
   | 'logs'
   | 'reports'
   | 'settings'
-  | 'tenants';
+  | 'tenants'
+  | 'security-logs';
 
 interface AdminDashboardPageProps {
   initialTab?: AdminDashboardTab;
@@ -57,9 +60,16 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
   const [tenantsLoadError, setTenantsLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialTab === 'tenants' && isPlatformSuperAdmin) {
-      setActiveTab('tenants');
-    } else if (initialTab && initialTab !== 'tenants') {
+    if (
+      (initialTab === 'tenants' || initialTab === 'security-logs') &&
+      isPlatformSuperAdmin
+    ) {
+      setActiveTab(initialTab);
+    } else if (
+      initialTab &&
+      initialTab !== 'tenants' &&
+      initialTab !== 'security-logs'
+    ) {
       setActiveTab(initialTab);
     }
   }, [initialTab, isPlatformSuperAdmin]);
@@ -205,14 +215,45 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         </section>
 
         <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <AdminTenantsPanel
-            managedByOverview
-            initialTenants={tenants}
-            initialLoading={loadingOverview}
-            initialColdStartHint={coldStartHint}
-            initialError={tenantsLoadError}
-            onMutated={() => void loadOverview()}
-          />
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('tenants')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+                activeTab !== 'security-logs'
+                  ? 'bg-fuchsia-700 text-white shadow-2xs'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Globe2 className="h-3.5 w-3.5" />
+              Universities (SaaS)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('security-logs')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+                activeTab === 'security-logs'
+                  ? 'bg-fuchsia-700 text-white shadow-2xs'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Password &amp; Security Logs
+            </button>
+          </div>
+
+          {activeTab === 'security-logs' ? (
+            <SuperAdminSecurityLogsPanel tenants={tenants} />
+          ) : (
+            <AdminTenantsPanel
+              managedByOverview
+              initialTenants={tenants}
+              initialLoading={loadingOverview}
+              initialColdStartHint={coldStartHint}
+              initialError={tenantsLoadError}
+              onMutated={() => void loadOverview()}
+            />
+          )}
         </section>
       </div>
     );

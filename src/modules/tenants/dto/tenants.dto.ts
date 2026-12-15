@@ -1,14 +1,24 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsEmail,
+  IsEnum,
+  IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { AccessScope } from '../../../common/enums';
 import {
   normalizeTenantSlugInput,
   normalizeUniversityCodeInput,
@@ -123,6 +133,10 @@ export class CreateUniversityTenantDto {
   @IsString()
   @MaxLength(40)
   defaultDepartmentCode?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  allowSelfPasswordChange?: boolean;
 }
 
 export class UpdateUniversityTenantDto {
@@ -192,5 +206,194 @@ export class UpdateUniversityTenantDto {
 
   @IsOptional()
   @IsBoolean()
+  allowSelfPasswordChange?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
+}
+
+export class UpdateTenantPasswordPolicyDto {
+  @IsBoolean()
+  allowSelfPasswordChange: boolean;
+}
+
+export class UpdateTenantStatusDto {
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @IsIn(['ACTIVE', 'SUSPENDED', 'INACTIVE'], {
+    message: 'status must be ACTIVE, SUSPENDED, or INACTIVE',
+  })
+  status?: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
+}
+
+export class ResetTenantUserPasswordDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(8, { message: 'New password must be at least 8 characters' })
+  @MaxLength(128, { message: 'New password cannot exceed 128 characters' })
+  newPassword?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoGeneratePassword?: boolean;
+}
+
+export class CreateTenantUserDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
+  fullName: string;
+
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsEmail()
+  @MaxLength(255)
+  email: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  roleId?: number;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() || undefined : value,
+  )
+  @IsString()
+  @MaxLength(50)
+  roleCode?: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null || value === undefined ? null : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  instituteId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null || value === undefined ? null : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  departmentId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null || value === undefined ? null : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  officeId?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(40)
+  instituteCode?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(40)
+  departmentCode?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(40)
+  officeCode?: string | null;
+
+  @IsOptional()
+  @IsEnum(AccessScope)
+  accessScope?: AccessScope;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(50)
+  employeeCode?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(50)
+  enrollmentNo?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(150)
+  designation?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(30)
+  phone?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @MaxLength(128)
+  password?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoGeneratePassword?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class BulkCreateTenantUsersDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => CreateTenantUserDto)
+  users: CreateTenantUserDto[];
+}
+
+export class ListSecurityLogsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  universityId?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  actionType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  search?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 30;
 }

@@ -15,6 +15,7 @@ import {
   AdminUsersPage,
 } from './features/admin';
 import { LoginPage } from './features/auth/LoginPage';
+import { ImpersonatePage } from './features/auth/ImpersonatePage';
 import { ProfilePage } from './features/auth/ProfilePage';
 import {
   NotesheetDashboardPage,
@@ -174,6 +175,7 @@ export function App() {
           <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/impersonate" element={<ImpersonatePage />} />
 
           {/* Publicly accessible for QR verification, or embedded inside AppLayout when signed in */}
           <Route path="/verify" element={<VerifyLayoutGate />}>
@@ -308,6 +310,14 @@ export function App() {
               element={
                 <SuperAdminOnlyRoute>
                   <AdminDashboardPage initialTab="tenants" />
+                </SuperAdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/security-logs"
+              element={
+                <SuperAdminOnlyRoute>
+                  <AdminDashboardPage initialTab="security-logs" />
                 </SuperAdminOnlyRoute>
               }
             />

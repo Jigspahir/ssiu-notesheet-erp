@@ -140,6 +140,12 @@ export function buildTenantPortalUrl(slug: string): string {
   return `${protocol}//${normalizedSlug}.${portalBaseHost}${port ? `:${port}` : ''}/login`;
 }
 
+export function buildTenantImpersonateUrl(slug: string, token: string): string {
+  const loginUrl = buildTenantPortalUrl(slug);
+  const baseUrl = loginUrl.replace(/\/login(\?|$)/, '/impersonate$1');
+  return `${baseUrl}#token=${encodeURIComponent(token)}`;
+}
+
 export function isPlatformMasterAdminHost(): boolean {
   if (typeof window === 'undefined') return false;
   const host = (window.location.hostname || '').trim().toLowerCase();
