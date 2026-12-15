@@ -78,6 +78,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<'emerald' | 'amber'>('emerald');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<TenantFormState>(createInitialForm);
@@ -185,6 +186,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
 
     setSaving(true);
     setNotice(null);
+    setNoticeTone('emerald');
     try {
       if (form.mode === 'create') {
         const created = await adminApi.createTenant({
@@ -202,9 +204,28 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
           defaultDepartmentName: form.defaultDepartmentName.trim() || null,
           defaultDepartmentCode: form.defaultDepartmentCode.trim().toUpperCase() || null,
         });
-        setNotice(
-          `Created university portal '${created.name}' (${created.slug}) with initial admin ${form.adminEmail.trim().toLowerCase()}.`,
-        );
+        const prov = created.provisioning;
+        if (!prov) {
+          setNoticeTone('emerald');
+          setNotice(
+            `Created university portal '${created.name}' (${created.slug}) with initial admin ${form.adminEmail.trim().toLowerCase()}.`,
+          );
+        } else if (prov.status === 'provisioned') {
+          setNoticeTone('emerald');
+          setNotice(
+            `Created '${created.name}' (${created.slug}) with admin ${form.adminEmail.trim().toLowerCase()} · Provisioned ${prov.domain} (Cloudflare DNS: ${prov.cloudflare.status}, Vercel: ${prov.vercel.status}).`,
+          );
+        } else if (prov.status === 'partial') {
+          setNoticeTone('amber');
+          setNotice(
+            `Created '${created.name}' (${created.slug}) · Partial domain setup for ${prov.domain} — Cloudflare (${prov.cloudflare.status}): ${prov.cloudflare.message} · Vercel (${prov.vercel.status}): ${prov.vercel.message}`,
+          );
+        } else {
+          setNoticeTone('amber');
+          setNotice(
+            `Created '${created.name}' (${created.slug}) in database · Manual setup required for ${prov.domain} (CNAME ${prov.cnameRecord} -> ${prov.cnameTarget}, DNS only): ${prov.cloudflare.message} / ${prov.vercel.message}`,
+          );
+        }
       } else if (form.tenantId) {
         const updated = await adminApi.updateTenant(form.tenantId, {
           slug: form.slug.trim().toLowerCase(),
@@ -258,7 +279,13 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
       </div>
 
       {notice && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+        <div
+          className={`rounded-md border px-3 py-2 text-xs font-medium ${
+            noticeTone === 'amber'
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
           {notice}
         </div>
       )}

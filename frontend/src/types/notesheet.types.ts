@@ -171,6 +171,25 @@ export interface TenantBranding {
   isActive: boolean;
 }
 
+export interface TenantDomainProvisioningResult {
+  status: 'provisioned' | 'partial' | 'manual_required';
+  domain: string;
+  cnameRecord: string;
+  cnameTarget: string;
+  summary: string;
+  cloudflare: {
+    status: 'created' | 'already_exists' | 'skipped' | 'failed';
+    recordName: string;
+    target: string;
+    message: string;
+  };
+  vercel: {
+    status: 'created' | 'already_exists' | 'skipped' | 'failed';
+    domain: string;
+    message: string;
+  };
+}
+
 export interface SuperAdminTenantItem extends TenantBranding {
   domain: string | null;
   address: string | null;
@@ -181,6 +200,7 @@ export interface SuperAdminTenantItem extends TenantBranding {
     departmentsCount: number;
     notesheetsCount: number;
   };
+  provisioning?: TenantDomainProvisioningResult;
 }
 
 export interface TenantScope {

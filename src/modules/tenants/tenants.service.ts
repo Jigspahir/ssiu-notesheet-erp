@@ -32,6 +32,10 @@ import {
   CreateUniversityTenantDto,
   UpdateUniversityTenantDto,
 } from './dto/tenants.dto';
+import {
+  TenantDomainProvisioningResult,
+  TenantDomainProvisioningService,
+} from './tenant-domain-provisioning.service';
 
 export interface PublicTenantBranding {
   id: number;
@@ -54,6 +58,7 @@ export interface SuperAdminTenantItem extends PublicTenantBranding {
     departmentsCount: number;
     notesheetsCount: number;
   };
+  provisioning?: TenantDomainProvisioningResult;
 }
 
 function toPublicBranding(u: University): PublicTenantBranding {
@@ -78,6 +83,7 @@ export class TenantsService implements OnModuleInit {
     private readonly universityRepository: Repository<University>,
     private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
+    private readonly domainProvisioningService: TenantDomainProvisioningService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -415,12 +421,42 @@ export class TenantsService implements OnModuleInit {
       return university.id;
     });
 
+    let provisioning: TenantDomainProvisioningResult | undefined;
+    try {
+      provisioning =
+        await this.domainProvisioningService.provisionTenantSubdomain(slug);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Provisioning skipped';
+      this.logger.warn(`Non-blocking subdomain provisioning warning for ${slug}: ${msg}`);
+      provisioning = {
+        status: 'manual_required',
+        domain: `${slug}.erp.jaymurlidhargroup.co.in`,
+        cnameRecord: `${slug}.erp`,
+        cnameTarget: '64c414af53021f3f.vercel-dns-017.com',
+        summary: `Manual DNS/Vercel setup required (${msg})`,
+        cloudflare: {
+          status: 'failed',
+          recordName: `${slug}.erp`,
+          target: '64c414af53021f3f.vercel-dns-017.com',
+          message: msg,
+        },
+        vercel: {
+          status: 'failed',
+          domain: `${slug}.erp.jaymurlidhargroup.co.in`,
+          message: msg,
+        },
+      };
+    }
+
     const all = await this.listAllTenants();
     const match = all.find((t) => t.id === createdId);
     if (!match) {
       throw new NotFoundException(`Created university #${createdId} not found`);
     }
-    return match;
+    return {
+      ...match,
+      provisioning,
+    };
   }
 
   async updateTenant(
