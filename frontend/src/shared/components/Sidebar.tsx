@@ -129,7 +129,7 @@ export function Sidebar({
               variant="wide"
               className={
                 isPlatformMode
-                  ? 'h-9 max-h-9 w-auto max-w-[170px] object-contain'
+                  ? 'h-10 max-h-10 w-auto max-w-[185px] object-contain'
                   : 'h-11 w-auto max-w-[195px] object-contain'
               }
             />
