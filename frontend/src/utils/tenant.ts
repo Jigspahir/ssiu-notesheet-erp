@@ -8,6 +8,9 @@ const RESERVED_NON_TENANT_SUBDOMAINS = new Set([
   'admin',
   'portal',
   'mail',
+  'support',
+  'billing',
+  'status',
 ]);
 
 const PLATFORM_MULTI_LABEL_ROOTS = [

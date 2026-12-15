@@ -5,12 +5,16 @@ import {
   Globe2,
   Loader2,
   Plus,
+  RefreshCw,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { TenantLogo } from '../../../components/TenantLogo';
 import { useTenant } from '../../../context/TenantContext';
 import { Badge, Modal } from '../../../shared/components';
-import type { SuperAdminTenantItem } from '../../../types/notesheet.types';
+import type {
+  SuperAdminTenantItem,
+  TenantDomainProvisioningResult,
+} from '../../../types/notesheet.types';
 import { buildTenantPortalUrl } from '../../../utils/tenant';
 import { adminApi } from '../api/admin.api';
 
@@ -42,8 +46,25 @@ const RESERVED_SLUGS = new Set([
   'admin',
   'portal',
   'mail',
+  'support',
+  'billing',
+  'status',
 ]);
 const CODE_PATTERN = /^[A-Z0-9_-]{2,50}$/;
+
+function normalizeSlugLive(raw: string, stripTrailingHyphen = false): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+/, '');
+  return stripTrailingHyphen ? cleaned.replace(/-+$/, '') : cleaned;
+}
+
+function normalizeCodeLive(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
 
 const INPUT_CLASS =
   'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 focus:outline-none';
@@ -83,6 +104,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<TenantFormState>(createInitialForm);
   const [saving, setSaving] = useState(false);
+  const [retryingId, setRetryingId] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const loadTenants = useCallback(async () => {
@@ -133,13 +155,69 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
     setModalOpen(true);
   };
 
+  const applyProvisioningBanner = (
+    prefix: string,
+    prov: TenantDomainProvisioningResult,
+  ) => {
+    if (prov.status === 'provisioned') {
+      setNoticeTone('emerald');
+      setNotice(
+        `${prefix} · Provisioned ${prov.domain} (Cloudflare DNS: ${prov.cloudflare.status}, Vercel: ${prov.vercel.status}).`,
+      );
+    } else if (prov.status === 'partial') {
+      setNoticeTone('amber');
+      setNotice(
+        `${prefix} · Partial domain setup for ${prov.domain} — Cloudflare (${prov.cloudflare.status}): ${prov.cloudflare.message} · Vercel (${prov.vercel.status}): ${prov.vercel.message}`,
+      );
+    } else {
+      setNoticeTone('amber');
+      setNotice(
+        `${prefix} · Manual setup required for ${prov.domain} (CNAME ${prov.cnameRecord} -> ${prov.cnameTarget}, DNS only): ${prov.cloudflare.message} / ${prov.vercel.message}`,
+      );
+    }
+  };
+
+  const handleRetryProvisioning = async (tenantItem: SuperAdminTenantItem) => {
+    setRetryingId(tenantItem.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const prov = await adminApi.retryTenantDomainProvisioning(tenantItem.id);
+      applyProvisioningBanner(
+        `Domain setup check for '${tenantItem.name}' (${tenantItem.slug})`,
+        prov,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Unable to retry domain setup for '${tenantItem.slug}'`,
+      );
+    } finally {
+      setRetryingId(null);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    const trimmedSlug = form.slug.trim().toLowerCase();
-    const trimmedCode = form.code.trim().toUpperCase();
+    const trimmedSlug = normalizeSlugLive(form.slug, true);
+    const trimmedCode =
+      form.mode === 'edit'
+        ? form.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+        : normalizeCodeLive(form.code);
     const trimmedName = form.name.trim();
+    const normalizedAdminEmail = form.adminEmail.trim().toLowerCase();
+
+    if (trimmedSlug !== form.slug || trimmedCode !== form.code) {
+      setForm((p) => ({
+        ...p,
+        slug: trimmedSlug,
+        code: trimmedCode,
+        adminEmail: normalizedAdminEmail,
+      }));
+    }
 
     if (!trimmedSlug || !trimmedCode || !trimmedName) {
       setFormError('Subdomain slug, university code, and name are required.');
@@ -174,7 +252,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
     if (form.mode === 'create') {
       if (
         !form.adminFullName.trim() ||
-        !form.adminEmail.trim() ||
+        !normalizedAdminEmail ||
         form.adminPassword.length < 8
       ) {
         setFormError(
@@ -190,16 +268,16 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
     try {
       if (form.mode === 'create') {
         const created = await adminApi.createTenant({
-          slug: form.slug.trim().toLowerCase(),
-          code: form.code.trim().toUpperCase(),
-          name: form.name.trim(),
+          slug: trimmedSlug,
+          code: trimmedCode,
+          name: trimmedName,
           shortName: form.shortName.trim() || null,
           tagline: form.tagline.trim() || null,
           logoUrl: form.logoUrl.trim() || null,
           domain: form.domain.trim() || null,
           address: form.address.trim() || null,
           adminFullName: form.adminFullName.trim(),
-          adminEmail: form.adminEmail.trim().toLowerCase(),
+          adminEmail: normalizedAdminEmail,
           adminPassword: form.adminPassword,
           defaultDepartmentName: form.defaultDepartmentName.trim() || null,
           defaultDepartmentCode: form.defaultDepartmentCode.trim().toUpperCase() || null,
@@ -208,29 +286,19 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
         if (!prov) {
           setNoticeTone('emerald');
           setNotice(
-            `Created university portal '${created.name}' (${created.slug}) with initial admin ${form.adminEmail.trim().toLowerCase()}.`,
-          );
-        } else if (prov.status === 'provisioned') {
-          setNoticeTone('emerald');
-          setNotice(
-            `Created '${created.name}' (${created.slug}) with admin ${form.adminEmail.trim().toLowerCase()} · Provisioned ${prov.domain} (Cloudflare DNS: ${prov.cloudflare.status}, Vercel: ${prov.vercel.status}).`,
-          );
-        } else if (prov.status === 'partial') {
-          setNoticeTone('amber');
-          setNotice(
-            `Created '${created.name}' (${created.slug}) · Partial domain setup for ${prov.domain} — Cloudflare (${prov.cloudflare.status}): ${prov.cloudflare.message} · Vercel (${prov.vercel.status}): ${prov.vercel.message}`,
+            `Created university portal '${created.name}' (${created.slug}) with initial admin ${normalizedAdminEmail}.`,
           );
         } else {
-          setNoticeTone('amber');
-          setNotice(
-            `Created '${created.name}' (${created.slug}) in database · Manual setup required for ${prov.domain} (CNAME ${prov.cnameRecord} -> ${prov.cnameTarget}, DNS only): ${prov.cloudflare.message} / ${prov.vercel.message}`,
+          applyProvisioningBanner(
+            `Created '${created.name}' (${created.slug}) with admin ${normalizedAdminEmail}`,
+            prov,
           );
         }
       } else if (form.tenantId) {
         const updated = await adminApi.updateTenant(form.tenantId, {
-          slug: form.slug.trim().toLowerCase(),
-          code: form.code.trim().toUpperCase(),
-          name: form.name.trim(),
+          slug: trimmedSlug,
+          code: trimmedCode,
+          name: trimmedName,
           shortName: form.shortName.trim() || null,
           tagline: form.tagline.trim() || null,
           logoUrl: form.logoUrl.trim() || null,
@@ -370,17 +438,34 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
                     </span>
                   </div>
 
-                  <a
-                    href={portalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={portalUrl}
-                    className="inline-flex items-center gap-1 font-semibold text-blue-700 transition hover:text-fuchsia-700 hover:underline"
-                  >
-                    <Building2 className="h-3 w-3" />
-                    Open Portal
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={retryingId === t.id}
+                      onClick={() => void handleRetryProvisioning(t)}
+                      title={`Verify or retry Cloudflare DNS & Vercel domain provisioning for ${t.slug}.erp.jaymurlidhargroup.co.in`}
+                      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 transition hover:border-violet-200 hover:bg-violet-50 hover:text-violet-800 disabled:opacity-50"
+                    >
+                      {retryingId === t.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3 w-3" />
+                      )}
+                      {retryingId === t.id ? 'Checking...' : 'Retry Domain Setup'}
+                    </button>
+
+                    <a
+                      href={portalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={portalUrl}
+                      className="inline-flex items-center gap-1 font-semibold text-blue-700 transition hover:text-fuchsia-700 hover:underline"
+                    >
+                      <Building2 className="h-3 w-3" />
+                      Open Portal
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
                 </div>
               </div>
             );
@@ -450,7 +535,13 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
                 onChange={(e) =>
                   setForm((p) => ({
                     ...p,
-                    slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                    slug: normalizeSlugLive(e.target.value),
+                  }))
+                }
+                onBlur={() =>
+                  setForm((p) => ({
+                    ...p,
+                    slug: normalizeSlugLive(p.slug, true),
                   }))
                 }
                 placeholder="e.g. parul or ganpat"
@@ -459,7 +550,7 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
               <p className="mt-0.5 truncate text-[10px] text-slate-500">
                 Portal:{' '}
                 <span className="font-mono font-medium text-blue-700">
-                  {form.slug || '<slug>'}.erp.jaymurlidhargroup.co.in
+                  https://{normalizeSlugLive(form.slug, true) || '<slug>'}.erp.jaymurlidhargroup.co.in
                 </span>
               </p>
             </div>
@@ -473,7 +564,10 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
                 required
                 value={form.code}
                 onChange={(e) =>
-                  setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))
+                  setForm((p) => ({
+                    ...p,
+                    code: normalizeCodeLive(e.target.value),
+                  }))
                 }
                 placeholder="e.g. PU"
                 className={`${INPUT_CLASS} font-mono`}
@@ -607,7 +701,16 @@ export function AdminTenantsPanel({ onMutated }: AdminTenantsPanelProps = {}) {
                     required
                     value={form.adminEmail}
                     onChange={(e) =>
-                      setForm((p) => ({ ...p, adminEmail: e.target.value }))
+                      setForm((p) => ({
+                        ...p,
+                        adminEmail: e.target.value.toLowerCase().replace(/\s+/g, ''),
+                      }))
+                    }
+                    onBlur={() =>
+                      setForm((p) => ({
+                        ...p,
+                        adminEmail: p.adminEmail.trim().toLowerCase(),
+                      }))
                     }
                     placeholder="admin@university.edu.in"
                     className={INPUT_CLASS}

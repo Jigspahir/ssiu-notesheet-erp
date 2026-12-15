@@ -23,6 +23,7 @@ import {
   CreateUniversityTenantDto,
   UpdateUniversityTenantDto,
 } from './dto/tenants.dto';
+import type { TenantDomainProvisioningResult } from './tenant-domain-provisioning.service';
 import {
   PublicTenantBranding,
   SuperAdminTenantItem,
@@ -75,6 +76,20 @@ export class TenantsController {
     return this.tenantsService.updateTenant(
       id,
       dto,
+      actor,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/provision-domain')
+  @SuperAdminOnly()
+  retryDomainProvisioning(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<TenantDomainProvisioningResult> {
+    return this.tenantsService.retryDomainProvisioning(
+      id,
       actor,
       extractRequestMeta(req),
     );

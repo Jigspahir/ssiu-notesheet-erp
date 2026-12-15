@@ -25,6 +25,8 @@ import { normalizeUserPermissions } from '../../common/utils';
 import {
   isReservedTenantSlug,
   isValidTenantSlugFormat,
+  normalizeTenantSlugInput,
+  normalizeUniversityCodeInput,
 } from '../../common/utils/tenant-slug.util';
 import { AuditService } from '../audit-logs';
 import { Department, Role, University, User } from '../core/entities';
@@ -282,8 +284,8 @@ export class TenantsService implements OnModuleInit {
     actor: AuthenticatedUser,
     meta?: RequestMeta,
   ): Promise<SuperAdminTenantItem> {
-    const slug = dto.slug.trim().toLowerCase();
-    const code = dto.code.trim().toUpperCase();
+    const slug = normalizeTenantSlugInput(dto.slug);
+    const code = normalizeUniversityCodeInput(dto.code);
     const adminEmail = dto.adminEmail.trim().toLowerCase();
 
     if (!isValidTenantSlugFormat(slug) || isReservedTenantSlug(slug)) {
@@ -477,7 +479,7 @@ export class TenantsService implements OnModuleInit {
     }
 
     if (dto.slug !== undefined) {
-      const nextSlug = dto.slug.trim().toLowerCase();
+      const nextSlug = normalizeTenantSlugInput(dto.slug);
       if (!isValidTenantSlugFormat(nextSlug) || isReservedTenantSlug(nextSlug)) {
         throw new BadRequestException(
           `Subdomain slug '${nextSlug}' is invalid or reserved`,
@@ -502,7 +504,12 @@ export class TenantsService implements OnModuleInit {
     }
 
     if (dto.code !== undefined) {
-      const nextCode = dto.code.trim().toUpperCase();
+      const nextCode = normalizeUniversityCodeInput(dto.code);
+      if (nextCode.length < 2) {
+        throw new BadRequestException(
+          'University code must contain at least 2 alphanumeric characters',
+        );
+      }
       if (nextCode !== existing.code) {
         const dupCode = await this.universityRepository.findOne({
           where: { code: nextCode },
@@ -562,6 +569,47 @@ export class TenantsService implements OnModuleInit {
       throw new NotFoundException(`University #${existing.id} not found`);
     }
     return match;
+  }
+
+  async retryDomainProvisioning(
+    id: number,
+    actor: AuthenticatedUser,
+    meta?: RequestMeta,
+  ): Promise<TenantDomainProvisioningResult> {
+    const existing = await this.universityRepository.findOne({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`University #${id} not found`);
+    }
+
+    const result =
+      await this.domainProvisioningService.provisionTenantSubdomain(
+        existing.slug,
+      );
+
+    await this.auditService
+      .log({
+        universityId: actor.universityId,
+        userId: actor.userId,
+        action: AuditAction.UPDATE,
+        tableName: TABLE_NAMES.UNIVERSITIES,
+        recordId: existing.id,
+        newValues: {
+          event: 'RETRY_DOMAIN_PROVISIONING',
+          slug: existing.slug,
+          status: result.status,
+          cloudflareStatus: result.cloudflare.status,
+          vercelStatus: result.vercel.status,
+        },
+        ipAddress: meta?.ipAddress ?? null,
+        userAgent: meta?.userAgent ?? null,
+      })
+      .catch((err: unknown) => {
+        this.logger.warn(
+          `Non-fatal audit log warning on domain retry for #${id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+
+    return result;
   }
 
   toTenantContext(u: University): TenantContext {

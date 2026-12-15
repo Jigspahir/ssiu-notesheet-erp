@@ -17,6 +17,7 @@ import type {
   PaginatedResponse,
   RoleCode,
   SuperAdminTenantItem,
+  TenantDomainProvisioningResult,
   UserModulePermissions,
 } from '../../../types/notesheet.types';
 
@@ -790,6 +791,17 @@ export const adminApi = {
     });
     invalidateQueryCache(['admin:overview']);
     return res;
+  },
+
+  retryTenantDomainProvisioning(
+    id: number,
+  ): Promise<TenantDomainProvisioningResult> {
+    return apiRequest<TenantDomainProvisioningResult>(
+      `/tenants/${id}/provision-domain`,
+      {
+        method: 'POST',
+      },
+    );
   },
 
   listStudents(params: {

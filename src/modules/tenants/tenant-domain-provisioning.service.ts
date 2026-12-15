@@ -38,6 +38,11 @@ const DEFAULT_ROOT_DOMAIN = 'erp.jaymurlidhargroup.co.in';
 const DEFAULT_VERCEL_CNAME_TARGET = '64c414af53021f3f.vercel-dns-017.com';
 const EXTERNAL_TIMEOUT_MS = 8000;
 
+function readTrimmedEnv(key: string): string {
+  const raw = process.env[key];
+  return typeof raw === 'string' ? raw.trim().replace(/[\r\n]+/g, '') : '';
+}
+
 @Injectable()
 export class TenantDomainProvisioningService {
   private readonly logger = new Logger(TenantDomainProvisioningService.name);
@@ -47,10 +52,10 @@ export class TenantDomainProvisioningService {
   ): Promise<TenantDomainProvisioningResult> {
     const normalizedSlug = slug.trim().toLowerCase();
     const rootDomain =
-      process.env.SAAS_PORTAL_ROOT_DOMAIN?.trim().toLowerCase() ||
+      readTrimmedEnv('SAAS_PORTAL_ROOT_DOMAIN').toLowerCase() ||
       DEFAULT_ROOT_DOMAIN;
     const cnameTarget =
-      process.env.VERCEL_CNAME_TARGET?.trim() || DEFAULT_VERCEL_CNAME_TARGET;
+      readTrimmedEnv('VERCEL_CNAME_TARGET') || DEFAULT_VERCEL_CNAME_TARGET;
     const fqdn = `${normalizedSlug}.${rootDomain}`;
     const cnameRecord = `${normalizedSlug}.erp`;
 
@@ -94,8 +99,8 @@ export class TenantDomainProvisioningService {
     cnameRecord: string,
     cnameTarget: string,
   ): Promise<CloudflareProvisioningStepResult> {
-    const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
-    const zoneId = process.env.CLOUDFLARE_ZONE_ID?.trim();
+    const token = readTrimmedEnv('CLOUDFLARE_API_TOKEN');
+    const zoneId = readTrimmedEnv('CLOUDFLARE_ZONE_ID');
 
     if (!token || !zoneId) {
       return {
@@ -214,9 +219,9 @@ export class TenantDomainProvisioningService {
   private async provisionVercelDomain(
     fqdn: string,
   ): Promise<VercelProvisioningStepResult> {
-    const token = process.env.VERCEL_TOKEN?.trim();
-    const projectId = process.env.VERCEL_PROJECT_ID?.trim();
-    const teamId = process.env.VERCEL_TEAM_ID?.trim();
+    const token = readTrimmedEnv('VERCEL_TOKEN');
+    const projectId = readTrimmedEnv('VERCEL_PROJECT_ID');
+    const teamId = readTrimmedEnv('VERCEL_TEAM_ID');
 
     if (!token || !projectId) {
       return {

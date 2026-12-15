@@ -14,6 +14,9 @@ const RESERVED_NON_TENANT_SUBDOMAINS = new Set([
   'admin',
   'portal',
   'mail',
+  'support',
+  'billing',
+  'status',
 ]);
 
 const PLATFORM_MULTI_LABEL_ROOTS = [
@@ -37,6 +40,23 @@ const TWO_PART_PUBLIC_SUFFIXES = new Set([
 ]);
 
 export const DEFAULT_TENANT_SLUG = 'ssiu';
+
+export function normalizeTenantSlugInput(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function normalizeUniversityCodeInput(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+}
 
 export function isValidTenantSlugFormat(slug: string): boolean {
   return VALID_SLUG_REGEX.test(slug);

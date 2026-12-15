@@ -9,6 +9,10 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import {
+  normalizeTenantSlugInput,
+  normalizeUniversityCodeInput,
+} from '../../../common/utils/tenant-slug.util';
 
 function trimOrNull(val: unknown): string | null | undefined {
   if (val === undefined) return undefined;
@@ -22,7 +26,7 @@ function trimOrNull(val: unknown): string | null | undefined {
 
 export class CreateUniversityTenantDto {
   @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
+    typeof value === 'string' ? normalizeTenantSlugInput(value) : value,
   )
   @IsString()
   @MinLength(2)
@@ -34,7 +38,7 @@ export class CreateUniversityTenantDto {
   slug: string;
 
   @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toUpperCase() : value,
+    typeof value === 'string' ? normalizeUniversityCodeInput(value) : value,
   )
   @IsString()
   @MinLength(2)
@@ -88,6 +92,9 @@ export class CreateUniversityTenantDto {
   @MaxLength(150)
   adminFullName: string;
 
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @IsEmail()
   @MaxLength(255)
   adminEmail: string;
@@ -121,7 +128,7 @@ export class CreateUniversityTenantDto {
 export class UpdateUniversityTenantDto {
   @IsOptional()
   @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
+    typeof value === 'string' ? normalizeTenantSlugInput(value) : value,
   )
   @IsString()
   @MinLength(2)
@@ -134,7 +141,7 @@ export class UpdateUniversityTenantDto {
 
   @IsOptional()
   @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toUpperCase() : value,
+    typeof value === 'string' ? normalizeUniversityCodeInput(value) : value,
   )
   @IsString()
   @MinLength(2)
