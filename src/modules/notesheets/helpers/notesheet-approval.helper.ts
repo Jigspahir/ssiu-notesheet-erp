@@ -106,7 +106,10 @@ export function formatChangeSummaryReadable(
   return parts.join('; ');
 }
 
-const STAGE_TITLES: Record<Exclude<RoleCode, RoleCode.ADMIN | RoleCode.STUDENT>, string> = {
+const STAGE_TITLES: Record<
+  Exclude<RoleCode, RoleCode.ADMIN | RoleCode.SUPER_ADMIN | RoleCode.STUDENT>,
+  string
+> = {
   [RoleCode.FACULTY]: 'Initiated By (Faculty / Staff)',
   [RoleCode.HOD]: 'Head of Department (HOD)',
   [RoleCode.HOI]: 'Principal / Head of Institute (HOI)',
@@ -202,7 +205,12 @@ export function buildApprovalSummary(notesheet: Notesheet): ApprovalSummaryResul
     const stepNumber = idx + 2;
     const roleIndex = getChainIndex(role);
     const title =
-      STAGE_TITLES[role as Exclude<RoleCode, RoleCode.ADMIN | RoleCode.STUDENT>];
+      STAGE_TITLES[
+        role as Exclude<
+          RoleCode,
+          RoleCode.ADMIN | RoleCode.SUPER_ADMIN | RoleCode.STUDENT
+        >
+      ];
 
     // If initiated at a higher role (e.g. HOD initiated), earlier review roles are skipped,
     // except if the role itself is the final VP stage when VP initiated.

@@ -12,6 +12,7 @@ import type {
   TenantScope,
 } from '../../common/interfaces';
 import { extractRequestMeta } from '../../common/utils';
+import { isPlatformMasterAdminHostFromRequest } from '../../common/utils/tenant-slug.util';
 import { AuthService, LoginResult } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 
@@ -26,7 +27,12 @@ export class AuthController {
     @Req() req: Request,
     @CurrentTenant() tenant?: TenantContext,
   ): Promise<LoginResult> {
-    return this.authService.login(dto, extractRequestMeta(req), tenant);
+    return this.authService.login(
+      dto,
+      extractRequestMeta(req),
+      tenant,
+      isPlatformMasterAdminHostFromRequest(req),
+    );
   }
 
   @Get('me')

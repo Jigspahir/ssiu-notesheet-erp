@@ -147,9 +147,25 @@ export interface SeedUser {
   roleCode: RoleCode;
   departmentCode: string;
   designation: string;
+  isSuperAdmin?: boolean;
+  passwordEnv?: string;
 }
 
 export const SEED_USERS: readonly SeedUser[] = [
+  {
+    employeeCode: 'JMG-SADM-001',
+    fullName: 'Jay Murlidhar Group Super Admin',
+    email: (
+      process.env.SUPER_ADMIN_EMAIL ?? 'superadmin@jaymurlidhargroup.co.in'
+    )
+      .trim()
+      .toLowerCase(),
+    roleCode: RoleCode.SUPER_ADMIN,
+    departmentCode: 'GEN_ADMIN',
+    designation: 'Platform SaaS Owner',
+    isSuperAdmin: true,
+    passwordEnv: process.env.SUPER_ADMIN_PASSWORD ?? 'SuperAdmin@2026',
+  },
   {
     employeeCode: 'SSIU-ADM-001',
     fullName: 'ERP System Administrator',

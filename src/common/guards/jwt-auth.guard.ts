@@ -10,6 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { getJwtSecret } from '../../config/auth.config';
+import { RoleCode } from '../enums';
 import { AuthenticatedRequest, JwtPayload } from '../interfaces';
 import { isRoutePublic, toAuthenticatedUser } from '../utils';
 import { User } from '../../modules/core/entities';
@@ -76,7 +77,24 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('User account is inactive or unavailable');
     }
 
-    if (request.tenant && request.tenant.id !== user.universityId) {
+    const isPlatformSuperAdmin = user.role.code === RoleCode.SUPER_ADMIN;
+
+    if (
+      !isPlatformSuperAdmin &&
+      ((request.tenant && request.tenant.id !== user.universityId) ||
+        (payload.tenantId !== undefined && payload.tenantId !== user.universityId))
+    ) {
+      throw new UnauthorizedException(
+        'Session does not belong to this university portal',
+      );
+    }
+
+    if (
+      isPlatformSuperAdmin &&
+      request.tenant &&
+      payload.tenantId !== undefined &&
+      payload.tenantId !== request.tenant.id
+    ) {
       throw new UnauthorizedException(
         'Session does not belong to this university portal',
       );

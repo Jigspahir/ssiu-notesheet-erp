@@ -67,7 +67,7 @@ export function resolveTenantScope(user: AuthenticatedUser): TenantScope {
       departmentId: null,
       officeId: null,
       isUniversityWide: true,
-      isSuperAdmin: true,
+      isSuperAdmin: user.role === RoleCode.SUPER_ADMIN,
       assignmentEffectiveFrom: null,
     };
   }
@@ -187,16 +187,24 @@ export function enforceRequestScope(
 
   if (baseScope.isSuperAdmin) {
     const resolvedScope: TenantScope = {
-      universityId: suppliedUniversityIds[0] ?? baseScope.universityId,
+      universityId:
+        request.tenant?.id ?? suppliedUniversityIds[0] ?? baseScope.universityId,
       accessScope: AccessScope.ALL_UNIVERSITY,
       instituteId: null,
       departmentId: suppliedDepartmentIds[0] ?? null,
       officeId: null,
       isUniversityWide: suppliedDepartmentIds.length === 0,
       isSuperAdmin: true,
+      assignmentEffectiveFrom: null,
     };
     request.tenantScope = resolvedScope;
     return resolvedScope;
+  }
+
+  if (request.tenant && request.tenant.id !== baseScope.universityId) {
+    throw new ForbiddenException(
+      'Access denied: account does not belong to this university portal',
+    );
   }
 
   for (const suppliedUniversityId of suppliedUniversityIds) {
@@ -241,17 +249,13 @@ export function assertEntityInScope(
   },
   resourceLabel = 'Record',
 ): void {
-  if (scope.isSuperAdmin) {
-    return;
-  }
-
   if (record.universityId !== scope.universityId) {
     throw new ForbiddenException(
       `${resourceLabel} does not belong to your university`,
     );
   }
 
-  if (scope.isUniversityWide) {
+  if (scope.isSuperAdmin || scope.isUniversityWide) {
     return;
   }
 

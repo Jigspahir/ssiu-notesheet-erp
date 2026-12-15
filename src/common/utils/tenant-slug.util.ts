@@ -42,6 +42,10 @@ export function isValidTenantSlugFormat(slug: string): boolean {
   return VALID_SLUG_REGEX.test(slug);
 }
 
+export function isReservedTenantSlug(slug: string): boolean {
+  return RESERVED_NON_TENANT_SUBDOMAINS.has(slug.trim().toLowerCase());
+}
+
 function stripPort(hostHeader: string): string {
   return hostHeader.split(',')[0].trim().split(':')[0].toLowerCase();
 }
@@ -143,4 +147,27 @@ export function resolveTenantSlugFromRequest(
   }
 
   return { slug: DEFAULT_TENANT_SLUG, isExplicit: false };
+}
+
+function isAdminLabelHost(hostname: string | null): boolean {
+  if (!hostname) return false;
+  const host = stripPort(hostname);
+  const parts = host.split('.').filter(Boolean);
+  return parts.length >= 2 && parts[0] === 'admin';
+}
+
+export function isPlatformMasterAdminHostFromRequest(req: Request): boolean {
+  const originHost = extractHostFromUrl(
+    typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+  );
+  if (isAdminLabelHost(originHost)) {
+    return true;
+  }
+
+  const forwardedHostRaw = req.headers['x-forwarded-host'];
+  const forwardedHost = Array.isArray(forwardedHostRaw)
+    ? forwardedHostRaw[0]
+    : forwardedHostRaw;
+  const hostRaw = forwardedHost || req.headers.host || '';
+  return isAdminLabelHost(String(hostRaw));
 }

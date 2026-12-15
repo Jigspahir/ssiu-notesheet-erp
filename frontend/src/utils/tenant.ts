@@ -136,3 +136,10 @@ export function buildTenantPortalUrl(slug: string): string {
 
   return `${protocol}//${normalizedSlug}.${portalBaseHost}${port ? `:${port}` : ''}/login`;
 }
+
+export function isPlatformMasterAdminHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location.hostname || '').trim().toLowerCase();
+  const parts = host.split('.').filter(Boolean);
+  return parts.length >= 2 && parts[0] === 'admin';
+}

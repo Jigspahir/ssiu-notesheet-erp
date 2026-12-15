@@ -72,9 +72,11 @@ export function AppLayout() {
                 <p className="truncate text-[12.5px] font-semibold text-slate-900">
                   {isStudent
                     ? 'Student Portal'
-                    : user?.role === 'ADMIN'
-                      ? 'ERP System Administration'
-                      : 'Official Notesheet Module'}
+                    : user?.role === 'SUPER_ADMIN'
+                      ? 'Platform SaaS Administration'
+                      : user?.role === 'ADMIN'
+                        ? 'ERP System Administration'
+                        : 'Official Notesheet Module'}
                 </p>
                 {user && (
                   <p className="truncate text-[11px] text-slate-500">

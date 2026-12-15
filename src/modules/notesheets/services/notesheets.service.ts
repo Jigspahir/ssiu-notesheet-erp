@@ -2720,6 +2720,9 @@ export class NotesheetsService {
       .createQueryBuilder('notesheet')
       .setLock('pessimistic_write')
       .where('notesheet.id = :id', { id })
+      .andWhere('notesheet.universityId = :universityId', {
+        universityId: scope.universityId,
+      })
       .getOne();
 
     if (!notesheet) {
@@ -2727,7 +2730,7 @@ export class NotesheetsService {
     }
 
     const withContext = await manager.getRepository(Notesheet).findOne({
-      where: { id: notesheet.id },
+      where: { id: notesheet.id, universityId: scope.universityId },
       relations: { institute: true, department: true, history: true },
     });
     if (withContext) {

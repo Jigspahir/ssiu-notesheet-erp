@@ -24,18 +24,31 @@ function resolveCorsOrigin():
       return;
     }
 
-    let originHostname = '';
+    let parsedOrigin: URL;
     try {
-      originHostname = new URL(origin).hostname.toLowerCase();
+      parsedOrigin = new URL(origin);
     } catch {
       callback(null, false);
       return;
     }
 
+    const originHostname = parsedOrigin.hostname.toLowerCase();
+    const originProtocol = parsedOrigin.protocol.toLowerCase();
+
     if (
       originHostname === 'localhost' ||
       originHostname === '127.0.0.1' ||
       originHostname.endsWith('.localhost')
+    ) {
+      callback(null, true);
+      return;
+    }
+
+    // Explicitly permit HTTPS tenant portals under *.erp.jaymurlidhargroup.co.in
+    if (
+      originProtocol === 'https:' &&
+      (originHostname === 'erp.jaymurlidhargroup.co.in' ||
+        originHostname.endsWith('.erp.jaymurlidhargroup.co.in'))
     ) {
       callback(null, true);
       return;

@@ -43,9 +43,17 @@ export interface RoleMetadata {
 
 export const ROLE_DEFINITIONS: readonly RoleMetadata[] = [
   {
+    code: RoleCode.SUPER_ADMIN,
+    name: 'Platform Super Admin',
+    description:
+      'Jay Murlidhar Group SaaS owner managing all onboarded university portals',
+    hierarchyLevel: 100,
+    isSystem: true,
+  },
+  {
     code: RoleCode.ADMIN,
     name: 'System Administrator',
-    description: 'Platform and university-level administrative access',
+    description: 'University-level administrative access',
     hierarchyLevel: 99,
     isSystem: true,
   },

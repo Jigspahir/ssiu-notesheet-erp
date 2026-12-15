@@ -741,6 +741,11 @@ export class AdminService {
   ): Promise<AdminSafeUser> {
     const email = dto.email.trim().toLowerCase();
     const role = await this.resolveRoleInTenant(dto.roleId, scope.universityId);
+    if (role.code === RoleCode.SUPER_ADMIN) {
+      throw new BadRequestException(
+        'Platform SUPER_ADMIN accounts cannot be assigned through university user management',
+      );
+    }
     const accessScope = dto.accessScope ?? getDefaultAccessScopeForRole(role.code);
     const permissions = normalizeUserPermissions(dto.permissions, role.code);
 
@@ -913,10 +918,17 @@ export class AdminService {
           ? await this.resolveRoleInTenant(dto.roleId, scope.universityId)
           : user.role;
 
+      if (dto.roleId !== undefined && dto.roleId !== user.roleId && nextRole?.code === RoleCode.SUPER_ADMIN) {
+        throw new BadRequestException(
+          'Platform SUPER_ADMIN role cannot be assigned through university user management',
+        );
+      }
+
       if (
         user.id === actor.userId &&
         nextRole &&
-        nextRole.code !== RoleCode.ADMIN
+        nextRole.code !== RoleCode.ADMIN &&
+        nextRole.code !== RoleCode.SUPER_ADMIN
       ) {
         throw new BadRequestException(
           'You cannot remove your own ADMIN role while signed in',
@@ -1285,13 +1297,14 @@ export class AdminService {
   }
 
   async listRoles(scope: TenantScope): Promise<Role[]> {
-    return this.roleRepository.find({
+    const roles = await this.roleRepository.find({
       where: [
         { universityId: scope.universityId },
         { universityId: IsNull() },
       ],
       order: { hierarchyLevel: 'ASC', id: 'ASC' },
     });
+    return roles.filter((r) => r.code !== RoleCode.SUPER_ADMIN);
   }
 
   async listDepartments(

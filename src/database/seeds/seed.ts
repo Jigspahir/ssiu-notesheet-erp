@@ -236,6 +236,10 @@ async function upsertUsers(
       throw new Error(`Missing role or department for user '${item.email}'`);
     }
 
+    const userPasswordHash = item.passwordEnv
+      ? await bcrypt.hash(item.passwordEnv, 10)
+      : passwordHash;
+
     await repo.save(
       repo.create({
         universityId,
@@ -244,9 +248,10 @@ async function upsertUsers(
         employeeCode: item.employeeCode,
         fullName: item.fullName,
         email: item.email,
-        passwordHash,
+        passwordHash: userPasswordHash,
         designation: item.designation,
         isActive: true,
+        isSuperAdmin: Boolean(item.isSuperAdmin),
       }),
     );
   }

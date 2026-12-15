@@ -39,7 +39,7 @@ export class RolesGuard implements CanActivate {
       throw new UnauthorizedException('Authentication context is missing');
     }
 
-    if (superAdminOnly && !request.user.isSuperAdmin) {
+    if (superAdminOnly && request.user.role !== RoleCode.SUPER_ADMIN) {
       throw new ForbiddenException(
         'Platform Super Admin access is required for this resource',
       );

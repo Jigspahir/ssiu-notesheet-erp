@@ -55,6 +55,7 @@ const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
   ACADEMIC_HEAD: 'Academic oversight queue',
   ACCOUNTS: 'Accounts disbursement queue',
   ADMIN: 'Assigned to admin queue',
+  SUPER_ADMIN: 'Platform SaaS overview',
   STUDENT: 'Student portal',
 };
 

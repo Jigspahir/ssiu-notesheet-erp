@@ -2,7 +2,9 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
@@ -20,7 +22,10 @@ import type {
   TenantContext,
 } from '../../common/interfaces';
 import { normalizeUserPermissions } from '../../common/utils';
-import { isValidTenantSlugFormat } from '../../common/utils/tenant-slug.util';
+import {
+  isReservedTenantSlug,
+  isValidTenantSlugFormat,
+} from '../../common/utils/tenant-slug.util';
 import { AuditService } from '../audit-logs';
 import { Department, Role, University, User } from '../core/entities';
 import {
@@ -65,13 +70,142 @@ function toPublicBranding(u: University): PublicTenantBranding {
 }
 
 @Injectable()
-export class TenantsService {
+export class TenantsService implements OnModuleInit {
+  private readonly logger = new Logger(TenantsService.name);
+
   constructor(
     @InjectRepository(University)
     private readonly universityRepository: Repository<University>,
     private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.ensurePlatformSuperAdminSetup().catch((err: unknown) => {
+      this.logger.warn(
+        `Non-fatal platform SUPER_ADMIN startup check warning: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
+
+  private async ensurePlatformSuperAdminSetup(): Promise<void> {
+    const colRows = (await this.dataSource.query(`
+      SELECT COLUMN_TYPE AS colType
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = '${TABLE_NAMES.ROLES}'
+        AND COLUMN_NAME = 'code'
+      LIMIT 1
+    `)) as Array<{ colType: string }>;
+
+    const currentType = colRows[0]?.colType ?? '';
+    if (currentType && !currentType.includes("'SUPER_ADMIN'")) {
+      const enumList = Object.values(RoleCode)
+        .map((v) => `'${v}'`)
+        .join(', ');
+      await this.dataSource.query(`
+        ALTER TABLE \`${TABLE_NAMES.ROLES}\`
+        MODIFY COLUMN \`code\` ENUM(${enumList}) NOT NULL
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE \`${TABLE_NAMES.NOTESHEETS}\`
+        MODIFY COLUMN \`current_step_role\` ENUM(${enumList}) NULL
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE \`${TABLE_NAMES.NOTESHEET_HISTORY}\`
+        MODIFY COLUMN \`from_role\` ENUM(${enumList}) NULL,
+        MODIFY COLUMN \`to_role\` ENUM(${enumList}) NULL
+      `);
+    }
+
+    const rootUniversity = await this.universityRepository.findOne({
+      where: { slug: 'ssiu' },
+    });
+    if (!rootUniversity) return;
+
+    const roleRepo = this.dataSource.getRepository(Role);
+    let superAdminRole = await roleRepo.findOne({
+      where: { universityId: rootUniversity.id, code: RoleCode.SUPER_ADMIN },
+    });
+    if (!superAdminRole) {
+      const def = ROLE_DEFINITIONS.find((d) => d.code === RoleCode.SUPER_ADMIN);
+      superAdminRole = await roleRepo.save(
+        roleRepo.create({
+          universityId: rootUniversity.id,
+          code: RoleCode.SUPER_ADMIN,
+          name: def?.name ?? 'Platform Super Admin',
+          description:
+            def?.description ??
+            'Jay Murlidhar Group SaaS owner managing all onboarded university portals',
+          hierarchyLevel: def?.hierarchyLevel ?? 100,
+          isSystem: true,
+        }),
+      );
+    }
+
+    // Separate university-level ADMIN accounts (e.g. admin@swarrnim.edu.in) from SaaS owner
+    await this.dataSource.query(`
+      UPDATE \`${TABLE_NAMES.USERS}\` u
+      INNER JOIN \`${TABLE_NAMES.ROLES}\` r ON r.\`id\` = u.\`role_id\`
+      SET u.\`is_super_admin\` = 0
+      WHERE r.\`code\` = 'ADMIN' AND u.\`is_super_admin\` = 1
+    `);
+
+    const userRepo = this.dataSource.getRepository(User);
+    const configuredEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+    const configuredPassword = process.env.SUPER_ADMIN_PASSWORD?.trim();
+    const superEmail = configuredEmail || 'superadmin@jaymurlidhargroup.co.in';
+
+    const existingSuperAdmin = await userRepo.findOne({
+      where: { roleId: superAdminRole.id },
+    });
+
+    if (!existingSuperAdmin) {
+      const emailTaken = await userRepo
+        .createQueryBuilder('u')
+        .where('LOWER(u.email) = LOWER(:email)', { email: superEmail })
+        .getOne();
+      if (!emailTaken) {
+        const superPassword = configuredPassword || 'SuperAdmin@2026';
+        const passwordHash = await bcrypt.hash(superPassword, 10);
+        await userRepo.save(
+          userRepo.create({
+            universityId: rootUniversity.id,
+            roleId: superAdminRole.id,
+            accessScope: AccessScope.ALL_UNIVERSITY,
+            permissions: normalizeUserPermissions(undefined, RoleCode.SUPER_ADMIN),
+            employeeCode: 'JMG-SADM-001',
+            fullName: 'Jay Murlidhar Group Super Admin',
+            email: superEmail,
+            passwordHash,
+            designation: 'Platform SaaS Owner',
+            isActive: true,
+            isSuperAdmin: true,
+          }),
+        );
+      }
+      return;
+    }
+
+    // Sync SUPER_ADMIN login email/password if explicitly configured via env (e.g. founder Gmail)
+    if (configuredEmail && existingSuperAdmin.email.toLowerCase() !== configuredEmail) {
+      const conflict = await userRepo
+        .createQueryBuilder('u')
+        .where('LOWER(u.email) = LOWER(:email)', { email: configuredEmail })
+        .andWhere('u.id != :id', { id: existingSuperAdmin.id })
+        .getOne();
+      if (!conflict) {
+        existingSuperAdmin.email = configuredEmail;
+        if (configuredPassword) {
+          existingSuperAdmin.passwordHash = await bcrypt.hash(
+            configuredPassword,
+            10,
+          );
+        }
+        await userRepo.save(existingSuperAdmin);
+      }
+    }
+  }
 
   async resolveBySlug(slug: string): Promise<PublicTenantBranding> {
     const normalized = slug.trim().toLowerCase();
@@ -146,19 +280,35 @@ export class TenantsService {
     const code = dto.code.trim().toUpperCase();
     const adminEmail = dto.adminEmail.trim().toLowerCase();
 
-    const existingSlug = await this.universityRepository.findOne({
-      where: { slug },
-    });
+    if (!isValidTenantSlugFormat(slug) || isReservedTenantSlug(slug)) {
+      throw new BadRequestException(
+        `Subdomain slug '${slug}' is invalid or reserved (use lowercase letters, numbers, or hyphens)`,
+      );
+    }
+
+    const [existingSlug, existingCode, existingAdminUser] = await Promise.all([
+      this.universityRepository.findOne({ where: { slug } }),
+      this.universityRepository.findOne({ where: { code } }),
+      this.dataSource
+        .getRepository(User)
+        .createQueryBuilder('u')
+        .where('LOWER(u.email) = LOWER(:email)', { email: adminEmail })
+        .getOne(),
+    ]);
+
     if (existingSlug) {
       throw new ConflictException(`Subdomain slug '${slug}' is already in use`);
     }
-
-    const existingCode = await this.universityRepository.findOne({
-      where: { code },
-    });
     if (existingCode) {
       throw new ConflictException(`University code '${code}' already exists`);
     }
+    if (existingAdminUser) {
+      throw new ConflictException(
+        `Admin email '${adminEmail}' is already registered in ERP`,
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(dto.adminPassword, 10);
 
     const createdId = await this.dataSource.transaction(async (manager) => {
       const uniRepo = manager.getRepository(University);
@@ -182,6 +332,9 @@ export class TenantsService {
 
       let adminRole: Role | null = null;
       for (const def of ROLE_DEFINITIONS) {
+        if (def.code === RoleCode.SUPER_ADMIN) {
+          continue;
+        }
         const savedRole = await roleRepo.save(
           roleRepo.create({
             universityId: university.id,
@@ -213,7 +366,6 @@ export class TenantsService {
         }),
       );
 
-      const passwordHash = await bcrypt.hash(dto.adminPassword, 10);
       const adminUser = await userRepo.save(
         userRepo.create({
           universityId: university.id,
@@ -244,9 +396,13 @@ export class TenantsService {
           tableName: TABLE_NAMES.UNIVERSITIES,
           recordId: university.id,
           newValues: {
+            tenantId: university.id,
             slug: university.slug,
             code: university.code,
             name: university.name,
+            defaultDepartmentId: defaultDept.id,
+            defaultDepartmentCode: defaultDept.code,
+            initialAdminUserId: adminUser.id,
             initialAdminEmail: adminUser.email,
             actorRole: actor.role,
           },
@@ -286,6 +442,11 @@ export class TenantsService {
 
     if (dto.slug !== undefined) {
       const nextSlug = dto.slug.trim().toLowerCase();
+      if (!isValidTenantSlugFormat(nextSlug) || isReservedTenantSlug(nextSlug)) {
+        throw new BadRequestException(
+          `Subdomain slug '${nextSlug}' is invalid or reserved`,
+        );
+      }
       if (nextSlug !== existing.slug) {
         if (existing.slug === 'ssiu') {
           throw new BadRequestException(

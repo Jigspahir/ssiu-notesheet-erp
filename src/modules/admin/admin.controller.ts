@@ -57,7 +57,7 @@ import {
 import { parseStudentImportCsv } from './helpers/csv-import.helper';
 
 @Controller('admin')
-@Roles(RoleCode.ADMIN)
+@Roles(RoleCode.ADMIN, RoleCode.SUPER_ADMIN)
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 

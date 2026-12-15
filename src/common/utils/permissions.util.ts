@@ -24,6 +24,7 @@ export interface UserModulePermissions {
 
 export function getDefaultAccessScopeForRole(role: RoleCode): AccessScope {
   switch (role) {
+    case RoleCode.SUPER_ADMIN:
     case RoleCode.ADMIN:
     case RoleCode.RO_OFFICE:
     case RoleCode.VICE_PRESIDENT:
@@ -43,6 +44,7 @@ export function getDefaultAccessScopeForRole(role: RoleCode): AccessScope {
 
 export function getDefaultPermissionsForRole(role: RoleCode): UserModulePermissions {
   switch (role) {
+    case RoleCode.SUPER_ADMIN:
     case RoleCode.ADMIN:
       return {
         notesheets: { view: true, create: true, approve: false, export: true },

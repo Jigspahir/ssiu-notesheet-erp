@@ -1,6 +1,7 @@
 import {
   BarChart3,
   FilePenLine,
+  Globe2,
   GraduationCap,
   LayoutDashboard,
   ScrollText,
@@ -31,6 +32,7 @@ export interface NavSection {
 }
 
 export const ROLE_PORTAL_LABELS: Record<RoleCode, string> = {
+  SUPER_ADMIN: 'PLATFORM SAAS PORTAL',
   ADMIN: 'ADMIN PORTAL',
   FACULTY: 'FACULTY PORTAL',
   HOD: 'HOD PORTAL',
@@ -110,7 +112,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/users',
         icon: Users,
         keywords: ['users', 'roles', 'accounts', 'passwords', 'staff', 'admin'],
-        allowedRoles: ['ADMIN'],
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
       },
       {
         id: 'admin-students',
@@ -118,7 +120,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/students',
         icon: GraduationCap,
         keywords: ['students', 'enrollment', 'mentor', 'csv', 'import', 'admin'],
-        allowedRoles: ['ADMIN'],
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
       },
       {
         id: 'admin-logs',
@@ -126,7 +128,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/logs',
         icon: ScrollText,
         keywords: ['audit', 'history', 'logs', 'changes', 'trail', 'admin'],
-        allowedRoles: ['ADMIN'],
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
       },
       {
         id: 'admin-reports',
@@ -134,7 +136,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/reports',
         icon: BarChart3,
         keywords: ['reports', 'activity', 'logins', 'usage', 'csv', 'pdf', 'admin'],
-        allowedRoles: ['ADMIN'],
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
       },
       {
         id: 'admin-tickets',
@@ -142,7 +144,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
         to: '/admin/tickets',
         icon: Ticket,
         keywords: ['tickets', 'support', 'change requests', 'it', 'resolution', 'tkt'],
-        allowedRoles: ['ADMIN'],
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
       },
       {
         id: 'admin-settings',
@@ -160,7 +162,21 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
           'config',
           'admin',
         ],
-        allowedRoles: ['ADMIN'],
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+      },
+    ],
+  },
+  {
+    id: 'platform-saas-module',
+    title: 'PLATFORM SAAS',
+    items: [
+      {
+        id: 'platform-tenants',
+        label: 'Universities (SaaS)',
+        to: '/admin/tenants',
+        icon: Globe2,
+        keywords: ['universities', 'saas', 'tenants', 'subdomains', 'onboarding'],
+        allowedRoles: ['SUPER_ADMIN'],
       },
     ],
   },

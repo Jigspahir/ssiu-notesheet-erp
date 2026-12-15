@@ -1,6 +1,7 @@
 import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { METADATA_KEYS } from '../constants';
+import { RoleCode } from '../enums';
 import { AuthenticatedUser } from '../interfaces';
 import { User } from '../../modules/core/entities';
 import {
@@ -43,7 +44,7 @@ export function toAuthenticatedUser(user: User): AuthenticatedUser {
       : null,
     canViewPriorHistory: Boolean(user.canViewPriorHistory),
     canRouteDirectRegistrar: Boolean(user.canRouteDirectRegistrar),
-    isSuperAdmin: Boolean(user.isSuperAdmin),
+    isSuperAdmin: user.role.code === RoleCode.SUPER_ADMIN,
     email: user.email,
     fullName: user.fullName,
   };

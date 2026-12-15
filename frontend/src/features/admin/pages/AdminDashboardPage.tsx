@@ -32,11 +32,30 @@ type AdminDashboardTab =
   | 'settings'
   | 'tenants';
 
-export function AdminDashboardPage() {
+interface AdminDashboardPageProps {
+  initialTab?: AdminDashboardTab;
+}
+
+export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<AdminDashboardTab>('users');
+  const isPlatformSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [activeTab, setActiveTab] = useState<AdminDashboardTab>(() => {
+    if (initialTab === 'tenants' && !isPlatformSuperAdmin) {
+      return 'users';
+    }
+    if (initialTab) return initialTab;
+    return isPlatformSuperAdmin ? 'tenants' : 'users';
+  });
   const [overview, setOverview] = useState<AdminOverviewResult | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+
+  useEffect(() => {
+    if (initialTab === 'tenants' && isPlatformSuperAdmin) {
+      setActiveTab('tenants');
+    } else if (initialTab && initialTab !== 'tenants') {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, isPlatformSuperAdmin]);
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -113,7 +132,7 @@ export function AdminDashboardPage() {
     <div className="space-y-3.5">
       {/* Unified Admin Header Banner */}
       <PortalHeaderBanner
-        badgeLabel="ADMIN"
+        badgeLabel={isPlatformSuperAdmin ? 'SUPER_ADMIN' : 'ADMIN'}
         badgeIcon={<ShieldCheck className="mr-1 inline h-3 w-3" />}
         actions={
           <>
@@ -256,7 +275,7 @@ export function AdminDashboardPage() {
             <Settings className="h-3.5 w-3.5" />
             Organization &amp; System Settings
           </button>
-          {user?.isSuperAdmin && (
+          {isPlatformSuperAdmin && (
             <button
               type="button"
               onClick={() => setActiveTab('tenants')}
@@ -294,7 +313,7 @@ export function AdminDashboardPage() {
             onMutated={() => void loadOverview()}
           />
         )}
-        {activeTab === 'tenants' && user?.isSuperAdmin && <AdminTenantsPanel />}
+        {activeTab === 'tenants' && isPlatformSuperAdmin && <AdminTenantsPanel />}
       </section>
     </div>
   );

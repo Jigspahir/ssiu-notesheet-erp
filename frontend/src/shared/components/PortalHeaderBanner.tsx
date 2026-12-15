@@ -18,6 +18,7 @@ export const PORTAL_TITLES: Record<RoleCode, string> = {
   ACADEMIC_HEAD: 'Academic Head Portal',
   ACCOUNTS: 'Accounts & Disbursement Portal',
   ADMIN: 'ERP System Administrator Console',
+  SUPER_ADMIN: 'Jay Murlidhar Group — Platform SaaS Console',
   STUDENT: 'Student Academic Portal',
 };
 
@@ -36,6 +37,8 @@ export const PORTAL_SUBTITLES: Record<RoleCode, string> = {
     'Verify sanctioned financial notesheets, review payment purposes, and record payment disbursement.',
   ADMIN:
     'Manage users, roles, organizational units, system configuration, and live audit trails.',
+  SUPER_ADMIN:
+    'Onboard university workspaces, manage subdomain portals, and oversee Jay Murlidhar Group SaaS tenants.',
   STUDENT:
     'View your academic enrollment details, institutional assignment, and assigned faculty mentor.',
 };

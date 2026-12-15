@@ -12,7 +12,7 @@ export interface NotesheetRoutingStatusInfo {
 
 export function getNextSequentialRole(currentRole: RoleCode | null | undefined): RoleCode | null {
   if (!currentRole) return null;
-  if (currentRole === 'ADMIN') return 'HOD';
+  if (currentRole === 'ADMIN' || currentRole === 'SUPER_ADMIN') return 'HOD';
   const idx = WORKFLOW_CHAIN.indexOf(currentRole);
   if (idx < 0 || idx >= WORKFLOW_CHAIN.length - 1) {
     return null;

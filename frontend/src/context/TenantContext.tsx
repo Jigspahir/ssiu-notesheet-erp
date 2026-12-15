@@ -46,6 +46,14 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       const resolved = await apiRequest<TenantBranding>('/tenants/resolve', {
         query: { slug: tenantSlug },
       });
+      if (!resolved.isActive) {
+        setTenant(null);
+        setNotFound(true);
+        setNotFoundMessage(
+          `University portal '${resolved.slug}' is currently inactive.`,
+        );
+        return;
+      }
       setTenant(resolved);
       setNotFound(false);
       setNotFoundMessage(null);

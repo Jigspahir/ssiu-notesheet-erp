@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { DataSource, Repository } from 'typeorm';
 import { TABLE_NAMES } from '../../common/constants';
-import { AuditAction } from '../../common/enums';
+import { AuditAction, RoleCode } from '../../common/enums';
 import {
   AuthenticatedUser,
   JwtPayload,
@@ -37,8 +37,9 @@ export class AuthService {
     dto: LoginDto,
     meta?: RequestMeta,
     tenant?: TenantContext,
+    isPlatformAdminHost = false,
   ): Promise<LoginResult> {
-    const user = await this.validateCredentials(dto, tenant);
+    const user = await this.validateCredentials(dto, tenant, isPlatformAdminHost);
     const now = new Date();
 
     await this.dataSource.transaction(async (manager) => {
@@ -69,11 +70,17 @@ export class AuthService {
     });
 
     const authUser = toAuthenticatedUser(user);
-    const tenantScope = resolveTenantScope(authUser);
+    const activeTenantId =
+      authUser.isSuperAdmin && tenant ? tenant.id : authUser.universityId;
+    const tenantScope = resolveTenantScope({
+      ...authUser,
+      universityId: activeTenantId,
+    });
     const payload: JwtPayload = {
       sub: authUser.userId,
       role: authUser.role,
       universityId: authUser.universityId,
+      tenantId: activeTenantId,
       departmentId: authUser.departmentId,
       email: authUser.email,
     };
@@ -90,6 +97,7 @@ export class AuthService {
   private async validateCredentials(
     dto: LoginDto,
     tenant?: TenantContext,
+    isPlatformAdminHost = false,
   ): Promise<User> {
     const rawIdentifier = (dto.identifier ?? dto.email ?? '').trim();
     if (!rawIdentifier) {
@@ -112,9 +120,13 @@ export class AuthService {
       );
 
     if (tenant) {
-      query.andWhere('university.id = :tenantUniversityId', {
-        tenantUniversityId: tenant.id,
-      });
+      query.andWhere(
+        '(university.id = :tenantUniversityId OR role.code = :superAdminRole)',
+        {
+          tenantUniversityId: tenant.id,
+          superAdminRole: RoleCode.SUPER_ADMIN,
+        },
+      );
     }
 
     if (dto.universityCode?.trim()) {
@@ -133,13 +145,33 @@ export class AuthService {
     if (matches.length === 0) {
       throw new UnauthorizedException('Invalid credentials');
     }
+
+    let user = matches[0];
     if (matches.length > 1) {
+      const tenantMatch = tenant
+        ? matches.find((m) => m.universityId === tenant.id)
+        : undefined;
+      if (!tenantMatch) {
+        throw new UnauthorizedException(
+          'Multiple universities match this identifier; specify universityCode',
+        );
+      }
+      user = tenantMatch;
+    }
+
+    const isPlatformSuperAdmin = user.role?.code === RoleCode.SUPER_ADMIN;
+
+    if (isPlatformAdminHost && !isPlatformSuperAdmin) {
       throw new UnauthorizedException(
-        'Multiple universities match this identifier; specify universityCode',
+        'Only Platform Super Admins may sign in on the master admin portal.',
       );
     }
 
-    const user = matches[0];
+    if (tenant && !isPlatformSuperAdmin && user.universityId !== tenant.id) {
+      throw new UnauthorizedException(
+        'Your account does not belong to this university portal',
+      );
+    }
     if (!user.isActive) {
       throw new UnauthorizedException(
         'Account is deactivated. Please contact administration.',

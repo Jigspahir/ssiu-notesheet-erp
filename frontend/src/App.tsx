@@ -78,7 +78,7 @@ function RoleBasedDashboard() {
   if (user?.role === 'STUDENT') {
     return <Navigate to="/student/dashboard" replace />;
   }
-  if (user?.role === 'ADMIN') {
+  if (user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN') {
     return <AdminDashboardPage />;
   }
   return <NotesheetDashboardPage />;
@@ -105,7 +105,18 @@ function AdminOnlyRoute({ children }: { children: ReactNode }) {
   if (user?.role === 'STUDENT') {
     return <Navigate to="/student/dashboard" replace />;
   }
-  if (user?.role !== 'ADMIN') {
+  if (user?.role !== 'ADMIN' && user?.role !== 'SUPER_ADMIN') {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <>{children}</>;
+}
+
+function SuperAdminOnlyRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role === 'STUDENT') {
+    return <Navigate to="/student/dashboard" replace />;
+  }
+  if (user?.role !== 'SUPER_ADMIN') {
     return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
@@ -268,6 +279,14 @@ export function App() {
                 <AdminOnlyRoute>
                   <AdminTicketsPage />
                 </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/tenants"
+              element={
+                <SuperAdminOnlyRoute>
+                  <AdminDashboardPage initialTab="tenants" />
+                </SuperAdminOnlyRoute>
               }
             />
           </Route>

@@ -48,6 +48,7 @@ export const DEPARTMENT_TYPE_META: Record<
 
 export function getDefaultAccessScopeForRole(role: RoleCode): AccessScope {
   switch (role) {
+    case 'SUPER_ADMIN':
     case 'ADMIN':
     case 'RO_OFFICE':
     case 'VICE_PRESIDENT':
@@ -67,6 +68,7 @@ export function getDefaultAccessScopeForRole(role: RoleCode): AccessScope {
 
 export function getDefaultPermissionsForRole(role: RoleCode): UserModulePermissions {
   switch (role) {
+    case 'SUPER_ADMIN':
     case 'ADMIN':
       return {
         notesheets: { view: true, create: true, approve: false, export: true },

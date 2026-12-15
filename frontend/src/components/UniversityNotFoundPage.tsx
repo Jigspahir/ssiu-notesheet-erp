@@ -1,4 +1,5 @@
 import { AlertTriangle, Building2, ExternalLink } from 'lucide-react';
+import { buildTenantPortalUrl, DEFAULT_TENANT_SLUG } from '../utils/tenant';
 
 interface UniversityNotFoundPageProps {
   slug: string;
@@ -9,19 +10,7 @@ export function UniversityNotFoundPage({
   slug,
   message,
 }: UniversityNotFoundPageProps) {
-  const rootUrl = (() => {
-    if (typeof window === 'undefined') return '/';
-    const { protocol, hostname, port } = window.location;
-    const parts = hostname.toLowerCase().split('.').filter(Boolean);
-    if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
-      return `${protocol}//localhost${port ? `:${port}` : ''}/login`;
-    }
-    const base =
-      parts.length >= 4 && parts.slice(-2).join('.') === 'co.in'
-        ? parts.slice(-3).join('.')
-        : parts.slice(-2).join('.');
-    return `${protocol}//erp.${base}${port ? `:${port}` : ''}/login`;
-  })();
+  const rootUrl = buildTenantPortalUrl(DEFAULT_TENANT_SLUG);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12 text-slate-900">

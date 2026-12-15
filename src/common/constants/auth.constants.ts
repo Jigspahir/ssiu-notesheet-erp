@@ -12,6 +12,7 @@ export const UNIVERSITY_WIDE_ROLES: ReadonlySet<RoleCode> = new Set([
 ]);
 
 export const SUPER_ADMIN_ROLES: ReadonlySet<RoleCode> = new Set([
+  RoleCode.SUPER_ADMIN,
   RoleCode.ADMIN,
 ]);
 

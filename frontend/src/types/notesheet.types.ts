@@ -1,4 +1,5 @@
 export type RoleCode =
+  | 'SUPER_ADMIN'
   | 'ADMIN'
   | 'FACULTY'
   | 'HOD'

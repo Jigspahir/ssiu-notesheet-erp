@@ -5,12 +5,14 @@ import loginBg from '../../assets/v2-login-bg.jpg';
 import { TenantLogo } from '../../components/TenantLogo';
 import { useAuth } from '../../context/AuthContext';
 import { useTenant } from '../../context/TenantContext';
+import { isPlatformMasterAdminHost } from '../../utils/tenant';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ENROLLMENT_PATTERN = /^[A-Za-z0-9/_-]{3,50}$/;
 
 export function LoginPage() {
   const { tenant } = useTenant();
+  const isMasterAdminHost = isPlatformMasterAdminHost();
   const {
     user,
     isAuthenticated,
@@ -35,7 +37,13 @@ export function LoginPage() {
   if (!isLoading && isAuthenticated) {
     return (
       <Navigate
-        to={user?.role === 'STUDENT' ? '/student/dashboard' : '/dashboard'}
+        to={
+          user?.role === 'STUDENT'
+            ? '/student/dashboard'
+            : user?.role === 'SUPER_ADMIN'
+              ? '/admin/tenants'
+              : '/dashboard'
+        }
         replace
       />
     );
@@ -75,7 +83,11 @@ export function LoginPage() {
       const loggedInUser = await login(trimmedIdentifier, password);
       setPassword('');
       navigate(
-        loggedInUser.role === 'STUDENT' ? '/student/dashboard' : '/dashboard',
+        loggedInUser.role === 'STUDENT'
+          ? '/student/dashboard'
+          : loggedInUser.role === 'SUPER_ADMIN'
+            ? '/admin/tenants'
+            : '/dashboard',
         { replace: true },
       );
     } catch (err) {
@@ -101,13 +113,19 @@ export function LoginPage() {
         {/* Top University Title */}
         <header className="mb-16 max-w-2xl px-2 text-center sm:mb-20">
           <h1 className="text-base leading-snug font-extrabold tracking-wider text-white uppercase drop-shadow-md sm:text-xl md:text-2xl">
-            {(tenant?.name ?? 'SWARRNIM STARTUP & INNOVATION UNIVERSITY').toUpperCase()}
+            {isMasterAdminHost
+              ? 'JAY MURLIDHAR GROUP'
+              : (
+                  tenant?.name ?? 'SWARRNIM STARTUP & INNOVATION UNIVERSITY'
+                ).toUpperCase()}
           </h1>
           <p className="mt-1.5 text-xs font-medium tracking-wide text-slate-100/90 drop-shadow sm:text-sm">
-            {tenant?.tagline ??
-              (tenant?.slug === 'ssiu' || !tenant
-                ? "India's First Startup University"
-                : 'Official University ERP Portal')}
+            {isMasterAdminHost
+              ? 'Master SaaS Platform Administration'
+              : (tenant?.tagline ??
+                (tenant?.slug === 'ssiu' || !tenant
+                  ? "India's First Startup University"
+                  : 'Official University ERP Portal'))}
           </p>
         </header>
 
@@ -155,7 +173,9 @@ export function LoginPage() {
                 htmlFor="login-email"
                 className="mb-1.5 block text-xs font-semibold text-slate-100"
               >
-                Official Email or Enrollment No.
+                {isMasterAdminHost
+                  ? 'Super Admin Email'
+                  : 'Official Email or Enrollment No.'}
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
@@ -166,9 +186,11 @@ export function LoginPage() {
                   disabled={submitting}
                   autoComplete="username"
                   placeholder={
-                    tenant?.slug && tenant.slug !== 'ssiu'
-                      ? `name@${tenant.slug}.edu.in or Enrollment No.`
-                      : 'name@swarrnim.edu.in or Enrollment No.'
+                    isMasterAdminHost
+                      ? 'name@gmail.com or admin email'
+                      : tenant?.slug && tenant.slug !== 'ssiu'
+                        ? `name@${tenant.slug}.edu.in or Enrollment No.`
+                        : 'name@swarrnim.edu.in or Enrollment No.'
                   }
                   value={email}
                   aria-invalid={Boolean(fieldErrors.email)}

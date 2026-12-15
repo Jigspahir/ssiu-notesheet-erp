@@ -33,6 +33,18 @@ interface TenantFormState {
   defaultDepartmentCode: string;
 }
 
+const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const RESERVED_SLUGS = new Set([
+  'www',
+  'erp',
+  'app',
+  'api',
+  'admin',
+  'portal',
+  'mail',
+]);
+const CODE_PATTERN = /^[A-Z0-9_-]{2,50}$/;
+
 const INPUT_CLASS =
   'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none';
 
@@ -120,18 +132,36 @@ export function AdminTenantsPanel() {
     e.preventDefault();
     setFormError(null);
 
-    if (!form.slug.trim() || !form.code.trim() || !form.name.trim()) {
+    const trimmedSlug = form.slug.trim().toLowerCase();
+    const trimmedCode = form.code.trim().toUpperCase();
+    const trimmedName = form.name.trim();
+
+    if (!trimmedSlug || !trimmedCode || !trimmedName) {
       setFormError('Subdomain slug, university code, and name are required.');
+      return;
+    }
+
+    if (!SLUG_PATTERN.test(trimmedSlug) || RESERVED_SLUGS.has(trimmedSlug)) {
+      setFormError(
+        'Subdomain slug must be 2–63 lowercase letters, numbers, or hyphens (and cannot use reserved names like erp, www, api, or admin).',
+      );
+      return;
+    }
+
+    if (!CODE_PATTERN.test(trimmedCode)) {
+      setFormError(
+        'University code must be 2–50 uppercase letters, numbers, underscores, or hyphens.',
+      );
       return;
     }
 
     const trimmedLogoUrl = form.logoUrl.trim();
     if (
       trimmedLogoUrl &&
-      !/^(https?:\/\/|\/)/i.test(trimmedLogoUrl)
+      !/^(https?:\/\/.+|\/.+)/i.test(trimmedLogoUrl)
     ) {
       setFormError(
-        'Custom Logo URL must be an image URL starting with https://, http://, or /.',
+        'Custom Logo URL must be a valid https://, http://, or relative / image path.',
       );
       return;
     }
@@ -350,10 +380,13 @@ export function AdminTenantsPanel() {
               type="submit"
               form="superadmin-tenant-form"
               disabled={saving}
-              className="rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {saving
-                ? 'Saving...'
+                ? form.mode === 'create'
+                  ? 'Creating Portal...'
+                  : 'Saving...'
                 : form.mode === 'create'
                   ? 'Create University Portal'
                   : 'Save Changes'}
@@ -383,11 +416,20 @@ export function AdminTenantsPanel() {
                 disabled={form.mode === 'edit' && form.slug === 'ssiu'}
                 value={form.slug}
                 onChange={(e) =>
-                  setForm((p) => ({ ...p, slug: e.target.value.toLowerCase() }))
+                  setForm((p) => ({
+                    ...p,
+                    slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                  }))
                 }
                 placeholder="e.g. parul or ganpat"
                 className={`${INPUT_CLASS} font-mono disabled:bg-slate-100`}
               />
+              <p className="mt-0.5 truncate text-[10px] text-slate-500">
+                Portal:{' '}
+                <span className="font-mono font-medium text-blue-700">
+                  {form.slug || '<slug>'}.erp.jaymurlidhargroup.co.in
+                </span>
+              </p>
             </div>
 
             <div>
