@@ -74,40 +74,49 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
     }
   }, [initialTab, isPlatformSuperAdmin]);
 
-  const loadOverview = useCallback(async () => {
-    setLoadingOverview(true);
-    setColdStartHint(null);
-    setTenantsLoadError(null);
-    try {
-      if (isPlatformSuperAdmin) {
-        const list = await adminApi.listTenants({
-          retries: 2,
-          slowThresholdMs: 8000,
-          onSlowRequest: () =>
-            setColdStartHint('Waking up backend server...'),
-          onRetrying: (attempt, max) =>
-            setColdStartHint(
-              `Waking up backend server... (retrying ${attempt}/${max})`,
-            ),
-        });
-        setTenants(list);
-      } else {
-        const data = await adminApi.getOverview();
-        setOverview(data);
+  const loadOverview = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      if (!silent) {
+        setLoadingOverview(true);
+        setColdStartHint(null);
+        setTenantsLoadError(null);
       }
-    } catch (err) {
-      if (isPlatformSuperAdmin) {
-        setTenantsLoadError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to load university tenants',
-        );
+      try {
+        if (isPlatformSuperAdmin) {
+          const list = await adminApi.listTenants({
+            retries: 2,
+            slowThresholdMs: 8000,
+            onSlowRequest: () =>
+              !silent && setColdStartHint('Waking up backend server...'),
+            onRetrying: (attempt, max) =>
+              !silent &&
+              setColdStartHint(
+                `Waking up backend server... (retrying ${attempt}/${max})`,
+              ),
+          });
+          setTenants(list);
+        } else {
+          const data = await adminApi.getOverview();
+          setOverview(data);
+        }
+      } catch (err) {
+        if (isPlatformSuperAdmin && !silent) {
+          setTenantsLoadError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load university tenants',
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoadingOverview(false);
+          setColdStartHint(null);
+        }
       }
-    } finally {
-      setLoadingOverview(false);
-      setColdStartHint(null);
-    }
-  }, [isPlatformSuperAdmin]);
+    },
+    [isPlatformSuperAdmin],
+  );
 
   useEffect(() => {
     void loadOverview();
@@ -251,7 +260,12 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
               initialLoading={loadingOverview}
               initialColdStartHint={coldStartHint}
               initialError={tenantsLoadError}
-              onMutated={() => void loadOverview()}
+              onTenantUpdated={(updated) =>
+                setTenants((prev) =>
+                  prev.map((item) => (item.id === updated.id ? updated : item)),
+                )
+              }
+              onMutated={() => void loadOverview({ silent: true })}
             />
           )}
         </section>

@@ -1947,7 +1947,7 @@ export class AdminService {
     return qb.andWhere(
       `(${alias}.new_values IS NULL OR (
         COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}.new_values, '$.event')), '') NOT IN ('SUPER_ADMIN_IMPERSONATION', 'SUPER_ADMIN_PASSWORD_RESET')
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}.new_values, '$.actionType')), '') NOT IN ('IMPERSONATION', 'SUPER_ADMIN_RESET', 'POLICY_CHANGE')
+        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}.new_values, '$.actionType')), '') NOT IN ('IMPERSONATION', 'SUPER_ADMIN_RESET', 'POLICY_CHANGE', 'TENANT_STATUS_CHANGE')
         AND JSON_EXTRACT(${alias}.new_values, '$.impersonatedBy') IS NULL
         AND COALESCE(JSON_EXTRACT(${alias}.new_values, '$.impersonatedSession'), FALSE) != TRUE
         AND COALESCE(JSON_EXTRACT(${alias}.new_values, '$.superAdminAction'), FALSE) != TRUE

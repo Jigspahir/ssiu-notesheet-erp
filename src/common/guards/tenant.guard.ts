@@ -12,6 +12,7 @@ import { Repository } from 'typeorm';
 import { METADATA_KEYS } from '../constants';
 import type { AuthenticatedRequest, TenantContext } from '../interfaces';
 import {
+  isPlatformMasterAdminHostFromRequest,
   isValidTenantSlugFormat,
   resolveTenantSlugFromRequest,
 } from '../utils/tenant-slug.util';
@@ -53,8 +54,25 @@ export class TenantGuard implements CanActivate {
       throw new NotFoundException(`University portal '${slug}' was not found`);
     }
 
+    const isMasterAdminHost = isPlatformMasterAdminHostFromRequest(request);
+
     if (!university.isActive) {
-      if (skipTenant) {
+      if (skipTenant || isMasterAdminHost) {
+        if (isMasterAdminHost) {
+          request.tenant = {
+            id: university.id,
+            slug: university.slug,
+            code: university.code,
+            name: university.name,
+            shortName: university.shortName,
+            logoUrl: university.logoUrl,
+            tagline: university.tagline,
+            allowSelfPasswordChange: Boolean(
+              university.allowSelfPasswordChange ?? true,
+            ),
+            isActive: university.isActive,
+          };
+        }
         return true;
       }
       throw new ForbiddenException(

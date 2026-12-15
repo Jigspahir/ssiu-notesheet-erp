@@ -126,6 +126,7 @@ interface AdminTenantsPanelProps {
   initialLoading?: boolean;
   initialColdStartHint?: string | null;
   initialError?: string | null;
+  onTenantUpdated?: (updated: SuperAdminTenantItem) => void;
   onMutated?: () => void;
 }
 
@@ -135,6 +136,7 @@ export function AdminTenantsPanel({
   initialLoading = false,
   initialColdStartHint = null,
   initialError = null,
+  onTenantUpdated,
   onMutated,
 }: AdminTenantsPanelProps = {}) {
   const { tenant: activeTenant, refreshTenant } = useTenant();
@@ -577,6 +579,7 @@ export function AdminTenantsPanel({
       setTenants((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
       );
+      onTenantUpdated?.(updated);
       if (activeTenant?.id === updated.id) {
         await refreshTenant();
       }
@@ -655,6 +658,7 @@ export function AdminTenantsPanel({
     if (!statusConfirmTenant) return;
     setStatusSaving(true);
     setStatusError(null);
+    setError(null);
     setNotice(null);
     try {
       const updated = await adminApi.updateTenantStatus(
@@ -664,6 +668,7 @@ export function AdminTenantsPanel({
       setTenants((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
       );
+      onTenantUpdated?.(updated);
       if (activeTenant && activeTenant.id === updated.id) {
         await refreshTenant();
       }
@@ -676,11 +681,12 @@ export function AdminTenantsPanel({
       );
       setStatusConfirmTenant(null);
     } catch (err) {
-      setStatusError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to update university portal status',
-      );
+          : 'Unable to update university portal status';
+      setStatusError(msg);
+      setError(msg);
     } finally {
       setStatusSaving(false);
     }
@@ -827,6 +833,10 @@ export function AdminTenantsPanel({
           allowSelfPasswordChange: form.allowSelfPasswordChange,
           isActive: form.isActive,
         });
+        setTenants((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item)),
+        );
+        onTenantUpdated?.(updated);
         setNotice(`Updated university '${updated.name}' (${updated.slug}).`);
         if (activeTenant?.id === updated.id) {
           await refreshTenant();
@@ -949,7 +959,7 @@ export function AdminTenantsPanel({
                           size="xs"
                           rounded="md"
                         >
-                          {t.isActive ? 'Active' : 'Inactive'}
+                          {t.isActive ? 'Active' : 'Suspended'}
                         </Badge>
                         <button
                           type="button"
@@ -987,32 +997,29 @@ export function AdminTenantsPanel({
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={t.slug === 'ssiu'}
+                      disabled={
+                        statusSaving && statusConfirmTenant?.id === t.id
+                      }
                       onClick={() => openStatusConfirmation(t)}
                       title={
-                        t.slug === 'ssiu'
-                          ? 'Primary root SSIU portal cannot be suspended'
-                          : t.isActive
-                            ? `Suspend ${t.name} portal`
-                            : `Activate ${t.name} portal`
-                      }
-                      className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
                         t.isActive
-                          ? 'border-amber-200 bg-amber-50/70 text-amber-800 hover:border-amber-300 hover:bg-amber-100/70'
+                          ? `Suspend ${t.name} portal`
+                          : `Activate ${t.name} portal`
+                      }
+                      className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                        t.isActive
+                          ? 'border-amber-200 bg-amber-50/80 text-amber-800 hover:border-amber-300 hover:bg-amber-100/80'
                           : 'border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100/80'
                       }`}
                     >
-                      {t.isActive ? (
-                        <>
-                          <PauseCircle className="h-3 w-3" />
-                          Suspend
-                        </>
+                      {statusSaving && statusConfirmTenant?.id === t.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : t.isActive ? (
+                        <PauseCircle className="h-3 w-3" />
                       ) : (
-                        <>
-                          <PlayCircle className="h-3 w-3" />
-                          Activate
-                        </>
+                        <PlayCircle className="h-3 w-3" />
                       )}
+                      {t.isActive ? 'Suspend' : 'Activate'}
                     </button>
 
                     <button
@@ -1293,7 +1300,6 @@ export function AdminTenantsPanel({
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
                   <input
                     type="checkbox"
-                    disabled={form.slug === 'ssiu'}
                     checked={form.isActive}
                     onChange={(e) =>
                       setForm((p) => ({ ...p, isActive: e.target.checked }))

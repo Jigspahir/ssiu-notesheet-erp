@@ -188,7 +188,7 @@ export class AuthService {
     if (!user.role) {
       throw new UnauthorizedException('Account role is unavailable');
     }
-    if (!user.university || !user.university.isActive) {
+    if (!isPlatformSuperAdmin && (!user.university || !user.university.isActive)) {
       throw new UnauthorizedException(
         user.university
           ? `University portal '${user.university.name}' is currently suspended. Please contact platform administration.`

@@ -755,11 +755,12 @@ export class TenantsService implements OnModuleInit {
       throw new NotFoundException(`University #${id} not found`);
     }
 
-    if (existing.slug === 'ssiu' && dto.isActive === false) {
-      throw new BadRequestException(
-        'The primary root university portal (ssiu) cannot be deactivated',
-      );
-    }
+    const requestedIsActive =
+      dto.isActive !== undefined
+        ? Boolean(dto.isActive)
+        : dto.status !== undefined
+          ? dto.status === 'ACTIVE'
+          : undefined;
 
     if (dto.slug !== undefined) {
       const nextSlug = normalizeTenantSlugInput(dto.slug);
@@ -826,13 +827,18 @@ export class TenantsService implements OnModuleInit {
     if (dto.allowSelfPasswordChange !== undefined) {
       existing.allowSelfPasswordChange = dto.allowSelfPasswordChange;
     }
-    if (dto.isActive !== undefined) existing.isActive = dto.isActive;
+    if (requestedIsActive !== undefined) {
+      existing.isActive = requestedIsActive;
+    }
 
     await this.universityRepository.save(existing);
 
     const policyChanged =
       dto.allowSelfPasswordChange !== undefined &&
       Boolean(dto.allowSelfPasswordChange) !== oldValues.allowSelfPasswordChange;
+    const statusChanged =
+      requestedIsActive !== undefined &&
+      Boolean(requestedIsActive) !== Boolean(oldValues.isActive);
 
     await this.auditService.log({
       universityId: existing.id,
@@ -842,6 +848,19 @@ export class TenantsService implements OnModuleInit {
       recordId: existing.id,
       oldValues,
       newValues: {
+        ...(statusChanged
+          ? {
+              event: existing.isActive ? 'TENANT_ACTIVATED' : 'TENANT_SUSPENDED',
+              actionType: 'TENANT_STATUS_CHANGE',
+              status: existing.isActive ? 'ACTIVE' : 'SUSPENDED',
+              targetUserId: actor.userId,
+              targetUserName: `${existing.name} (${existing.code})`,
+              targetUserEmail: `${existing.slug}.erp.jaymurlidhargroup.co.in`,
+              changedByUserId: actor.userId,
+              changedByName: actor.fullName,
+              changedByRole: actor.role,
+            }
+          : {}),
         ...(policyChanged
           ? {
               event: 'SELF_PASSWORD_POLICY_UPDATED',
@@ -1728,6 +1747,9 @@ export class TenantsService implements OnModuleInit {
       } else if (resolvedActionType === 'POLICY_CHANGE') {
         const nextAllowed = Boolean(nv.allowSelfPasswordChange);
         summary = `Self password change ${nextAllowed ? 'enabled' : 'disabled'} for ${log.university?.code ?? 'university'}`;
+      } else if (resolvedActionType === 'TENANT_STATUS_CHANGE') {
+        const nextActive = Boolean(nv.isActive);
+        summary = `University portal ${nextActive ? 'activated' : 'suspended'} (${log.university?.code ?? 'university'})`;
       }
 
       if (query.search && query.search.trim()) {

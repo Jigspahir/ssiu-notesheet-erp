@@ -33,6 +33,7 @@ const ACTION_BADGE_META: Record<
   SUPER_ADMIN_RESET: { label: 'Super Admin PW Reset', tone: 'purple' },
   IMPERSONATION: { label: 'Impersonation', tone: 'rose' },
   POLICY_CHANGE: { label: 'PW Policy Update', tone: 'slate' },
+  TENANT_STATUS_CHANGE: { label: 'Portal Status', tone: 'amber' },
 };
 
 export function SuperAdminSecurityLogsPanel({
@@ -148,6 +149,7 @@ export function SuperAdminSecurityLogsPanel({
           <option value="SUPER_ADMIN_RESET">Super Admin Reset</option>
           <option value="IMPERSONATION">Super Admin Impersonation</option>
           <option value="POLICY_CHANGE">Password Policy Update</option>
+          <option value="TENANT_STATUS_CHANGE">Portal Status (Suspend/Activate)</option>
         </select>
       </div>
 

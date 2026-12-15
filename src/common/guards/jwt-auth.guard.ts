@@ -76,13 +76,13 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('User account is inactive or unavailable');
     }
 
-    if (!user.university.isActive) {
+    const isPlatformSuperAdmin = user.role.code === RoleCode.SUPER_ADMIN;
+
+    if (!isPlatformSuperAdmin && !user.university.isActive) {
       throw new UnauthorizedException(
         `University portal '${user.university.name}' is currently suspended. Please contact platform administration.`,
       );
     }
-
-    const isPlatformSuperAdmin = user.role.code === RoleCode.SUPER_ADMIN;
 
     if (
       !isPlatformSuperAdmin &&

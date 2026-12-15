@@ -211,6 +211,16 @@ export class UpdateUniversityTenantDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @IsIn(['ACTIVE', 'SUSPENDED', 'INACTIVE'], {
+    message: 'status must be ACTIVE, SUSPENDED, or INACTIVE',
+  })
+  status?: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
 }
 
 export class UpdateTenantPasswordPolicyDto {
@@ -356,6 +366,16 @@ export class CreateTenantUserDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @IsIn(['ACTIVE', 'SUSPENDED', 'INACTIVE'], {
+    message: 'status must be ACTIVE, SUSPENDED, or INACTIVE',
+  })
+  status?: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
 }
 
 export class BulkCreateTenantUsersDto {
