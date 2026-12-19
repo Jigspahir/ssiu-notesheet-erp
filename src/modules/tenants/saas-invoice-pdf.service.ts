@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import PDFDocument = require('pdfkit');
@@ -154,6 +155,15 @@ function amountToIndianWords(amount: number | string): string {
 
 @Injectable()
 export class SaasInvoicePdfService {
+  constructor(
+    @Optional() private readonly configService?: ConfigService,
+  ) {}
+
+  private readConfig(key: string): string {
+    const val = this.configService?.get<string>(key) ?? process.env[key] ?? '';
+    return typeof val === 'string' ? val.trim() : String(val).trim();
+  }
+
   async generateReceiptBuffer(
     university: University,
     invoice: SaasInvoice,
@@ -206,9 +216,12 @@ export class SaasInvoicePdfService {
     const textDark = '#0f172a';
     const textMuted = '#475569';
 
-    const gstin = (process.env.SAAS_GSTIN ?? '').trim();
-    const companyAddress = (process.env.SAAS_COMPANY_ADDRESS ?? '').trim();
-    const bankDetails = (process.env.SAAS_BANK_DETAILS ?? '').trim();
+    const gstin =
+      this.readConfig('SAAS_GSTIN') || this.readConfig('COMPANY_GSTIN');
+    const sacCode =
+      this.readConfig('SAAS_SAC_CODE') || this.readConfig('SAAS_SAC');
+    const companyAddress = this.readConfig('SAAS_COMPANY_ADDRESS');
+    const bankDetails = this.readConfig('SAAS_BANK_DETAILS');
 
     const invoiceTitle = gstin ? 'TAX INVOICE' : 'COMMERCIAL INVOICE';
     const effectiveStatus = resolveEffectivePaymentStatus(invoice);
@@ -290,7 +303,7 @@ export class SaasInvoicePdfService {
 
     const sellerMetaLines = [
       'Portal: admin.erp.jaymurlidhargroup.co.in',
-      gstin ? `GSTIN/UIN: ${gstin}` : 'Category: SaaS / Enterprise Software Licensing',
+      gstin ? `GSTIN/UIN: ${gstin}` : 'GSTIN/UIN: ',
       ...(companyAddress ? [companyAddress] : []),
     ];
     const sellerMetaTop = Math.max(sellerTextY, sellerStartY + 40);
@@ -543,7 +556,7 @@ export class SaasInvoicePdfService {
       .fillColor(textDark)
       .font('Courier')
       .fontSize(8.2)
-      .text('998314', cellX + 4, itemTopY + 9, {
+      .text(sacCode, cellX + 4, itemTopY + 9, {
         width: cols[2].w - 8,
         align: 'center',
       });
