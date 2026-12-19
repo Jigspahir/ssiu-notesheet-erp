@@ -2797,7 +2797,20 @@ export class TenantsService implements OnModuleInit {
             ? amountNum
             : Number(existing.annualAmount ?? 0);
       const nextStatus =
-        dto.paymentStatus ?? SubscriptionPaymentStatus.PAID;
+        amountNum > 0 && dto.paymentStatus === SubscriptionPaymentStatus.TRIAL
+          ? SubscriptionPaymentStatus.PAID
+          : dto.paymentStatus ??
+            (amountNum > 0
+              ? SubscriptionPaymentStatus.PAID
+              : SubscriptionPaymentStatus.TRIAL);
+      const rawUtr = dto.transactionReference?.trim() ?? '';
+      const cleanUtr =
+        !rawUtr ||
+        rawUtr === '0' ||
+        rawUtr.toLowerCase() === 'null' ||
+        rawUtr.toLowerCase() === 'undefined'
+          ? null
+          : rawUtr;
 
       const periodStart =
         dto.periodStart ?? existing.subscriptionStartDate ?? todayIso;
@@ -2824,7 +2837,7 @@ export class TenantsService implements OnModuleInit {
           amount: amountNum.toFixed(2),
           paymentStatus: nextStatus,
           paymentMethod: dto.paymentMethod?.trim() || 'Bank Transfer / UPI',
-          transactionReference: dto.transactionReference?.trim() || null,
+          transactionReference: cleanUtr,
           paidAt:
             nextStatus === SubscriptionPaymentStatus.PAID ? new Date() : null,
           periodStart,

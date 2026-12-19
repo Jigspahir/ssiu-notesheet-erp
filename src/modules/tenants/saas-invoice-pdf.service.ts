@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import PDFDocument = require('pdfkit');
+import { SubscriptionPaymentStatus } from '../../common/enums';
 import { SaasInvoice, University } from '../core/entities';
 
 function formatInr(amount: number | string): string {
@@ -11,6 +12,15 @@ function formatInr(amount: number | string): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function formatAmountOnly(amount: number | string): string {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num)) return '0.00';
+  return num.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 function formatDateText(value: Date | string | null | undefined): string {
@@ -24,6 +34,124 @@ function formatDateText(value: Date | string | null | undefined): string {
   });
 }
 
+function sanitizeUtr(
+  raw: string | null | undefined,
+  status: SubscriptionPaymentStatus,
+): string {
+  const trimmed = (raw ?? '').trim();
+  if (
+    !trimmed ||
+    trimmed === '0' ||
+    trimmed.toLowerCase() === 'null' ||
+    trimmed.toLowerCase() === 'undefined'
+  ) {
+    return status === SubscriptionPaymentStatus.DUE ||
+      status === SubscriptionPaymentStatus.OVERDUE
+      ? 'Pending'
+      : '—';
+  }
+  return trimmed;
+}
+
+function resolveEffectivePaymentStatus(
+  invoice: SaasInvoice,
+): SubscriptionPaymentStatus {
+  const amountNum = Number(invoice.amount ?? 0);
+  if (invoice.paidAt && amountNum > 0) {
+    return SubscriptionPaymentStatus.PAID;
+  }
+  if (
+    invoice.paymentStatus === SubscriptionPaymentStatus.PAID ||
+    invoice.paymentStatus === SubscriptionPaymentStatus.TRIAL ||
+    invoice.paymentStatus === SubscriptionPaymentStatus.DUE ||
+    invoice.paymentStatus === SubscriptionPaymentStatus.OVERDUE
+  ) {
+    return invoice.paymentStatus;
+  }
+  return amountNum > 0
+    ? SubscriptionPaymentStatus.PAID
+    : SubscriptionPaymentStatus.TRIAL;
+}
+
+const ONES = [
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen',
+];
+
+const TENS = [
+  '',
+  '',
+  'Twenty',
+  'Thirty',
+  'Forty',
+  'Fifty',
+  'Sixty',
+  'Seventy',
+  'Eighty',
+  'Ninety',
+];
+
+function twoDigitsToWords(n: number): string {
+  if (n < 20) return ONES[n];
+  const tens = Math.floor(n / 10);
+  const rem = n % 10;
+  return rem ? `${TENS[tens]} ${ONES[rem]}` : TENS[tens];
+}
+
+function integerToIndianWords(num: number): string {
+  if (num === 0) return 'Zero';
+  const parts: string[] = [];
+
+  const crore = Math.floor(num / 10_000_000);
+  num %= 10_000_000;
+  const lakh = Math.floor(num / 100_000);
+  num %= 100_000;
+  const thousand = Math.floor(num / 1000);
+  num %= 1000;
+  const hundred = Math.floor(num / 100);
+  const rest = num % 100;
+
+  if (crore > 0) parts.push(`${integerToIndianWords(crore)} Crore`);
+  if (lakh > 0) parts.push(`${twoDigitsToWords(lakh)} Lakh`);
+  if (thousand > 0) parts.push(`${twoDigitsToWords(thousand)} Thousand`);
+  if (hundred > 0) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest > 0) parts.push(twoDigitsToWords(rest));
+
+  return parts.join(' ');
+}
+
+function amountToIndianWords(amount: number | string): string {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num) || num <= 0) {
+    return 'Indian Rupees Zero Only';
+  }
+  const rupees = Math.floor(num);
+  const paise = Math.round((num - rupees) * 100);
+  const rupeeWords = integerToIndianWords(rupees);
+  if (paise > 0) {
+    return `Indian Rupees ${rupeeWords} and ${twoDigitsToWords(paise)} Paise Only`;
+  }
+  return `Indian Rupees ${rupeeWords} Only`;
+}
+
 @Injectable()
 export class SaasInvoicePdfService {
   async generateReceiptBuffer(
@@ -33,11 +161,11 @@ export class SaasInvoicePdfService {
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({
         size: 'A4',
-        margin: 40,
+        margin: 34,
         info: {
-          Title: `SaaS Receipt ${invoice.invoiceNumber} - ${university.code}`,
+          Title: `Invoice ${invoice.invoiceNumber} - ${university.code}`,
           Author: 'Jay Murlidhar Tech Solutions',
-          Subject: `Commercial Subscription Receipt - ${university.name}`,
+          Subject: `Commercial SaaS Invoice - ${university.name}`,
         },
       });
 
@@ -46,288 +174,587 @@ export class SaasInvoicePdfService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      this.renderReceipt(doc, university, invoice);
+      this.renderInvoice(doc, university, invoice);
       doc.end();
     });
   }
 
-  private renderReceipt(
+  private drawBox(
+    doc: PDFKit.PDFDocument,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fillColor?: string,
+  ): void {
+    doc.lineWidth(0.6).strokeColor('#111827');
+    if (fillColor) {
+      doc.rect(x, y, w, h).fillAndStroke(fillColor, '#111827');
+    } else {
+      doc.rect(x, y, w, h).stroke('#111827');
+    }
+  }
+
+  private renderInvoice(
     doc: PDFKit.PDFDocument,
     university: University,
     invoice: SaasInvoice,
   ): void {
-    const pageWidth = doc.page.width - 80;
-    const left = 40;
-    let y = 40;
+    const left = 34;
+    const width = doc.page.width - left * 2; // 527.28pt on A4
+    const borderColor = '#111827';
+    const textDark = '#0f172a';
+    const textMuted = '#475569';
 
-    // Top accent bar
-    doc.rect(left, y, pageWidth, 4).fill('#7e22ce');
-    y += 14;
+    const gstin = (process.env.SAAS_GSTIN ?? '').trim();
+    const companyAddress = (process.env.SAAS_COMPANY_ADDRESS ?? '').trim();
+    const bankDetails = (process.env.SAAS_BANK_DETAILS ?? '').trim();
 
+    const invoiceTitle = gstin ? 'TAX INVOICE' : 'COMMERCIAL INVOICE';
+    const effectiveStatus = resolveEffectivePaymentStatus(invoice);
+    const utrDisplay = sanitizeUtr(invoice.transactionReference, effectiveStatus);
+    const paymentMethodDisplay =
+      invoice.paymentMethod?.trim() || 'Online / Bank Transfer';
+    const amountNum = Number(invoice.amount ?? 0);
+    const safeAmount = Number.isFinite(amountNum) ? amountNum : 0;
+
+    let y = 30;
+
+    // Top centered TallyPrime-style title
+    doc
+      .fillColor(textDark)
+      .font('Helvetica-Bold')
+      .fontSize(12)
+      .text(invoiceTitle, left, y, { width, align: 'center' });
+    y += 16;
+    doc
+      .fillColor(textMuted)
+      .font('Helvetica')
+      .fontSize(7.5)
+      .text(
+        gstin
+          ? '(Original for Recipient — SaaS Subscription Tax Invoice)'
+          : '(Original for Recipient — SaaS Subscription Commercial Receipt)',
+        left,
+        y,
+        { width, align: 'center' },
+      );
+    y += 13;
+
+    // Split top grid: Left Seller + Buyer, Right Invoice Metadata
+    const leftColW = Math.round(width * 0.52); // ~274pt
+    const rightColW = width - leftColW; // ~253pt
+    const rightX = left + leftColW;
+
+    // 1. Seller Box (Top Left)
+    const sellerStartY = y;
     const logoCandidates = [
       path.resolve(process.cwd(), 'frontend/public/jmg-super-admin-logo.png'),
       path.resolve(process.cwd(), '../frontend/public/jmg-super-admin-logo.png'),
     ];
     const logoPath = logoCandidates.find((p) => fs.existsSync(p));
-    let brandTextLeft = left;
+
+    let sellerTextY = sellerStartY + 7;
+    let sellerTextX = left + 8;
+    let sellerTextW = leftColW - 16;
 
     if (logoPath) {
       try {
-        doc.image(logoPath, left, y, { fit: [120, 42] });
-        brandTextLeft = left + 132;
+        doc.image(logoPath, left + 8, sellerStartY + 7, { fit: [82, 30] });
+        sellerTextX = left + 96;
+        sellerTextW = leftColW - 104;
       } catch {
-        brandTextLeft = left;
+        // Fallback cleanly to full width text
       }
     }
 
     doc
-      .fillColor('#0f172a')
+      .fillColor(textDark)
       .font('Helvetica-Bold')
-      .fontSize(15)
-      .text('Jay Murlidhar Tech Solutions', brandTextLeft, y + 2, {
-        width: 260,
+      .fontSize(10.5)
+      .text('Jay Murlidhar Tech Solutions', sellerTextX, sellerTextY, {
+        width: sellerTextW,
       });
+    sellerTextY = doc.y + 1;
     doc
-      .fillColor('#475569')
+      .fillColor(textMuted)
       .font('Helvetica')
-      .fontSize(9)
+      .fontSize(7.8)
       .text(
         'University ERP & Notesheet SaaS Platform',
-        brandTextLeft,
-        y + 20,
-        { width: 260 },
+        sellerTextX,
+        sellerTextY,
+        { width: sellerTextW },
       );
+    sellerTextY = doc.y + 2;
 
-    // Receipt metadata top-right
+    const sellerMetaLines = [
+      'Portal: admin.erp.jaymurlidhargroup.co.in',
+      gstin ? `GSTIN/UIN: ${gstin}` : 'Category: SaaS / Enterprise Software Licensing',
+      ...(companyAddress ? [companyAddress] : []),
+    ];
+    const sellerMetaTop = Math.max(sellerTextY, sellerStartY + 40);
     doc
-      .fillColor('#6d28d9')
-      .font('Helvetica-Bold')
-      .fontSize(12)
-      .text('COMMERCIAL RECEIPT', left + pageWidth - 185, y + 2, {
-        width: 185,
-        align: 'right',
-      });
-    doc
-      .fillColor('#0f172a')
-      .font('Helvetica-Bold')
-      .fontSize(10)
-      .text(invoice.invoiceNumber, left + pageWidth - 185, y + 18, {
-        width: 185,
-        align: 'right',
-      });
-    doc
-      .fillColor('#64748b')
+      .fillColor(textDark)
       .font('Helvetica')
-      .fontSize(8.5)
-      .text(
-        `Issued: ${formatDateText(invoice.paidAt ?? invoice.createdAt)}`,
-        left + pageWidth - 185,
-        y + 32,
-        { width: 185, align: 'right' },
-      );
-
-    y += 58;
-    doc
-      .moveTo(left, y)
-      .lineTo(left + pageWidth, y)
-      .lineWidth(0.75)
-      .stroke('#cbd5e1');
-    y += 16;
-
-    // Two-column billing details
-    const colW = (pageWidth - 16) / 2;
-    const boxY = y;
-
-    doc
-      .roundedRect(left, boxY, colW, 92, 4)
-      .fillAndStroke('#f8fafc', '#e2e8f0');
-    doc
-      .roundedRect(left + colW + 16, boxY, colW, 92, 4)
-      .fillAndStroke('#f8fafc', '#e2e8f0');
-
-    doc
-      .fillColor('#64748b')
-      .font('Helvetica-Bold')
-      .fontSize(8)
-      .text('BILLED TO (INSTITUTION)', left + 12, boxY + 10);
-    doc
-      .fillColor('#0f172a')
-      .font('Helvetica-Bold')
-      .fontSize(10)
-      .text(university.name, left + 12, boxY + 23, { width: colW - 24 });
-    doc
-      .fillColor('#334155')
-      .font('Helvetica')
-      .fontSize(8.5)
-      .text(
-        `Code: ${university.code}  |  Portal: ${university.slug}.erp.jaymurlidhargroup.co.in`,
-        left + 12,
-        boxY + 42,
-        { width: colW - 24 },
-      );
-    if (university.address) {
-      doc.text(university.address, left + 12, boxY + 60, {
-        width: colW - 24,
-        ellipsis: true,
-        height: 24,
+      .fontSize(7.8)
+      .text(sellerMetaLines.join('\n'), left + 8, sellerMetaTop, {
+        width: leftColW - 16,
+        lineGap: 1.5,
       });
-    }
+    const sellerEndY = Math.max(doc.y + 7, sellerStartY + 68);
+    const sellerH = sellerEndY - sellerStartY;
 
-    const rightX = left + colW + 28;
+    // 2. Buyer (Billed To) Box (Below Seller on Left)
+    const buyerStartY = sellerEndY;
     doc
-      .fillColor('#64748b')
+      .fillColor(textMuted)
       .font('Helvetica-Bold')
-      .fontSize(8)
-      .text('PAYMENT & SUBSCRIPTION SUMMARY', rightX, boxY + 10);
-    doc
-      .fillColor('#0f172a')
-      .font('Helvetica')
-      .fontSize(8.5)
-      .text(
-        `Status: ${invoice.paymentStatus}   |   Plan: ${invoice.planName}`,
-        rightX,
-        boxY + 24,
-        { width: colW - 24 },
-      )
-      .text(
-        `Billing Cycle: ${invoice.billingCycle}   |   User Quota: ${university.maxUsers} users`,
-        rightX,
-        boxY + 39,
-        { width: colW - 24 },
-      )
-      .text(
-        `Method: ${invoice.paymentMethod || 'Online / Bank Transfer'}`,
-        rightX,
-        boxY + 54,
-        { width: colW - 24 },
-      )
-      .text(
-        `Reference / UTR: ${invoice.transactionReference || '—'}`,
-        rightX,
-        boxY + 69,
-        { width: colW - 24 },
-      );
-
-    y = boxY + 112;
-
-    // Line-item table header
-    doc
-      .rect(left, y, pageWidth, 24)
-      .fill('#1e293b');
-    doc
-      .fillColor('#ffffff')
-      .font('Helvetica-Bold')
-      .fontSize(8.5)
-      .text('DESCRIPTION', left + 12, y + 8, { width: 250 })
-      .text('SERVICE PERIOD', left + 265, y + 8, { width: 130 })
-      .text('AMOUNT', left + pageWidth - 115, y + 8, {
-        width: 103,
-        align: 'right',
+      .fontSize(7.5)
+      .text('Buyer (Billed To)', left + 8, buyerStartY + 6, {
+        width: leftColW - 16,
       });
-
-    y += 24;
-
-    const periodText =
-      invoice.periodStart || invoice.periodEnd
-        ? `${formatDateText(invoice.periodStart)} to ${formatDateText(invoice.periodEnd)}`
-        : `${invoice.billingCycle} Subscription`;
+    let cursorY = doc.y + 2;
 
     doc
-      .rect(left, y, pageWidth, 54)
-      .fillAndStroke('#ffffff', '#e2e8f0');
-    doc
-      .fillColor('#0f172a')
+      .fillColor(textDark)
       .font('Helvetica-Bold')
       .fontSize(9.5)
-      .text(
-        `University ERP & Notesheet SaaS License (${invoice.planName} Plan)`,
-        left + 12,
-        y + 10,
-        { width: 245 },
-      );
+      .text(university.name, left + 8, cursorY, {
+        width: leftColW - 16,
+      });
+    cursorY = doc.y + 2;
+
+    const buyerDetails = [
+      `University Code: ${university.code}   |   Subdomain: ${university.slug}.erp.jaymurlidhargroup.co.in`,
+      university.domain ? `Official Domain: ${university.domain}` : null,
+      university.address ? `Address: ${university.address}` : null,
+      `Active Plan: ${invoice.planName}   |   Seat Quota: ${university.maxUsers} Users`,
+    ]
+      .filter((v): v is string => Boolean(v))
+      .join('\n');
+
     doc
-      .fillColor('#475569')
+      .fillColor(textDark)
       .font('Helvetica')
-      .fontSize(8)
-      .text(
-        `Subdomain workspace provisioning & up to ${university.maxUsers} user seats`,
-        left + 12,
-        y + 26,
-        { width: 245 },
-      );
-    doc
-      .fillColor('#334155')
-      .fontSize(8.5)
-      .text(periodText, left + 265, y + 14, { width: 130 });
-    doc
-      .fillColor('#0f172a')
-      .font('Helvetica-Bold')
-      .fontSize(10)
-      .text(formatInr(invoice.amount), left + pageWidth - 115, y + 14, {
-        width: 103,
-        align: 'right',
+      .fontSize(7.8)
+      .text(buyerDetails, left + 8, cursorY, {
+        width: leftColW - 16,
+        lineGap: 1.5,
       });
+    const buyerEndY = Math.max(doc.y + 8, buyerStartY + 72);
+    const totalTopBlockH = buyerEndY - sellerStartY;
 
-    y += 66;
+    // Draw Seller & Buyer borders cleanly
+    this.drawBox(doc, left, sellerStartY, leftColW, sellerH);
+    this.drawBox(doc, left, buyerStartY, leftColW, buyerEndY - buyerStartY);
 
-    // Total box
-    doc
-      .roundedRect(left + pageWidth - 220, y, 220, 42, 4)
-      .fillAndStroke('#faf5ff', '#d8b4fe');
-    doc
-      .fillColor('#6b21a8')
-      .font('Helvetica-Bold')
-      .fontSize(8.5)
-      .text('TOTAL RECEIVED / BILLED', left + pageWidth - 208, y + 9);
-    doc
-      .fillColor('#0f172a')
-      .font('Helvetica-Bold')
-      .fontSize(13)
-      .text(formatInr(invoice.amount), left + pageWidth - 208, y + 22, {
-        width: 196,
-        align: 'right',
-      });
+    // 3. Right Metadata Grid (matching exact totalTopBlockH)
+    const metaSubW = rightColW / 2;
+    const rowCount = 4;
+    const rowH = totalTopBlockH / rowCount;
 
-    if (invoice.notes) {
+    const metaRows: Array<
+      | {
+          kind: 'split';
+          lLabel: string;
+          lVal: string;
+          lMono?: boolean;
+          rLabel: string;
+          rVal: string;
+          rMono?: boolean;
+        }
+      | { kind: 'full'; label: string; val: string }
+    > = [
+      {
+        kind: 'split',
+        lLabel: 'Invoice No.',
+        lVal: invoice.invoiceNumber,
+        lMono: true,
+        rLabel: 'Dated',
+        rVal: formatDateText(invoice.paidAt ?? invoice.createdAt),
+      },
+      {
+        kind: 'split',
+        lLabel: 'Payment Status',
+        lVal: effectiveStatus,
+        rLabel: 'Billing Cycle',
+        rVal: invoice.billingCycle,
+      },
+      {
+        kind: 'split',
+        lLabel: 'Mode / Terms of Payment',
+        lVal: paymentMethodDisplay,
+        rLabel: 'UTR / Reference No.',
+        rVal: utrDisplay,
+        rMono: utrDisplay !== '—' && utrDisplay !== 'Pending',
+      },
+      {
+        kind: 'full',
+        label: 'Subscription Service Period',
+        val:
+          invoice.periodStart || invoice.periodEnd
+            ? `${formatDateText(invoice.periodStart)} to ${formatDateText(invoice.periodEnd)}`
+            : `${invoice.billingCycle} Billing Period`,
+      },
+    ];
+
+    metaRows.forEach((row, idx) => {
+      const ry = sellerStartY + idx * rowH;
+      if (row.kind === 'split') {
+        this.drawBox(doc, rightX, ry, metaSubW, rowH);
+        this.drawBox(doc, rightX + metaSubW, ry, metaSubW, rowH);
+
+        doc
+          .fillColor(textMuted)
+          .font('Helvetica')
+          .fontSize(7)
+          .text(row.lLabel, rightX + 6, ry + 4, { width: metaSubW - 12 });
+        doc
+          .fillColor(textDark)
+          .font(row.lMono ? 'Courier-Bold' : 'Helvetica-Bold')
+          .fontSize(row.lMono ? 8.2 : 8.5)
+          .text(row.lVal, rightX + 6, ry + 14, {
+            width: metaSubW - 12,
+            ellipsis: true,
+          });
+
+        doc
+          .fillColor(textMuted)
+          .font('Helvetica')
+          .fontSize(7)
+          .text(row.rLabel, rightX + metaSubW + 6, ry + 4, {
+            width: metaSubW - 12,
+          });
+        doc
+          .fillColor(textDark)
+          .font(row.rMono ? 'Courier-Bold' : 'Helvetica-Bold')
+          .fontSize(row.rMono ? 8.2 : 8.5)
+          .text(row.rVal, rightX + metaSubW + 6, ry + 14, {
+            width: metaSubW - 12,
+            ellipsis: true,
+          });
+      } else {
+        this.drawBox(doc, rightX, ry, rightColW, rowH);
+        doc
+          .fillColor(textMuted)
+          .font('Helvetica')
+          .fontSize(7)
+          .text(row.label, rightX + 6, ry + 4, { width: rightColW - 12 });
+        doc
+          .fillColor(textDark)
+          .font('Helvetica-Bold')
+          .fontSize(8.5)
+          .text(row.val, rightX + 6, ry + 14, {
+            width: rightColW - 12,
+            ellipsis: true,
+          });
+      }
+    });
+
+    y = buyerEndY;
+
+    // 4. Line Items Table (TallyPrime strict grid)
+    const cols = [
+      { key: 'sl', label: 'Sl', w: 26, align: 'center' as const },
+      {
+        key: 'desc',
+        label: 'Description of Services',
+        w: 243,
+        align: 'left' as const,
+      },
+      { key: 'sac', label: 'SAC', w: 54, align: 'center' as const },
+      { key: 'qty', label: 'Qty', w: 42, align: 'center' as const },
+      { key: 'rate', label: 'Rate', w: 76, align: 'right' as const },
+      { key: 'amount', label: 'Amount', w: 86, align: 'right' as const },
+    ];
+
+    const headerH = 21;
+    let cx = left;
+    for (const col of cols) {
+      this.drawBox(doc, cx, y, col.w, headerH, '#f1f5f9');
       doc
-        .fillColor('#475569')
+        .fillColor(textDark)
         .font('Helvetica-Bold')
-        .fontSize(8)
-        .text('NOTES / REMARKS', left, y + 4);
-      doc
-        .fillColor('#334155')
-        .font('Helvetica')
-        .fontSize(8.5)
-        .text(invoice.notes, left, y + 16, { width: pageWidth - 236 });
+        .fontSize(7.8)
+        .text(col.label, cx + 4, y + 6, {
+          width: col.w - 8,
+          align: col.align,
+        });
+      cx += col.w;
+    }
+    y += headerH;
+
+    // Compute dynamic item row height so description + subline wrap cleanly with zero overlap
+    const descColW = cols[1].w - 10;
+    const itemTitle = `University ERP & Notesheet SaaS Subscription (${invoice.planName} Plan)`;
+    const itemSub = [
+      `Subdomain portal: ${university.slug}.erp.jaymurlidhargroup.co.in`,
+      `Provisioned seat capacity: Up to ${university.maxUsers} active users (${invoice.billingCycle} cycle)`,
+      invoice.periodStart || invoice.periodEnd
+        ? `Validity: ${formatDateText(invoice.periodStart)} to ${formatDateText(invoice.periodEnd)}`
+        : null,
+    ]
+      .filter((v): v is string => Boolean(v))
+      .join('\n');
+
+    doc.font('Helvetica-Bold').fontSize(8.5);
+    const titleH = doc.heightOfString(itemTitle, { width: descColW });
+    doc.font('Helvetica').fontSize(7.5);
+    const subH = doc.heightOfString(itemSub, { width: descColW, lineGap: 1.5 });
+
+    const itemRowH = Math.max(82, titleH + subH + 22);
+    const itemTopY = y;
+
+    cx = left;
+    for (const col of cols) {
+      this.drawBox(doc, cx, itemTopY, col.w, itemRowH);
+      cx += col.w;
     }
 
-    y += 74;
+    // Populate item row cells
+    let cellX = left;
+    doc
+      .fillColor(textDark)
+      .font('Courier')
+      .fontSize(8.2)
+      .text('1', cellX + 4, itemTopY + 9, {
+        width: cols[0].w - 8,
+        align: 'center',
+      });
+    cellX += cols[0].w;
 
     doc
-      .moveTo(left, y)
-      .lineTo(left + pageWidth, y)
-      .lineWidth(0.5)
-      .stroke('#cbd5e1');
-    y += 14;
-
+      .fillColor(textDark)
+      .font('Helvetica-Bold')
+      .fontSize(8.5)
+      .text(itemTitle, cellX + 5, itemTopY + 8, { width: descColW });
     doc
-      .fillColor('#475569')
+      .fillColor(textMuted)
       .font('Helvetica')
-      .fontSize(8)
-      .text(
-        'This is a computer-generated commercial subscription receipt issued by Jay Murlidhar Tech Solutions. No physical signature is required.',
+      .fontSize(7.5)
+      .text(itemSub, cellX + 5, itemTopY + 8 + titleH + 3, {
+        width: descColW,
+        lineGap: 1.5,
+      });
+    cellX += cols[1].w;
+
+    doc
+      .fillColor(textDark)
+      .font('Courier')
+      .fontSize(8.2)
+      .text('998314', cellX + 4, itemTopY + 9, {
+        width: cols[2].w - 8,
+        align: 'center',
+      });
+    cellX += cols[2].w;
+
+    doc
+      .fillColor(textDark)
+      .font('Courier')
+      .fontSize(8.2)
+      .text('1 Nos', cellX + 4, itemTopY + 9, {
+        width: cols[3].w - 8,
+        align: 'center',
+      });
+    cellX += cols[3].w;
+
+    doc
+      .fillColor(textDark)
+      .font('Courier')
+      .fontSize(8.2)
+      .text(formatAmountOnly(safeAmount), cellX + 4, itemTopY + 9, {
+        width: cols[4].w - 8,
+        align: 'right',
+      });
+    cellX += cols[4].w;
+
+    doc
+      .fillColor(textDark)
+      .font('Courier-Bold')
+      .fontSize(8.5)
+      .text(formatAmountOnly(safeAmount), cellX + 4, itemTopY + 9, {
+        width: cols[5].w - 8,
+        align: 'right',
+      });
+
+    y = itemTopY + itemRowH;
+
+    // 5. Tax & Subtotal Breakdown Rows inside table grid
+    const summaryLabelW = width - cols[5].w;
+    const summaryRows = [
+      { label: 'Taxable Value', val: formatAmountOnly(safeAmount), bold: false },
+      {
+        label: gstin
+          ? 'GST / Tax (Included or 0%)'
+          : 'Tax / GST (Commercial Non-GST Receipt)',
+        val: '0.00',
+        bold: false,
+      },
+      { label: 'Total Invoice Amount', val: formatInr(safeAmount), bold: true },
+    ];
+
+    for (const sRow of summaryRows) {
+      const sh = sRow.bold ? 22 : 17;
+      this.drawBox(
+        doc,
         left,
         y,
-        { width: pageWidth },
+        summaryLabelW,
+        sh,
+        sRow.bold ? '#f8fafc' : undefined,
       );
+      this.drawBox(
+        doc,
+        left + summaryLabelW,
+        y,
+        cols[5].w,
+        sh,
+        sRow.bold ? '#f8fafc' : undefined,
+      );
+
+      doc
+        .fillColor(textDark)
+        .font(sRow.bold ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(sRow.bold ? 8.5 : 7.8)
+        .text(sRow.label, left + 8, y + (sRow.bold ? 6 : 4), {
+          width: summaryLabelW - 14,
+          align: 'right',
+        });
+      doc
+        .fillColor(textDark)
+        .font(sRow.bold ? 'Courier-Bold' : 'Courier')
+        .fontSize(sRow.bold ? 9 : 8)
+        .text(sRow.val, left + summaryLabelW + 4, y + (sRow.bold ? 6 : 4), {
+          width: cols[5].w - 8,
+          align: 'right',
+        });
+      y += sh;
+    }
+
+    // 6. Amount in Words Box
+    const wordsText = amountToIndianWords(safeAmount);
+    doc.font('Helvetica-Bold').fontSize(8.2);
+    const wordsH = Math.max(
+      32,
+      doc.heightOfString(wordsText, { width: width - 90 }) + 18,
+    );
+    this.drawBox(doc, left, y, width, wordsH);
     doc
-      .fillColor('#64748b')
+      .fillColor(textMuted)
+      .font('Helvetica')
+      .fontSize(7.2)
+      .text('Amount Chargeable (in Words)', left + 8, y + 5, {
+        width: width - 90,
+      });
+    doc
+      .fillColor(textDark)
+      .font('Helvetica-Bold')
+      .fontSize(8.2)
+      .text(wordsText, left + 8, y + 15, { width: width - 90 });
+    doc
+      .fillColor(textMuted)
+      .font('Helvetica-Oblique')
+      .fontSize(7.5)
+      .text('E. & O.E.', left + width - 70, y + 6, {
+        width: 62,
+        align: 'right',
+      });
+    y += wordsH;
+
+    // 7. Bottom Split Block: Bank / Payment Details & Declaration (Left) vs Authorised Signatory (Right)
+    const bottomLeftW = Math.round(width * 0.58); // ~306pt
+    const bottomRightW = width - bottomLeftW; // ~221pt
+
+    const paymentSummaryLines = [
+      `Payment Status: ${effectiveStatus}   |   Method: ${paymentMethodDisplay}`,
+      `UTR / Transaction Reference: ${utrDisplay}`,
+      `Paid / Recorded Date: ${formatDateText(invoice.paidAt ?? invoice.createdAt)}`,
+      bankDetails ? `Bank Details: ${bankDetails}` : null,
+      invoice.notes ? `Remarks: ${invoice.notes}` : null,
+    ]
+      .filter((v): v is string => Boolean(v))
+      .join('\n');
+
+    doc.font('Helvetica').fontSize(7.6);
+    const paySummaryH = doc.heightOfString(paymentSummaryLines, {
+      width: bottomLeftW - 16,
+      lineGap: 1.5,
+    });
+    const declText =
+      'Declaration: We declare that this invoice shows the actual price of the SaaS subscription services described above and that all particulars are true and correct.';
+    const declH = doc.heightOfString(declText, {
+      width: bottomLeftW - 16,
+      lineGap: 1.5,
+    });
+    const bottomH = Math.max(96, paySummaryH + declH + 34);
+
+    this.drawBox(doc, left, y, bottomLeftW, bottomH);
+    this.drawBox(doc, left + bottomLeftW, y, bottomRightW, bottomH);
+
+    doc
+      .fillColor(textMuted)
+      .font('Helvetica-Bold')
+      .fontSize(7.5)
+      .text('Payment & Settlement Details', left + 8, y + 6, {
+        width: bottomLeftW - 16,
+      });
+    doc
+      .fillColor(textDark)
+      .font('Helvetica')
+      .fontSize(7.6)
+      .text(paymentSummaryLines, left + 8, doc.y + 2, {
+        width: bottomLeftW - 16,
+        lineGap: 1.5,
+      });
+
+    doc
+      .fillColor(textMuted)
+      .font('Helvetica')
+      .fontSize(7)
+      .text(declText, left + 8, y + bottomH - declH - 7, {
+        width: bottomLeftW - 16,
+        lineGap: 1.5,
+      });
+
+    // Right: Authorised Signatory Box
+    const sigX = left + bottomLeftW;
+    doc
+      .fillColor(textDark)
+      .font('Helvetica-Bold')
+      .fontSize(8.2)
+      .text('for Jay Murlidhar Tech Solutions', sigX + 8, y + 8, {
+        width: bottomRightW - 16,
+        align: 'right',
+      });
+
+    doc
+      .moveTo(sigX + 46, y + bottomH - 25)
+      .lineTo(sigX + bottomRightW - 10, y + bottomH - 25)
+      .lineWidth(0.5)
+      .stroke(borderColor);
+
+    doc
+      .fillColor(textDark)
+      .font('Helvetica-Bold')
       .fontSize(8)
+      .text('Authorised Signatory', sigX + 8, y + bottomH - 20, {
+        width: bottomRightW - 16,
+        align: 'right',
+      });
+
+    y += bottomH + 10;
+
+    // Footer outside border
+    doc
+      .fillColor(textMuted)
+      .font('Helvetica')
+      .fontSize(7.2)
       .text(
-        `Tenant ID: #${university.id}  |  Invoice: ${invoice.invoiceNumber}  |  Platform: admin.erp.jaymurlidhargroup.co.in`,
+        `This is a Computer Generated Invoice  |  Tenant #${university.id} (${university.code})  |  ${invoice.invoiceNumber}`,
         left,
-        y + 16,
-        { width: pageWidth },
+        y,
+        { width, align: 'center' },
       );
   }
 }

@@ -697,11 +697,15 @@ export function TenantBillingModal({
                         </td>
                         <td className="px-3 py-2 text-[11px] text-slate-600">
                           <div>{inv.paymentMethod || '—'}</div>
-                          {inv.transactionReference && (
-                            <div className="font-mono text-[10px] text-slate-500">
-                              {inv.transactionReference}
-                            </div>
-                          )}
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {inv.transactionReference &&
+                            inv.transactionReference.trim() !== '0'
+                              ? inv.transactionReference
+                              : inv.paymentStatus === 'DUE' ||
+                                  inv.paymentStatus === 'OVERDUE'
+                                ? 'Pending'
+                                : '—'}
+                          </div>
                         </td>
                         <td className="px-3 py-2 font-semibold text-slate-900 tabular-nums">
                           {formatInr(inv.amount)}
