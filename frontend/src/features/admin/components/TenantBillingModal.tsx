@@ -304,14 +304,14 @@ export function TenantBillingModal({
               </span>
               <div className="mt-0.5 flex items-center gap-1.5">
                 <span className="text-xs font-bold text-slate-900">
-                  {currentTenant.planName}
+                  {currentTenant.planName ?? 'TRIAL'}
                 </span>
                 <Badge
-                  tone={getPaymentBadgeTone(currentTenant.paymentStatus)}
+                  tone={getPaymentBadgeTone(currentTenant.paymentStatus ?? 'TRIAL')}
                   size="xs"
                   rounded="md"
                 >
-                  {currentTenant.paymentStatus}
+                  {currentTenant.paymentStatus ?? 'TRIAL'}
                 </Badge>
               </div>
             </div>
@@ -330,9 +330,9 @@ export function TenantBillingModal({
                 Plan Rate
               </span>
               <p className="mt-0.5 text-xs font-bold text-slate-900 tabular-nums">
-                {formatInr(currentTenant.annualAmount)}{' '}
+                {formatInr(currentTenant.annualAmount ?? 0)}{' '}
                 <span className="text-[10px] font-normal text-slate-500">
-                  / {currentTenant.billingCycle}
+                  / {currentTenant.billingCycle ?? 'ANNUAL'}
                 </span>
               </p>
             </div>

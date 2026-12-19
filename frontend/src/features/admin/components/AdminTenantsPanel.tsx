@@ -1141,28 +1141,52 @@ export function AdminTenantsPanel({
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
           {tenants.map((t) => {
             const portalUrl = buildTenantPortalUrl(t.slug);
-            const quotaMax = Math.max(1, Number(t.maxUsers || 100));
-            const quotaUsed = Number(t.stats.usersCount || 0);
+            const planName = t.planName ?? 'TRIAL';
+            const paymentStatus = t.paymentStatus ?? 'TRIAL';
+            const billingCycle = t.billingCycle ?? 'ANNUAL';
+            const annualAmount = Number.isFinite(Number(t.annualAmount))
+              ? Number(t.annualAmount)
+              : 0;
+            const parsedMaxUsers = Number(t.maxUsers);
+            const quotaMax =
+              Number.isFinite(parsedMaxUsers) && parsedMaxUsers > 0
+                ? parsedMaxUsers
+                : 100;
+            const quotaUsed = Number(t.stats?.usersCount ?? 0) || 0;
             const quotaPct = Math.min(100, Math.round((quotaUsed / quotaMax) * 100));
             const needsTemplateSeed =
-              (t.stats.departmentsCount ?? 0) < 6 ||
-              (t.stats.categoriesCount ?? 0) === 0;
+              (t.stats?.departmentsCount ?? 0) < 6 ||
+              (t.stats?.categoriesCount ?? 0) === 0;
+            const daysUntilExpiry =
+              typeof t.daysUntilExpiry === 'number' &&
+              Number.isFinite(t.daysUntilExpiry)
+                ? t.daysUntilExpiry
+                : null;
             const expiryBadge = t.isExpired
               ? {
-                  text: `Expired ${Math.abs(t.daysUntilExpiry ?? 0)}d ago`,
+                  text:
+                    daysUntilExpiry !== null
+                      ? `Expired ${Math.abs(daysUntilExpiry)}d ago`
+                      : 'Expired',
                   cls: 'border-rose-200 bg-rose-50 text-rose-700',
                 }
               : t.isExpiringSoon
                 ? {
-                    text: `Expiring Soon (${t.daysUntilExpiry}d)`,
+                    text:
+                      daysUntilExpiry !== null
+                        ? `Expiring Soon (${daysUntilExpiry}d)`
+                        : 'Expiring Soon',
                     cls: 'border-amber-200 bg-amber-50 text-amber-800',
                   }
-                : t.daysUntilExpiry !== null
+                : daysUntilExpiry !== null
                   ? {
-                      text: `Renews in ${t.daysUntilExpiry}d`,
+                      text: `Renews in ${daysUntilExpiry}d`,
                       cls: 'border-slate-200 bg-slate-50 text-slate-600',
                     }
-                  : null;
+                  : {
+                      text: 'No Expiry',
+                      cls: 'border-slate-200 bg-slate-50 text-slate-600',
+                    };
             return (
               <div
                 key={t.id}
@@ -1190,18 +1214,18 @@ export function AdminTenantsPanel({
                           {t.isActive ? 'Active' : 'Suspended'}
                         </Badge>
                         <Badge
-                          tone={getPlanBadgeTone(t.planName)}
+                          tone={getPlanBadgeTone(planName)}
                           size="xs"
                           rounded="md"
                         >
-                          {t.planName}
+                          {planName}
                         </Badge>
                         <Badge
-                          tone={getPaymentBadgeTone(t.paymentStatus)}
+                          tone={getPaymentBadgeTone(paymentStatus)}
                           size="xs"
                           rounded="md"
                         >
-                          {t.paymentStatus}
+                          {paymentStatus}
                         </Badge>
                         {expiryBadge && (
                           <span
@@ -1235,12 +1259,12 @@ export function AdminTenantsPanel({
                         </span>{' '}
                         &middot; Code:{' '}
                         <strong className="text-slate-700">{t.code}</strong>
-                        {t.annualAmount > 0 && (
+                        {annualAmount > 0 && (
                           <>
                             {' '}
                             &middot; ₹
-                            {Number(t.annualAmount).toLocaleString('en-IN')} /{' '}
-                            {t.billingCycle.toLowerCase()}
+                            {annualAmount.toLocaleString('en-IN')} /{' '}
+                            {billingCycle.toLowerCase()}
                           </>
                         )}
                       </p>

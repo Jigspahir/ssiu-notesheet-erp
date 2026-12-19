@@ -53,7 +53,12 @@ import {
   TenantsService,
 } from './tenants.service';
 
-@Controller(['tenants', 'super-admin/tenants', 'api/super-admin/tenants'])
+@Controller([
+  'tenants',
+  'api/tenants',
+  'super-admin/tenants',
+  'api/super-admin/tenants',
+])
 @SkipTenantCheck()
 export class TenantsController {
   constructor(private readonly tenantsService: TenantsService) {}
