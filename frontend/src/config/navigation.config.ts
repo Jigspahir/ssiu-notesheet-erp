@@ -34,6 +34,7 @@ export interface NavSection {
 export const ROLE_PORTAL_LABELS: Record<RoleCode, string> = {
   SUPER_ADMIN: 'PLATFORM SAAS PORTAL',
   ADMIN: 'ADMIN PORTAL',
+  PRESIDENT: 'PRESIDENT PORTAL',
   FACULTY: 'FACULTY PORTAL',
   HOD: 'HOD PORTAL',
   HOI: 'HOI PORTAL',

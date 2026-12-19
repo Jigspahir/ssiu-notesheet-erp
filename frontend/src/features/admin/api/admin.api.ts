@@ -12,6 +12,7 @@ import {
 import { getActiveTenantSlug } from '../../../utils/tenant';
 import type {
   AccessScope,
+  BillingCycle,
   BulkCreateTenantUsersResponse,
   CreateTenantUserResponse,
   CredentialCsvRow,
@@ -22,9 +23,14 @@ import type {
   PaginatedResponse,
   ResetTenantUserPasswordResponse,
   RoleCode,
+  SaasInvoiceItem,
+  SeedDefaultStructureResponse,
+  SubscriptionPaymentStatus,
+  SubscriptionPlan,
   SuperAdminSecurityLogsResponse,
   SuperAdminTenantItem,
   SuperAdminTenantUsersResponse,
+  TenantBillingResponse,
   TenantDomainProvisioningResult,
   TenantRolesAndUnitsResponse,
   UserModulePermissions,
@@ -540,9 +546,10 @@ export interface AdminOverviewResult {
   systemInfo: AdminSystemInfo;
 }
 
-async function downloadAuthorizedCsv(
+async function downloadAuthorizedFile(
   path: string,
   fallbackFilename: string,
+  resourceLabel = 'file',
   query?: Record<string, string | number | boolean | null | undefined>,
 ): Promise<void> {
   const token = getStoredToken();
@@ -557,9 +564,9 @@ async function downloadAuthorizedCsv(
       notifyUnauthorizedSession(path);
     }
     if (res.status === 403) {
-      throw new Error('Admin access is required to export CSV.');
+      throw new Error(`Admin access is required to download ${resourceLabel}.`);
     }
-    throw new Error(`Failed to export CSV (status ${res.status})`);
+    throw new Error(`Failed to download ${resourceLabel} (status ${res.status})`);
   }
 
   const disposition = res.headers.get('Content-Disposition') ?? '';
@@ -575,6 +582,14 @@ async function downloadAuthorizedCsv(
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+function downloadAuthorizedCsv(
+  path: string,
+  fallbackFilename: string,
+  query?: Record<string, string | number | boolean | null | undefined>,
+): Promise<void> {
+  return downloadAuthorizedFile(path, fallbackFilename, 'CSV', query);
 }
 
 export const adminApi = {
@@ -856,6 +871,15 @@ export const adminApi = {
     defaultDepartmentName?: string | null;
     defaultDepartmentCode?: string | null;
     allowSelfPasswordChange?: boolean;
+    seedStandardStructure?: boolean;
+    planName?: SubscriptionPlan;
+    maxUsers?: number;
+    billingCycle?: BillingCycle;
+    annualAmount?: number;
+    subscriptionStartDate?: string | null;
+    subscriptionEndDate?: string | null;
+    paymentStatus?: SubscriptionPaymentStatus;
+    autoSuspendOnExpiry?: boolean;
   }): Promise<SuperAdminTenantItem> {
     const res = await apiRequest<SuperAdminTenantItem>('/tenants', {
       method: 'POST',
@@ -877,6 +901,14 @@ export const adminApi = {
       domain?: string | null;
       address?: string | null;
       allowSelfPasswordChange?: boolean;
+      planName?: SubscriptionPlan;
+      maxUsers?: number;
+      billingCycle?: BillingCycle;
+      annualAmount?: number;
+      subscriptionStartDate?: string | null;
+      subscriptionEndDate?: string | null;
+      paymentStatus?: SubscriptionPaymentStatus;
+      autoSuspendOnExpiry?: boolean;
       isActive?: boolean;
     },
   ): Promise<SuperAdminTenantItem> {
@@ -886,6 +918,81 @@ export const adminApi = {
     });
     invalidateQueryCache(['admin:overview']);
     return res;
+  },
+
+  seedTenantDefaultStructure(
+    tenantId: number,
+  ): Promise<SeedDefaultStructureResponse> {
+    return apiRequest<SeedDefaultStructureResponse>(
+      `/tenants/${tenantId}/seed-structure`,
+      { method: 'POST' },
+    );
+  },
+
+  getTenantBilling(tenantId: number): Promise<TenantBillingResponse> {
+    return apiRequest<TenantBillingResponse>(`/tenants/${tenantId}/billing`);
+  },
+
+  updateTenantSubscription(
+    tenantId: number,
+    payload: {
+      planName?: SubscriptionPlan;
+      maxUsers?: number;
+      billingCycle?: BillingCycle;
+      annualAmount?: number;
+      subscriptionStartDate?: string | null;
+      subscriptionEndDate?: string | null;
+      paymentStatus?: SubscriptionPaymentStatus;
+      autoSuspendOnExpiry?: boolean;
+    },
+  ): Promise<SuperAdminTenantItem> {
+    return apiRequest<SuperAdminTenantItem>(
+      `/tenants/${tenantId}/subscription`,
+      {
+        method: 'PATCH',
+        body: payload,
+      },
+    );
+  },
+
+  recordSaasPayment(
+    tenantId: number,
+    payload: {
+      amount: number;
+      planName?: SubscriptionPlan;
+      maxUsers?: number;
+      billingCycle?: BillingCycle;
+      annualAmount?: number;
+      paymentStatus?: SubscriptionPaymentStatus;
+      paymentMethod?: string | null;
+      transactionReference?: string | null;
+      periodStart?: string | null;
+      periodEnd?: string | null;
+      extendMonths?: number;
+      notes?: string | null;
+      autoSuspendOnExpiry?: boolean;
+      reactivateIfSuspended?: boolean;
+    },
+  ): Promise<{ tenant: SuperAdminTenantItem; invoice: SaasInvoiceItem }> {
+    return apiRequest<{ tenant: SuperAdminTenantItem; invoice: SaasInvoiceItem }>(
+      `/tenants/${tenantId}/billing/payments`,
+      {
+        method: 'POST',
+        body: payload,
+      },
+    );
+  },
+
+  downloadSaasInvoicePdf(
+    tenantId: number,
+    invoiceId: number,
+    invoiceNumber: string,
+  ): Promise<void> {
+    return downloadAuthorizedFile(
+      `/tenants/${tenantId}/billing/invoices/${invoiceId}/pdf`,
+      `${invoiceNumber}.pdf`,
+      'receipt PDF',
+    );
   },
 
   retryTenantDomainProvisioning(

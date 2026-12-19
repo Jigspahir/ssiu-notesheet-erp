@@ -17,6 +17,8 @@ export const TABLE_NAMES = {
   USER_ASSIGNMENT_HISTORY: 'user_assignment_history',
   PROFILE_CHANGE_REQUESTS: 'profile_change_requests',
   NOTIFICATIONS: 'notifications',
+  SAAS_INVOICES: 'saas_invoices',
+  NOTESHEET_CATEGORIES: 'notesheet_categories',
 } as const;
 
 export const DECIMAL_PRECISION = {
@@ -55,6 +57,13 @@ export const ROLE_DEFINITIONS: readonly RoleMetadata[] = [
     name: 'System Administrator',
     description: 'University-level administrative access',
     hierarchyLevel: 99,
+    isSystem: true,
+  },
+  {
+    code: RoleCode.PRESIDENT,
+    name: 'President',
+    description: 'University executive head with institution-wide oversight',
+    hierarchyLevel: 90,
     isSystem: true,
   },
   {

@@ -106,17 +106,18 @@ export function formatChangeSummaryReadable(
   return parts.join('; ');
 }
 
-const STAGE_TITLES: Record<
-  Exclude<RoleCode, RoleCode.ADMIN | RoleCode.SUPER_ADMIN | RoleCode.STUDENT>,
-  string
-> = {
-  [RoleCode.FACULTY]: 'Initiated By (Faculty / Staff)',
-  [RoleCode.HOD]: 'Head of Department (HOD)',
-  [RoleCode.HOI]: 'Principal / Head of Institute (HOI)',
-  [RoleCode.RO_OFFICE]: 'Registrar Office (R.O) Endorsement',
+const STAGE_TITLES: Record<RoleCode, string> = {
+  [RoleCode.SUPER_ADMIN]: 'Platform Super Admin',
+  [RoleCode.ADMIN]: 'System Administrator',
+  [RoleCode.PRESIDENT]: 'President (Executive Authority)',
   [RoleCode.VICE_PRESIDENT]: 'Vice President (Final Sanction)',
+  [RoleCode.RO_OFFICE]: 'Registrar Office (R.O) Endorsement',
+  [RoleCode.HOI]: 'Principal / Head of Institute (HOI)',
+  [RoleCode.HOD]: 'Head of Department (HOD)',
   [RoleCode.ACADEMIC_HEAD]: 'Academic Head (Supervision)',
   [RoleCode.ACCOUNTS]: 'Accounts Department (Disbursement)',
+  [RoleCode.FACULTY]: 'Initiated By (Faculty / Staff)',
+  [RoleCode.STUDENT]: 'Student',
 };
 
 const SIGNED_ACTIONS: ReadonlySet<NotesheetAction> = new Set([
@@ -204,13 +205,7 @@ export function buildApprovalSummary(notesheet: Notesheet): ApprovalSummaryResul
   reviewerRoles.forEach((role, idx) => {
     const stepNumber = idx + 2;
     const roleIndex = getChainIndex(role);
-    const title =
-      STAGE_TITLES[
-        role as Exclude<
-          RoleCode,
-          RoleCode.ADMIN | RoleCode.SUPER_ADMIN | RoleCode.STUDENT
-        >
-      ];
+    const title = STAGE_TITLES[role];
 
     // If initiated at a higher role (e.g. HOD initiated), earlier review roles are skipped,
     // except if the role itself is the final VP stage when VP initiated.

@@ -52,6 +52,7 @@ const ROLE_PENDING_HINTS: Record<RoleCode, string> = {
   HOI: 'Awaiting HOI endorsement',
   RO_OFFICE: 'Awaiting R.O inward & forwarding',
   VICE_PRESIDENT: 'Ready for final VP sanction',
+  PRESIDENT: 'Executive oversight queue',
   ACADEMIC_HEAD: 'Academic oversight queue',
   ACCOUNTS: 'Accounts disbursement queue',
   ADMIN: 'Assigned to admin queue',

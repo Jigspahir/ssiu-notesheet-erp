@@ -9,6 +9,7 @@ export const DEPARTMENT_SCOPED_ROLES: ReadonlySet<RoleCode> = new Set([
 export const UNIVERSITY_WIDE_ROLES: ReadonlySet<RoleCode> = new Set([
   RoleCode.RO_OFFICE,
   RoleCode.VICE_PRESIDENT,
+  RoleCode.PRESIDENT,
 ]);
 
 export const SUPER_ADMIN_ROLES: ReadonlySet<RoleCode> = new Set([

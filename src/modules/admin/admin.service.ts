@@ -29,10 +29,12 @@ import {
   TenantScope,
 } from '../../common/interfaces';
 import {
+  assertTenantUserQuota,
   buildTenantPortalLoginUrl,
   escapeLikePattern,
   generateStrongTemporaryPassword,
   getDefaultAccessScopeForRole,
+  getTenantUserQuotaStatus,
   normalizeUserPermissions,
   type OneTimeCredentialExportItem,
   UserModulePermissions,
@@ -782,6 +784,7 @@ export class AdminService {
     scope: TenantScope,
     meta?: RequestMeta,
   ): Promise<AdminSafeUser> {
+    await assertTenantUserQuota(this.dataSource, scope.universityId, 1);
     const email = dto.email.trim().toLowerCase();
     const role = await this.resolveRoleInTenant(dto.roleId, scope.universityId);
     if (role.code === RoleCode.SUPER_ADMIN) {
@@ -994,17 +997,19 @@ export class AdminService {
       );
     }
 
-    const [university, roles, departments, existingUsers] = await Promise.all([
-      this.universityRepository.findOne({ where: { id: scope.universityId } }),
-      this.listRoles(scope),
-      this.departmentRepository.find({
-        where: { universityId: scope.universityId, isActive: true },
-      }),
-      this.userRepository.find({
-        where: { universityId: scope.universityId },
-        select: ['id', 'email', 'employeeCode'],
-      }),
-    ]);
+    const [university, roles, departments, existingUsers, quotaStatus] =
+      await Promise.all([
+        this.universityRepository.findOne({ where: { id: scope.universityId } }),
+        this.listRoles(scope),
+        this.departmentRepository.find({
+          where: { universityId: scope.universityId, isActive: true },
+        }),
+        this.userRepository.find({
+          where: { universityId: scope.universityId },
+          select: ['id', 'email', 'employeeCode'],
+        }),
+        getTenantUserQuotaStatus(this.dataSource, scope.universityId),
+      ]);
 
     const roleByCode = new Map(roles.map((r) => [r.code.toUpperCase(), r]));
     const unitByCode = new Map(
@@ -1079,6 +1084,19 @@ export class AdminService {
           rowNumber,
           email,
           reason: `Employee code '${empCode}' already exists`,
+        });
+        continue;
+      }
+
+      if (
+        quotaStatus.maxUsers > 0 &&
+        quotaStatus.currentUsers + createdCredentials.length >=
+          quotaStatus.maxUsers
+      ) {
+        errors.push({
+          rowNumber,
+          email,
+          reason: `Plan user quota limit reached (${quotaStatus.currentUsers + createdCredentials.length} / ${quotaStatus.maxUsers} users on ${quotaStatus.planName} plan)`,
         });
         continue;
       }
@@ -2220,6 +2238,10 @@ export class AdminService {
             shortName: university.shortName,
             domain: university.domain,
             address: university.address,
+            planName: university.planName,
+            maxUsers: university.maxUsers,
+            paymentStatus: university.paymentStatus,
+            subscriptionEndDate: university.subscriptionEndDate,
             isActive: university.isActive,
           }
         : null,
@@ -3576,6 +3598,7 @@ export class AdminService {
     scope: TenantScope,
     meta?: RequestMeta,
   ): Promise<AdminSafeStudent> {
+    await assertTenantUserQuota(this.dataSource, scope.universityId, 1);
     const email = dto.email.trim().toLowerCase();
     const enrollmentNo = dto.enrollmentNo.trim().toUpperCase();
     const studentRole = await this.ensureStudentRole(scope.universityId);
@@ -3963,16 +3986,18 @@ export class AdminService {
     }
 
     const studentRole = await this.ensureStudentRole(scope.universityId);
-    const [university, existingUsers, departments] = await Promise.all([
-      this.universityRepository.findOne({ where: { id: scope.universityId } }),
-      this.userRepository.find({
-        where: { universityId: scope.universityId },
-        relations: { role: true },
-      }),
-      this.departmentRepository.find({
-        where: { universityId: scope.universityId, isActive: true },
-      }),
-    ]);
+    const [university, existingUsers, departments, quotaStatus] =
+      await Promise.all([
+        this.universityRepository.findOne({ where: { id: scope.universityId } }),
+        this.userRepository.find({
+          where: { universityId: scope.universityId },
+          relations: { role: true },
+        }),
+        this.departmentRepository.find({
+          where: { universityId: scope.universityId, isActive: true },
+        }),
+        getTenantUserQuotaStatus(this.dataSource, scope.universityId),
+      ]);
 
     const uniLabel = university
       ? `${university.name} (${university.code})`
@@ -4070,6 +4095,19 @@ export class AdminService {
           enrollmentNo,
           email,
           reason: `Enrollment '${enrollmentNo}' already exists`,
+        });
+        continue;
+      }
+
+      if (
+        quotaStatus.maxUsers > 0 &&
+        quotaStatus.currentUsers + created.length >= quotaStatus.maxUsers
+      ) {
+        errors.push({
+          rowNumber,
+          enrollmentNo,
+          email,
+          reason: `Plan user quota limit reached (${quotaStatus.currentUsers + created.length} / ${quotaStatus.maxUsers} users on ${quotaStatus.planName} plan)`,
         });
         continue;
       }

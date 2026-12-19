@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Building2,
+  CalendarClock,
   CheckCircle2,
   Globe2,
   GraduationCap,
@@ -133,6 +134,13 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
       (sum, t) => sum + (t.stats?.notesheetsCount ?? 0),
       0,
     );
+    const renewalsAttentionCount = tenants.filter(
+      (t) =>
+        t.isExpiringSoon ||
+        t.isExpired ||
+        t.paymentStatus === 'DUE' ||
+        t.paymentStatus === 'OVERDUE',
+    ).length;
 
     const saasKpis = [
       {
@@ -175,6 +183,17 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
         icon: History,
         accent: 'border-cyan-200 bg-cyan-50 text-cyan-700',
       },
+      {
+        id: 'renewal-alerts',
+        label: 'Renewals / Due',
+        value: loadingOverview ? '—' : String(renewalsAttentionCount),
+        sub: 'Expiring <=30d or payment due',
+        icon: CalendarClock,
+        accent:
+          renewalsAttentionCount > 0
+            ? 'border-rose-200 bg-rose-50 text-rose-700'
+            : 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      },
     ];
 
     return (
@@ -194,7 +213,7 @@ export function AdminDashboardPage({ initialTab }: AdminDashboardPageProps) {
           }
         />
 
-        <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {saasKpis.map((kpi) => {
             const Icon = kpi.icon;
             return (

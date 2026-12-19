@@ -9,6 +9,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -18,7 +19,12 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { AccessScope } from '../../../common/enums';
+import {
+  AccessScope,
+  BillingCycle,
+  SubscriptionPaymentStatus,
+  SubscriptionPlan,
+} from '../../../common/enums';
 import {
   normalizeTenantSlugInput,
   normalizeUniversityCodeInput,
@@ -137,6 +143,55 @@ export class CreateUniversityTenantDto {
   @IsOptional()
   @IsBoolean()
   allowSelfPasswordChange?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  seedStandardStructure?: boolean;
+
+  @IsOptional()
+  @IsEnum(SubscriptionPlan)
+  planName?: SubscriptionPlan;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  maxUsers?: number;
+
+  @IsOptional()
+  @IsEnum(BillingCycle)
+  billingCycle?: BillingCycle;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  annualAmount?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'subscriptionStartDate must be YYYY-MM-DD',
+  })
+  subscriptionStartDate?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'subscriptionEndDate must be YYYY-MM-DD',
+  })
+  subscriptionEndDate?: string | null;
+
+  @IsOptional()
+  @IsEnum(SubscriptionPaymentStatus)
+  paymentStatus?: SubscriptionPaymentStatus;
+
+  @IsOptional()
+  @IsBoolean()
+  autoSuspendOnExpiry?: boolean;
 }
 
 export class UpdateUniversityTenantDto {
@@ -207,6 +262,51 @@ export class UpdateUniversityTenantDto {
   @IsOptional()
   @IsBoolean()
   allowSelfPasswordChange?: boolean;
+
+  @IsOptional()
+  @IsEnum(SubscriptionPlan)
+  planName?: SubscriptionPlan;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  maxUsers?: number;
+
+  @IsOptional()
+  @IsEnum(BillingCycle)
+  billingCycle?: BillingCycle;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  annualAmount?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'subscriptionStartDate must be YYYY-MM-DD',
+  })
+  subscriptionStartDate?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'subscriptionEndDate must be YYYY-MM-DD',
+  })
+  subscriptionEndDate?: string | null;
+
+  @IsOptional()
+  @IsEnum(SubscriptionPaymentStatus)
+  paymentStatus?: SubscriptionPaymentStatus;
+
+  @IsOptional()
+  @IsBoolean()
+  autoSuspendOnExpiry?: boolean;
 
   @IsOptional()
   @IsBoolean()
@@ -416,4 +516,132 @@ export class ListSecurityLogsQueryDto {
   @Min(1)
   @Max(100)
   limit?: number = 30;
+}
+
+export class UpdateTenantSubscriptionDto {
+  @IsOptional()
+  @IsEnum(SubscriptionPlan)
+  planName?: SubscriptionPlan;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  maxUsers?: number;
+
+  @IsOptional()
+  @IsEnum(BillingCycle)
+  billingCycle?: BillingCycle;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  annualAmount?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'subscriptionStartDate must be YYYY-MM-DD',
+  })
+  subscriptionStartDate?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'subscriptionEndDate must be YYYY-MM-DD',
+  })
+  subscriptionEndDate?: string | null;
+
+  @IsOptional()
+  @IsEnum(SubscriptionPaymentStatus)
+  paymentStatus?: SubscriptionPaymentStatus;
+
+  @IsOptional()
+  @IsBoolean()
+  autoSuspendOnExpiry?: boolean;
+}
+
+export class RecordSaasPaymentDto {
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  amount: number;
+
+  @IsOptional()
+  @IsEnum(SubscriptionPlan)
+  planName?: SubscriptionPlan;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  maxUsers?: number;
+
+  @IsOptional()
+  @IsEnum(BillingCycle)
+  billingCycle?: BillingCycle;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  annualAmount?: number;
+
+  @IsOptional()
+  @IsEnum(SubscriptionPaymentStatus)
+  paymentStatus?: SubscriptionPaymentStatus;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(60)
+  paymentMethod?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(150)
+  transactionReference?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'periodStart must be YYYY-MM-DD',
+  })
+  periodStart?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'periodEnd must be YYYY-MM-DD',
+  })
+  periodEnd?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  extendMonths?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(500)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  autoSuspendOnExpiry?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  reactivateIfSuspended?: boolean;
 }

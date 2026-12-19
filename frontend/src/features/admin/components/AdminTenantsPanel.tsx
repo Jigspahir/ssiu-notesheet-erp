@@ -1,6 +1,9 @@
 import {
   Building2,
+  CalendarClock,
   CheckCircle2,
+  CreditCard,
+  Download,
   Edit3,
   ExternalLink,
   Eye,
@@ -8,6 +11,7 @@ import {
   FileSpreadsheet,
   Globe2,
   KeyRound,
+  Layers,
   Loader2,
   Lock,
   LogIn,
@@ -32,20 +36,65 @@ import { TenantLogo } from '../../../components/TenantLogo';
 import { useTenant } from '../../../context/TenantContext';
 import { Badge, Modal } from '../../../shared/components';
 import type {
+  BillingCycle,
   BulkCreateTenantUsersResponse,
   CredentialCsvRow,
+  OnboardingSummary,
+  SubscriptionPaymentStatus,
+  SubscriptionPlan,
   SuperAdminTenantItem,
   SuperAdminTenantUserItem,
   SuperAdminTenantUsersResponse,
   TenantDomainProvisioningResult,
   TenantRolesAndUnitsResponse,
 } from '../../../types/notesheet.types';
+import { downloadOnboardingCredentialsAndSetupCsv } from '../../../utils/credentials-csv';
 import {
   buildTenantImpersonateUrl,
   buildTenantPortalUrl,
 } from '../../../utils/tenant';
 import { adminApi } from '../api/admin.api';
 import { CredentialsReadyBanner } from './CredentialsReadyBanner';
+import { TenantBillingModal } from './TenantBillingModal';
+
+const PLAN_QUOTA_DEFAULTS: Record<SubscriptionPlan, string> = {
+  TRIAL: '100',
+  STARTER: '250',
+  PRO: '500',
+  ENTERPRISE: '1000',
+};
+
+function getPaymentBadgeTone(
+  status: SubscriptionPaymentStatus,
+): 'emerald' | 'blue' | 'amber' | 'rose' {
+  switch (status) {
+    case 'PAID':
+      return 'emerald';
+    case 'TRIAL':
+      return 'blue';
+    case 'DUE':
+      return 'amber';
+    case 'OVERDUE':
+    default:
+      return 'rose';
+  }
+}
+
+function getPlanBadgeTone(
+  plan: SubscriptionPlan,
+): 'slate' | 'blue' | 'purple' | 'emerald' {
+  switch (plan) {
+    case 'ENTERPRISE':
+      return 'purple';
+    case 'PRO':
+      return 'emerald';
+    case 'STARTER':
+      return 'blue';
+    case 'TRIAL':
+    default:
+      return 'slate';
+  }
+}
 
 interface TenantFormState {
   mode: 'create' | 'edit';
@@ -59,6 +108,15 @@ interface TenantFormState {
   domain: string;
   address: string;
   allowSelfPasswordChange: boolean;
+  seedStandardStructure: boolean;
+  planName: SubscriptionPlan;
+  maxUsers: string;
+  billingCycle: BillingCycle;
+  annualAmount: string;
+  subscriptionStartDate: string;
+  subscriptionEndDate: string;
+  paymentStatus: SubscriptionPaymentStatus;
+  autoSuspendOnExpiry: boolean;
   isActive: boolean;
   adminFullName: string;
   adminEmail: string;
@@ -100,6 +158,9 @@ const INPUT_CLASS =
   'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 focus:outline-none';
 
 function createInitialForm(): TenantFormState {
+  const start = new Date();
+  const end = new Date(start);
+  end.setUTCMonth(end.getUTCMonth() + 1);
   return {
     mode: 'create',
     slug: '',
@@ -111,6 +172,15 @@ function createInitialForm(): TenantFormState {
     domain: '',
     address: '',
     allowSelfPasswordChange: true,
+    seedStandardStructure: true,
+    planName: 'TRIAL',
+    maxUsers: '100',
+    billingCycle: 'ANNUAL',
+    annualAmount: '0',
+    subscriptionStartDate: start.toISOString().slice(0, 10),
+    subscriptionEndDate: end.toISOString().slice(0, 10),
+    paymentStatus: 'TRIAL',
+    autoSuspendOnExpiry: false,
     isActive: true,
     adminFullName: '',
     adminEmail: '',
@@ -189,6 +259,14 @@ export function AdminTenantsPanel({
     string | null
   >(null);
   const [togglingPolicyId, setTogglingPolicyId] = useState<number | null>(null);
+  const [billingModalTenant, setBillingModalTenant] =
+    useState<SuperAdminTenantItem | null>(null);
+  const [seedingId, setSeedingId] = useState<number | null>(null);
+  const [onboardingResult, setOnboardingResult] = useState<{
+    slug: string;
+    credential: CredentialCsvRow;
+    summary: OnboardingSummary;
+  } | null>(null);
 
   const [directoryCredentials, setDirectoryCredentials] = useState<
     CredentialCsvRow[]
@@ -289,6 +367,15 @@ export function AdminTenantsPanel({
       domain: t.domain ?? '',
       address: t.address ?? '',
       allowSelfPasswordChange: t.allowSelfPasswordChange ?? true,
+      seedStandardStructure: true,
+      planName: t.planName ?? 'TRIAL',
+      maxUsers: String(t.maxUsers ?? 100),
+      billingCycle: t.billingCycle ?? 'ANNUAL',
+      annualAmount: String(t.annualAmount ?? 0),
+      subscriptionStartDate: t.subscriptionStartDate ?? '',
+      subscriptionEndDate: t.subscriptionEndDate ?? '',
+      paymentStatus: t.paymentStatus ?? 'TRIAL',
+      autoSuspendOnExpiry: Boolean(t.autoSuspendOnExpiry),
       isActive: t.isActive,
       adminFullName: '',
       adminEmail: '',
@@ -599,6 +686,32 @@ export function AdminTenantsPanel({
     }
   };
 
+  const handleSeedStructure = async (tenantItem: SuperAdminTenantItem) => {
+    setSeedingId(tenantItem.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await adminApi.seedTenantDefaultStructure(tenantItem.id);
+      setTenants((prev) =>
+        prev.map((item) => (item.id === res.tenant.id ? res.tenant : item)),
+      );
+      onTenantUpdated?.(res.tenant);
+      onMutated?.();
+      setNoticeTone('emerald');
+      setNotice(
+        `Default structure synced for '${res.tenant.name}' (${res.tenant.code}): +${res.orgUnitsCreated} org units (${res.orgUnitsExisting} existing), +${res.rolesCreated} roles (${res.rolesExisting} existing), +${res.categoriesCreated} notesheet categories (${res.categoriesExisting} existing).`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to seed default university structure',
+      );
+    } finally {
+      setSeedingId(null);
+    }
+  };
+
   const handleOpenResetPassword = (u: SuperAdminTenantUserItem) => {
     setResetTargetUser(u);
     setResetPasswordValue('');
@@ -802,11 +915,29 @@ export function AdminTenantsPanel({
           adminEmail: normalizedAdminEmail,
           adminPassword: form.adminPassword,
           defaultDepartmentName: form.defaultDepartmentName.trim() || null,
-          defaultDepartmentCode: form.defaultDepartmentCode.trim().toUpperCase() || null,
+          defaultDepartmentCode:
+            form.defaultDepartmentCode.trim().toUpperCase() || null,
           allowSelfPasswordChange: form.allowSelfPasswordChange,
+          seedStandardStructure: form.seedStandardStructure,
+          planName: form.planName,
+          maxUsers: Math.max(1, Number(form.maxUsers || 100)),
+          billingCycle: form.billingCycle,
+          annualAmount: Math.max(0, Number(form.annualAmount || 0)),
+          subscriptionStartDate: form.subscriptionStartDate || null,
+          subscriptionEndDate: form.subscriptionEndDate || null,
+          paymentStatus: form.paymentStatus,
+          autoSuspendOnExpiry: form.autoSuspendOnExpiry,
         });
-        if (created.adminCredential) {
+        if (created.adminCredential && created.onboardingSummary) {
+          setOnboardingResult({
+            slug: created.slug,
+            credential: created.adminCredential,
+            summary: created.onboardingSummary,
+          });
+          setPanelCredentials([]);
+        } else if (created.adminCredential) {
           setPanelCredentials([created.adminCredential]);
+          setOnboardingResult(null);
         }
         const prov = created.provisioning;
         if (!prov) {
@@ -831,6 +962,14 @@ export function AdminTenantsPanel({
           domain: form.domain.trim() || null,
           address: form.address.trim() || null,
           allowSelfPasswordChange: form.allowSelfPasswordChange,
+          planName: form.planName,
+          maxUsers: Math.max(1, Number(form.maxUsers || 100)),
+          billingCycle: form.billingCycle,
+          annualAmount: Math.max(0, Number(form.annualAmount || 0)),
+          subscriptionStartDate: form.subscriptionStartDate || null,
+          subscriptionEndDate: form.subscriptionEndDate || null,
+          paymentStatus: form.paymentStatus,
+          autoSuspendOnExpiry: form.autoSuspendOnExpiry,
           isActive: form.isActive,
         });
         setTenants((prev) =>
@@ -913,6 +1052,73 @@ export function AdminTenantsPanel({
         </div>
       )}
 
+      {onboardingResult && (
+        <div className="space-y-2 rounded-lg border border-emerald-300 bg-emerald-50/90 p-3 text-xs text-emerald-950 shadow-2xs">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 font-bold text-emerald-900">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                University Onboarded — {onboardingResult.credential.university}
+              </p>
+              <p className="text-[11px] text-emerald-900">
+                Admin Login:{' '}
+                <strong className="font-mono">
+                  {onboardingResult.credential.email}
+                </strong>{' '}
+                &middot; Temp Password:{' '}
+                <code className="rounded border border-emerald-300 bg-white px-1.5 py-0.5 font-mono font-bold text-slate-900 select-all">
+                  {onboardingResult.credential.temporaryPassword}
+                </code>
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10.5px] text-emerald-900">
+                <span className="rounded border border-emerald-200 bg-white px-1.5 py-0.5 font-semibold">
+                  Plan: {onboardingResult.summary.planName} (
+                  {onboardingResult.summary.maxUsers} users)
+                </span>
+                <span className="rounded border border-emerald-200 bg-white px-1.5 py-0.5 font-semibold">
+                  {onboardingResult.summary.seededOrgUnits.length} Org Units
+                </span>
+                <span className="rounded border border-emerald-200 bg-white px-1.5 py-0.5 font-semibold">
+                  {onboardingResult.summary.seededRoles.length} Roles
+                </span>
+                <span className="rounded border border-emerald-200 bg-white px-1.5 py-0.5 font-semibold">
+                  {onboardingResult.summary.seededCategories.length} Starter Categories
+                </span>
+                {onboardingResult.summary.initialInvoiceNumber && (
+                  <span className="rounded border border-emerald-200 bg-white px-1.5 py-0.5 font-mono font-semibold">
+                    {onboardingResult.summary.initialInvoiceNumber}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadOnboardingCredentialsAndSetupCsv(
+                    onboardingResult.credential,
+                    onboardingResult.summary,
+                    `${onboardingResult.slug}_onboarding_setup`,
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-emerald-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Credentials &amp; Setup CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnboardingResult(null)}
+                className="rounded border border-emerald-300 bg-white px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <CredentialsReadyBanner
         credentials={panelCredentials}
         filenamePrefix="university_admin_credentials"
@@ -935,6 +1141,28 @@ export function AdminTenantsPanel({
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
           {tenants.map((t) => {
             const portalUrl = buildTenantPortalUrl(t.slug);
+            const quotaMax = Math.max(1, Number(t.maxUsers || 100));
+            const quotaUsed = Number(t.stats.usersCount || 0);
+            const quotaPct = Math.min(100, Math.round((quotaUsed / quotaMax) * 100));
+            const needsTemplateSeed =
+              (t.stats.departmentsCount ?? 0) < 6 ||
+              (t.stats.categoriesCount ?? 0) === 0;
+            const expiryBadge = t.isExpired
+              ? {
+                  text: `Expired ${Math.abs(t.daysUntilExpiry ?? 0)}d ago`,
+                  cls: 'border-rose-200 bg-rose-50 text-rose-700',
+                }
+              : t.isExpiringSoon
+                ? {
+                    text: `Expiring Soon (${t.daysUntilExpiry}d)`,
+                    cls: 'border-amber-200 bg-amber-50 text-amber-800',
+                  }
+                : t.daysUntilExpiry !== null
+                  ? {
+                      text: `Renews in ${t.daysUntilExpiry}d`,
+                      cls: 'border-slate-200 bg-slate-50 text-slate-600',
+                    }
+                  : null;
             return (
               <div
                 key={t.id}
@@ -961,6 +1189,28 @@ export function AdminTenantsPanel({
                         >
                           {t.isActive ? 'Active' : 'Suspended'}
                         </Badge>
+                        <Badge
+                          tone={getPlanBadgeTone(t.planName)}
+                          size="xs"
+                          rounded="md"
+                        >
+                          {t.planName}
+                        </Badge>
+                        <Badge
+                          tone={getPaymentBadgeTone(t.paymentStatus)}
+                          size="xs"
+                          rounded="md"
+                        >
+                          {t.paymentStatus}
+                        </Badge>
+                        {expiryBadge && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${expiryBadge.cls}`}
+                          >
+                            <CalendarClock className="h-2.5 w-2.5" />
+                            {expiryBadge.text}
+                          </span>
+                        )}
                         <button
                           type="button"
                           disabled={togglingPolicyId === t.id}
@@ -985,6 +1235,14 @@ export function AdminTenantsPanel({
                         </span>{' '}
                         &middot; Code:{' '}
                         <strong className="text-slate-700">{t.code}</strong>
+                        {t.annualAmount > 0 && (
+                          <>
+                            {' '}
+                            &middot; ₹
+                            {Number(t.annualAmount).toLocaleString('en-IN')} /{' '}
+                            {t.billingCycle.toLowerCase()}
+                          </>
+                        )}
                       </p>
                       {t.tagline && (
                         <p className="mt-0.5 truncate text-[10.5px] text-slate-500">
@@ -1033,23 +1291,81 @@ export function AdminTenantsPanel({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-3 text-slate-600 tabular-nums">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10.5px] text-slate-600 tabular-nums">
                     <button
                       type="button"
                       onClick={() => void openUsersDirectory(t)}
-                      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-slate-700 transition hover:bg-violet-50 hover:text-violet-800"
-                      title={`View ${t.stats.usersCount} users in ${t.name}`}
+                      className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-violet-800"
+                      title={`View ${quotaUsed} / ${quotaMax} users in ${t.name}`}
                     >
                       <Users className="h-3 w-3 text-violet-600" />
-                      <strong>{t.stats.usersCount}</strong> Users
+                      {quotaUsed} / {quotaMax} Users ({quotaPct}%)
                     </button>
-                    <span>
-                      <strong>{t.stats.departmentsCount}</strong> Org Units
-                    </span>
-                    <span>
-                      <strong>{t.stats.notesheetsCount}</strong> Notesheets
-                    </span>
+                    <div className="flex items-center gap-2.5 text-slate-500">
+                      <span>
+                        <strong className="text-slate-700">
+                          {t.stats.departmentsCount}
+                        </strong>{' '}
+                        Org Units
+                      </span>
+                      <span>
+                        <strong className="text-slate-700">
+                          {t.stats.categoriesCount ?? 0}
+                        </strong>{' '}
+                        Categories
+                      </span>
+                      <span>
+                        <strong className="text-slate-700">
+                          {t.stats.notesheetsCount}
+                        </strong>{' '}
+                        Notesheets
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        quotaPct >= 95
+                          ? 'bg-rose-500'
+                          : quotaPct >= 80
+                            ? 'bg-amber-500'
+                            : 'bg-violet-600'
+                      }`}
+                      style={{ width: `${quotaPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setBillingModalTenant(t)}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                    >
+                      <CreditCard className="h-3 w-3" />
+                      Billing &amp; Plan
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={seedingId === t.id}
+                      onClick={() => void handleSeedStructure(t)}
+                      title="Idempotently seed standard University Roles, 6 Org Units, and 4 Starter Notesheet Categories"
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-semibold transition disabled:opacity-50 ${
+                        needsTemplateSeed
+                          ? 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {seedingId === t.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Layers className="h-3 w-3" />
+                      )}
+                      {seedingId === t.id ? 'Seeding...' : 'Seed Default Structure'}
+                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1346,6 +1662,178 @@ export function AdminTenantsPanel({
             )}
           </div>
 
+          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+            <p className="text-[10.5px] font-bold tracking-wider text-slate-700 uppercase">
+              SaaS Subscription Plan &amp; User Quota
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Plan Tier
+                </label>
+                <select
+                  value={form.planName}
+                  onChange={(e) => {
+                    const nextPlan = e.target.value as SubscriptionPlan;
+                    setForm((p) => ({
+                      ...p,
+                      planName: nextPlan,
+                      maxUsers: PLAN_QUOTA_DEFAULTS[nextPlan],
+                      paymentStatus:
+                        nextPlan === 'TRIAL' ? 'TRIAL' : p.paymentStatus === 'TRIAL' ? 'DUE' : p.paymentStatus,
+                    }));
+                  }}
+                  className={INPUT_CLASS}
+                >
+                  <option value="TRIAL">TRIAL (100)</option>
+                  <option value="STARTER">STARTER (250)</option>
+                  <option value="PRO">PRO (500)</option>
+                  <option value="ENTERPRISE">ENTERPRISE (1000)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Max Users Quota
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={form.maxUsers}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, maxUsers: e.target.value }))
+                  }
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Billing Cycle
+                </label>
+                <select
+                  value={form.billingCycle}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      billingCycle: e.target.value as BillingCycle,
+                    }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="MONTHLY">MONTHLY</option>
+                  <option value="ANNUAL">ANNUAL</option>
+                  <option value="CUSTOM">CUSTOM</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Amount (INR)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.annualAmount}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, annualAmount: e.target.value }))
+                  }
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  value={form.subscriptionStartDate}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      subscriptionStartDate: e.target.value,
+                    }))
+                  }
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  End / Renewal Date
+                </label>
+                <input
+                  type="date"
+                  value={form.subscriptionEndDate}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      subscriptionEndDate: e.target.value,
+                    }))
+                  }
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Payment Status
+                </label>
+                <select
+                  value={form.paymentStatus}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      paymentStatus: e.target.value as SubscriptionPaymentStatus,
+                    }))
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="TRIAL">TRIAL</option>
+                  <option value="PAID">PAID</option>
+                  <option value="DUE">DUE</option>
+                  <option value="OVERDUE">OVERDUE</option>
+                </select>
+              </div>
+              <div className="flex items-end pb-1">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.autoSuspendOnExpiry}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        autoSuspendOnExpiry: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-slate-300"
+                  />
+                  <span>Auto-suspend on expiry</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {form.mode === 'create' && (
+            <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-2.5">
+              <label className="flex items-start gap-2 text-xs font-semibold text-slate-900">
+                <input
+                  type="checkbox"
+                  checked={form.seedStandardStructure}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      seedStandardStructure: e.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 rounded border-slate-300"
+                />
+                <span>
+                  Seed Standard University Structure (Recommended)
+                  <span className="mt-0.5 block text-[11px] font-normal text-slate-600">
+                    Seeds 6 Org Units (General Administration, Registrar Office, Accounts &amp; Finance, Academic Affairs, Examination Cell, IT &amp; ERP Cell), standard Roles (ADMIN, PRESIDENT, VICE_PRESIDENT, RO_OFFICE, HOI, HOD, ACCOUNTS, FACULTY, STUDENT), and 4 starter Notesheet Categories.
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+
           {form.mode === 'create' && (
             <div className="space-y-2 rounded-md border border-violet-200 bg-violet-50/40 p-2.5">
               <p className="text-[10.5px] font-bold tracking-wider text-violet-900 uppercase">
@@ -1511,6 +1999,18 @@ export function AdminTenantsPanel({
             filenamePrefix={`${usersModalTenant?.slug ?? 'tenant'}_credentials`}
             onDismiss={() => setDirectoryCredentials([])}
           />
+
+          {usersModalTenant &&
+            usersResponse &&
+            usersModalTenant.maxUsers > 0 &&
+            usersResponse.totalCount >= usersModalTenant.maxUsers && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                User quota limit reached ({usersResponse.totalCount} /{' '}
+                {usersModalTenant.maxUsers} users on {usersModalTenant.planName}{' '}
+                plan). Increase seat quota in <strong>Billing &amp; Plan</strong>{' '}
+                before adding more users.
+              </div>
+            )}
 
           {resetSuccess && (
             <div className="flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
@@ -2052,6 +2552,17 @@ export function AdminTenantsPanel({
           )}
         </div>
       </Modal>
+
+      <TenantBillingModal
+        tenant={billingModalTenant}
+        onClose={() => setBillingModalTenant(null)}
+        onTenantUpdated={(updated) => {
+          setTenants((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item)),
+          );
+          onTenantUpdated?.(updated);
+        }}
+      />
     </div>
   );
 }

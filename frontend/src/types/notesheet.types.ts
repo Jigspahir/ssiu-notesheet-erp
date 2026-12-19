@@ -1,6 +1,7 @@
 export type RoleCode =
   | 'SUPER_ADMIN'
   | 'ADMIN'
+  | 'PRESIDENT'
   | 'FACULTY'
   | 'HOD'
   | 'HOI'
@@ -9,6 +10,10 @@ export type RoleCode =
   | 'ACADEMIC_HEAD'
   | 'ACCOUNTS'
   | 'STUDENT';
+
+export type SubscriptionPlan = 'TRIAL' | 'STARTER' | 'PRO' | 'ENTERPRISE';
+export type BillingCycle = 'MONTHLY' | 'ANNUAL' | 'CUSTOM';
+export type SubscriptionPaymentStatus = 'PAID' | 'TRIAL' | 'DUE' | 'OVERDUE';
 
 export type DepartmentType = 'INSTITUTE' | 'DEPARTMENT' | 'OFFICE' | 'BRANCH';
 
@@ -204,18 +209,89 @@ export interface CredentialCsvRow {
   temporaryPassword: string;
 }
 
+export interface OnboardingSummary {
+  seedStandardStructure: boolean;
+  seededRoles: string[];
+  seededOrgUnits: Array<{ code: string; name: string; type: DepartmentType }>;
+  seededCategories: Array<{
+    code: string;
+    name: string;
+    notesheetType: NotesheetType;
+  }>;
+  planName: SubscriptionPlan;
+  maxUsers: number;
+  billingCycle: BillingCycle;
+  annualAmount: number;
+  paymentStatus: SubscriptionPaymentStatus;
+  subscriptionStartDate: string | null;
+  subscriptionEndDate: string | null;
+  initialInvoiceNumber: string | null;
+}
+
+export interface SeedDefaultStructureResponse {
+  tenant: SuperAdminTenantItem;
+  rolesCreated: number;
+  rolesExisting: number;
+  orgUnitsCreated: number;
+  orgUnitsExisting: number;
+  categoriesCreated: number;
+  categoriesExisting: number;
+  seededRoles: string[];
+  seededOrgUnits: Array<{ code: string; name: string; type: DepartmentType }>;
+  seededCategories: Array<{
+    code: string;
+    name: string;
+    notesheetType: NotesheetType;
+  }>;
+}
+
+export interface SaasInvoiceItem {
+  id: number;
+  universityId: number;
+  invoiceNumber: string;
+  planName: SubscriptionPlan;
+  billingCycle: BillingCycle;
+  amount: number;
+  paymentStatus: SubscriptionPaymentStatus;
+  paymentMethod: string | null;
+  transactionReference: string | null;
+  paidAt: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface TenantBillingResponse {
+  tenant: SuperAdminTenantItem;
+  invoices: SaasInvoiceItem[];
+}
+
 export interface SuperAdminTenantItem extends TenantBranding {
   domain: string | null;
   address: string | null;
+  planName: SubscriptionPlan;
+  maxUsers: number;
+  billingCycle: BillingCycle;
+  annualAmount: number;
+  subscriptionStartDate: string | null;
+  subscriptionEndDate: string | null;
+  paymentStatus: SubscriptionPaymentStatus;
+  autoSuspendOnExpiry: boolean;
+  daysUntilExpiry: number | null;
+  isExpiringSoon: boolean;
+  isExpired: boolean;
   createdAt: string;
   updatedAt: string;
   stats: {
     usersCount: number;
     departmentsCount: number;
     notesheetsCount: number;
+    categoriesCount: number;
   };
   provisioning?: TenantDomainProvisioningResult;
   adminCredential?: CredentialCsvRow;
+  onboardingSummary?: OnboardingSummary;
 }
 
 export interface SuperAdminTenantUserItem {

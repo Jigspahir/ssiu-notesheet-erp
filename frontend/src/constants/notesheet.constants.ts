@@ -16,6 +16,7 @@ import type {
 export const ROLE_LABELS: Record<RoleCode, string> = {
   SUPER_ADMIN: 'Platform Super Admin',
   ADMIN: 'System Admin',
+  PRESIDENT: 'President',
   FACULTY: 'Faculty / Staff',
   HOD: 'Head of Department (HOD)',
   HOI: 'Principal / Head of Institute (HOI)',

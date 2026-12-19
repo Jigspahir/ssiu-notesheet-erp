@@ -15,6 +15,7 @@ export const PORTAL_TITLES: Record<RoleCode, string> = {
   HOI: 'Head of Institute Portal',
   RO_OFFICE: 'Registrar Office Portal',
   VICE_PRESIDENT: 'Executive Sanction Portal',
+  PRESIDENT: 'President Executive Portal',
   ACADEMIC_HEAD: 'Academic Head Portal',
   ACCOUNTS: 'Accounts & Disbursement Portal',
   ADMIN: 'ERP System Administrator Console',
@@ -31,6 +32,8 @@ export const PORTAL_SUBTITLES: Record<RoleCode, string> = {
     'Assign official R.O Inward numbers, audit university-wide submissions, and oversee post-sanction follow-ups.',
   VICE_PRESIDENT:
     'Review R.O-verified proposals across all departments and grant final executive sanction.',
+  PRESIDENT:
+    'Oversee university-wide governance, strategic proposals, and executive sanctions.',
   ACADEMIC_HEAD:
     'Supervise academic institutes and departments, track notesheets, and review academic activity.',
   ACCOUNTS:

@@ -10,13 +10,17 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { ROLE_DEFINITIONS, TABLE_NAMES } from '../../common/constants';
 import {
   AccessScope,
   AuditAction,
+  BillingCycle,
   DepartmentType,
+  NotesheetType,
   RoleCode,
+  SubscriptionPaymentStatus,
+  SubscriptionPlan,
 } from '../../common/enums';
 import type {
   AuthenticatedUser,
@@ -25,7 +29,10 @@ import type {
   TenantContext,
 } from '../../common/interfaces';
 import {
+  addMonthsToIsoDate,
+  assertTenantUserQuota,
   buildTenantPortalLoginUrl,
+  computeSubscriptionExpiryMeta,
   generateStrongTemporaryPassword,
   getDefaultAccessScopeForRole,
   normalizeUserPermissions,
@@ -42,7 +49,9 @@ import { AuditService } from '../audit-logs';
 import {
   AuditLog,
   Department,
+  NotesheetCategory,
   Role,
+  SaasInvoice,
   University,
   User,
   UserAssignmentHistory,
@@ -51,15 +60,103 @@ import {
   CreateTenantUserDto,
   CreateUniversityTenantDto,
   ListSecurityLogsQueryDto,
+  RecordSaasPaymentDto,
   ResetTenantUserPasswordDto,
   UpdateTenantPasswordPolicyDto,
   UpdateTenantStatusDto,
+  UpdateTenantSubscriptionDto,
   UpdateUniversityTenantDto,
 } from './dto/tenants.dto';
+import { SaasInvoicePdfService } from './saas-invoice-pdf.service';
 import {
   TenantDomainProvisioningResult,
   TenantDomainProvisioningService,
 } from './tenant-domain-provisioning.service';
+
+const PLAN_DEFAULT_QUOTAS: Record<SubscriptionPlan, number> = {
+  [SubscriptionPlan.TRIAL]: 100,
+  [SubscriptionPlan.STARTER]: 250,
+  [SubscriptionPlan.PRO]: 500,
+  [SubscriptionPlan.ENTERPRISE]: 1000,
+};
+
+const DEFAULT_ORG_UNIT_TEMPLATES: ReadonlyArray<{
+  code: string;
+  name: string;
+  type: DepartmentType;
+}> = [
+  {
+    code: 'GEN_ADMIN',
+    name: 'General Administration',
+    type: DepartmentType.OFFICE,
+  },
+  {
+    code: 'RO_OFFICE',
+    name: 'Registrar Office',
+    type: DepartmentType.OFFICE,
+  },
+  {
+    code: 'ACCOUNTS_FIN',
+    name: 'Accounts & Finance',
+    type: DepartmentType.OFFICE,
+  },
+  {
+    code: 'ACAD_AFFAIRS',
+    name: 'Academic Affairs',
+    type: DepartmentType.DEPARTMENT,
+  },
+  {
+    code: 'EXAM_CELL',
+    name: 'Examination Cell',
+    type: DepartmentType.OFFICE,
+  },
+  {
+    code: 'IT_ERP_CELL',
+    name: 'IT & ERP Cell',
+    type: DepartmentType.OFFICE,
+  },
+];
+
+const STARTER_NOTESHEET_CATEGORIES: ReadonlyArray<{
+  code: string;
+  name: string;
+  description: string;
+  notesheetType: NotesheetType;
+  sortOrder: number;
+}> = [
+  {
+    code: 'EVENT_WORKSHOP_BUDGET',
+    name: 'Event & Workshop Budget',
+    description:
+      'Seminars, workshops, conferences, guest lectures, and campus events',
+    notesheetType: NotesheetType.EVENT,
+    sortOrder: 1,
+  },
+  {
+    code: 'PURCHASE_PROCUREMENT',
+    name: 'Purchase & Procurement',
+    description:
+      'Lab equipment, software licenses, consumables, and vendor quotations',
+    notesheetType: NotesheetType.PROCUREMENT,
+    sortOrder: 2,
+  },
+  {
+    code: 'ADMINISTRATIVE_APPROVAL',
+    name: 'Administrative Approval',
+    description:
+      'General administrative sanctions, policy approvals, and office circulars',
+    notesheetType: NotesheetType.ADMINISTRATIVE,
+    sortOrder: 3,
+  },
+  {
+    code: 'IT_INFRASTRUCTURE_REQUEST',
+    name: 'IT & Infrastructure Request',
+    description:
+      'IT hardware, campus networking, ERP configuration, and facility upgrades',
+    notesheetType: NotesheetType.INFRASTRUCTURE,
+    sortOrder: 4,
+  },
+];
 
 export interface PublicTenantBranding {
   id: number;
@@ -73,18 +170,89 @@ export interface PublicTenantBranding {
   isActive: boolean;
 }
 
+export interface OnboardingSummary {
+  seedStandardStructure: boolean;
+  seededRoles: string[];
+  seededOrgUnits: Array<{ code: string; name: string; type: DepartmentType }>;
+  seededCategories: Array<{
+    code: string;
+    name: string;
+    notesheetType: NotesheetType;
+  }>;
+  planName: SubscriptionPlan;
+  maxUsers: number;
+  billingCycle: BillingCycle;
+  annualAmount: number;
+  paymentStatus: SubscriptionPaymentStatus;
+  subscriptionStartDate: string | null;
+  subscriptionEndDate: string | null;
+  initialInvoiceNumber: string | null;
+}
+
+export interface SeedDefaultStructureResponse {
+  tenant: SuperAdminTenantItem;
+  rolesCreated: number;
+  rolesExisting: number;
+  orgUnitsCreated: number;
+  orgUnitsExisting: number;
+  categoriesCreated: number;
+  categoriesExisting: number;
+  seededRoles: string[];
+  seededOrgUnits: Array<{ code: string; name: string; type: DepartmentType }>;
+  seededCategories: Array<{
+    code: string;
+    name: string;
+    notesheetType: NotesheetType;
+  }>;
+}
+
+export interface SaasInvoiceItem {
+  id: number;
+  universityId: number;
+  invoiceNumber: string;
+  planName: SubscriptionPlan;
+  billingCycle: BillingCycle;
+  amount: number;
+  paymentStatus: SubscriptionPaymentStatus;
+  paymentMethod: string | null;
+  transactionReference: string | null;
+  paidAt: Date | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  notes: string | null;
+  createdAt: Date;
+}
+
+export interface TenantBillingResponse {
+  tenant: SuperAdminTenantItem;
+  invoices: SaasInvoiceItem[];
+}
+
 export interface SuperAdminTenantItem extends PublicTenantBranding {
   domain: string | null;
   address: string | null;
+  planName: SubscriptionPlan;
+  maxUsers: number;
+  billingCycle: BillingCycle;
+  annualAmount: number;
+  subscriptionStartDate: string | null;
+  subscriptionEndDate: string | null;
+  paymentStatus: SubscriptionPaymentStatus;
+  autoSuspendOnExpiry: boolean;
+  daysUntilExpiry: number | null;
+  isExpiringSoon: boolean;
+  isExpired: boolean;
   createdAt: Date;
   updatedAt: Date;
   stats: {
     usersCount: number;
     departmentsCount: number;
     notesheetsCount: number;
+    categoriesCount: number;
   };
   provisioning?: TenantDomainProvisioningResult;
   adminCredential?: OneTimeCredentialExportItem;
+  onboardingSummary?: OnboardingSummary;
 }
 
 export interface SuperAdminTenantUserItem {
@@ -228,6 +396,7 @@ export class TenantsService implements OnModuleInit {
     private readonly auditService: AuditService,
     private readonly domainProvisioningService: TenantDomainProvisioningService,
     private readonly jwtService: JwtService,
+    private readonly invoicePdfService: SaasInvoicePdfService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -239,19 +408,127 @@ export class TenantsService implements OnModuleInit {
   }
 
   private async ensurePlatformSuperAdminSetup(): Promise<void> {
-    const policyColRows = (await this.dataSource.query(`
-      SELECT COUNT(*) AS cnt
-      FROM INFORMATION_SCHEMA.COLUMNS
-      WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = '${TABLE_NAMES.UNIVERSITIES}'
-        AND COLUMN_NAME = 'allow_self_password_change'
-    `)) as Array<{ cnt: string | number }>;
-    if (Number(policyColRows[0]?.cnt ?? 0) === 0) {
+    const universityColSpecs: Array<{ col: string; ddl: string }> = [
+      {
+        col: 'allow_self_password_change',
+        ddl: 'ADD COLUMN `allow_self_password_change` TINYINT(1) NOT NULL DEFAULT 1',
+      },
+      {
+        col: 'plan_name',
+        ddl: "ADD COLUMN `plan_name` VARCHAR(30) NOT NULL DEFAULT 'TRIAL'",
+      },
+      {
+        col: 'max_users',
+        ddl: 'ADD COLUMN `max_users` INT UNSIGNED NOT NULL DEFAULT 100',
+      },
+      {
+        col: 'billing_cycle',
+        ddl: "ADD COLUMN `billing_cycle` VARCHAR(20) NOT NULL DEFAULT 'ANNUAL'",
+      },
+      {
+        col: 'annual_amount',
+        ddl: 'ADD COLUMN `annual_amount` DECIMAL(12,2) NOT NULL DEFAULT 0.00',
+      },
+      {
+        col: 'subscription_start_date',
+        ddl: 'ADD COLUMN `subscription_start_date` DATE NULL',
+      },
+      {
+        col: 'subscription_end_date',
+        ddl: 'ADD COLUMN `subscription_end_date` DATE NULL',
+      },
+      {
+        col: 'payment_status',
+        ddl: "ADD COLUMN `payment_status` VARCHAR(20) NOT NULL DEFAULT 'TRIAL'",
+      },
+      {
+        col: 'auto_suspend_on_expiry',
+        ddl: 'ADD COLUMN `auto_suspend_on_expiry` TINYINT(1) NOT NULL DEFAULT 0',
+      },
+    ];
+
+    let addedPlanColumn = false;
+    for (const spec of universityColSpecs) {
+      const colCheck = (await this.dataSource.query(
+        `SELECT COUNT(*) AS cnt
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = ?
+           AND COLUMN_NAME = ?`,
+        [TABLE_NAMES.UNIVERSITIES, spec.col],
+      )) as Array<{ cnt: string | number }>;
+      if (Number(colCheck[0]?.cnt ?? 0) === 0) {
+        await this.dataSource.query(
+          `ALTER TABLE \`${TABLE_NAMES.UNIVERSITIES}\` ${spec.ddl}`,
+        );
+        if (spec.col === 'plan_name' || spec.col === 'max_users') {
+          addedPlanColumn = true;
+        }
+      }
+    }
+
+    if (addedPlanColumn) {
       await this.dataSource.query(`
-        ALTER TABLE \`${TABLE_NAMES.UNIVERSITIES}\`
-        ADD COLUMN \`allow_self_password_change\` TINYINT(1) NOT NULL DEFAULT 1
+        UPDATE \`${TABLE_NAMES.UNIVERSITIES}\`
+        SET \`plan_name\` = 'ENTERPRISE',
+            \`max_users\` = 1000,
+            \`billing_cycle\` = 'ANNUAL',
+            \`payment_status\` = 'PAID',
+            \`auto_suspend_on_expiry\` = 0
+        WHERE \`slug\` = 'ssiu'
+          AND \`plan_name\` = 'TRIAL'
       `);
     }
+
+    await this.dataSource.query(`
+      CREATE TABLE IF NOT EXISTS \`${TABLE_NAMES.SAAS_INVOICES}\` (
+        \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        \`created_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        \`updated_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+        \`deleted_at\` DATETIME(6) NULL,
+        \`university_id\` INT UNSIGNED NOT NULL,
+        \`invoice_number\` VARCHAR(64) NOT NULL,
+        \`plan_name\` VARCHAR(30) NOT NULL,
+        \`billing_cycle\` VARCHAR(20) NOT NULL,
+        \`amount\` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+        \`payment_status\` VARCHAR(20) NOT NULL DEFAULT 'PAID',
+        \`payment_method\` VARCHAR(60) NULL,
+        \`transaction_reference\` VARCHAR(150) NULL,
+        \`paid_at\` DATETIME NULL,
+        \`period_start\` DATE NULL,
+        \`period_end\` DATE NULL,
+        \`notes\` VARCHAR(500) NULL,
+        \`recorded_by_user_id\` INT UNSIGNED NULL,
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`IDX_saas_invoices_number\` (\`invoice_number\`),
+        KEY \`IDX_saas_invoices_univ_created\` (\`university_id\`, \`created_at\`),
+        CONSTRAINT \`FK_saas_invoices_university\`
+          FOREIGN KEY (\`university_id\`) REFERENCES \`${TABLE_NAMES.UNIVERSITIES}\` (\`id\`)
+          ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await this.dataSource.query(`
+      CREATE TABLE IF NOT EXISTS \`${TABLE_NAMES.NOTESHEET_CATEGORIES}\` (
+        \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        \`created_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        \`updated_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+        \`deleted_at\` DATETIME(6) NULL,
+        \`university_id\` INT UNSIGNED NOT NULL,
+        \`code\` VARCHAR(60) NOT NULL,
+        \`name\` VARCHAR(150) NOT NULL,
+        \`description\` VARCHAR(500) NULL,
+        \`notesheet_type\` VARCHAR(50) NOT NULL DEFAULT 'GENERAL',
+        \`sort_order\` INT UNSIGNED NOT NULL DEFAULT 0,
+        \`is_active\` TINYINT(1) NOT NULL DEFAULT 1,
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`IDX_ns_categories_univ_code\` (\`university_id\`, \`code\`),
+        KEY \`IDX_ns_categories_univ_active\` (\`university_id\`, \`is_active\`, \`sort_order\`),
+        CONSTRAINT \`FK_ns_categories_university\`
+          FOREIGN KEY (\`university_id\`) REFERENCES \`${TABLE_NAMES.UNIVERSITIES}\` (\`id\`)
+          ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
 
     const colRows = (await this.dataSource.query(`
       SELECT COLUMN_TYPE AS colType
@@ -263,7 +540,11 @@ export class TenantsService implements OnModuleInit {
     `)) as Array<{ colType: string }>;
 
     const currentType = colRows[0]?.colType ?? '';
-    if (currentType && !currentType.includes("'SUPER_ADMIN'")) {
+    if (
+      currentType &&
+      (!currentType.includes("'SUPER_ADMIN'") ||
+        !currentType.includes("'PRESIDENT'"))
+    ) {
       const enumList = Object.values(RoleCode)
         .map((v) => `'${v}'`)
         .join(', ');
@@ -378,6 +659,79 @@ export class TenantsService implements OnModuleInit {
     }
   }
 
+  private toTenantItem(
+    u: University,
+    counts: {
+      usersCount: number;
+      departmentsCount: number;
+      notesheetsCount: number;
+      categoriesCount: number;
+    },
+  ): SuperAdminTenantItem {
+    const expiryMeta = computeSubscriptionExpiryMeta(u.subscriptionEndDate);
+    return {
+      ...toPublicBranding(u),
+      domain: u.domain ?? null,
+      address: u.address ?? null,
+      planName: (u.planName as SubscriptionPlan) || SubscriptionPlan.TRIAL,
+      maxUsers: Number(u.maxUsers ?? 100),
+      billingCycle: (u.billingCycle as BillingCycle) || BillingCycle.ANNUAL,
+      annualAmount: Number(u.annualAmount ?? 0),
+      subscriptionStartDate: u.subscriptionStartDate
+        ? String(u.subscriptionStartDate).slice(0, 10)
+        : null,
+      subscriptionEndDate: u.subscriptionEndDate
+        ? String(u.subscriptionEndDate).slice(0, 10)
+        : null,
+      paymentStatus:
+        (u.paymentStatus as SubscriptionPaymentStatus) ||
+        SubscriptionPaymentStatus.TRIAL,
+      autoSuspendOnExpiry: Boolean(u.autoSuspendOnExpiry),
+      daysUntilExpiry: expiryMeta.daysUntilExpiry,
+      isExpiringSoon: expiryMeta.isExpiringSoon,
+      isExpired: expiryMeta.isExpired,
+      createdAt: u.createdAt,
+      updatedAt: u.updatedAt,
+      stats: counts,
+    };
+  }
+
+  private async enforceAutoSuspendIfExpired(
+    universities: University[],
+  ): Promise<void> {
+    const today = new Date().toISOString().slice(0, 10);
+    for (const u of universities) {
+      if (
+        u.isActive &&
+        Boolean(u.autoSuspendOnExpiry) &&
+        u.subscriptionEndDate &&
+        String(u.subscriptionEndDate).slice(0, 10) < today
+      ) {
+        u.isActive = false;
+        await this.universityRepository.update({ id: u.id }, { isActive: false });
+        await this.auditService
+          .log({
+            universityId: u.id,
+            userId: null,
+            action: AuditAction.UPDATE,
+            tableName: TABLE_NAMES.UNIVERSITIES,
+            recordId: u.id,
+            oldValues: { isActive: true },
+            newValues: {
+              event: 'AUTO_SUSPENDED_ON_EXPIRY',
+              actionType: 'TENANT_STATUS_CHANGE',
+              status: 'SUSPENDED',
+              isActive: false,
+              targetUserName: `${u.name} (${u.code})`,
+              targetUserEmail: `${u.slug}.erp.jaymurlidhargroup.co.in`,
+              subscriptionEndDate: u.subscriptionEndDate,
+            },
+          })
+          .catch(() => undefined);
+      }
+    }
+  }
+
   async resolveBySlug(slug: string): Promise<PublicTenantBranding> {
     const normalized = slug.trim().toLowerCase();
     if (!isValidTenantSlugFormat(normalized)) {
@@ -394,6 +748,8 @@ export class TenantsService implements OnModuleInit {
       throw new NotFoundException(`University portal '${normalized}' was not found`);
     }
 
+    await this.enforceAutoSuspendIfExpired([university]);
+
     if (!university.isActive) {
       throw new ForbiddenException(
         `University portal '${university.name}' (${university.slug}) is currently suspended. Please contact platform administration.`,
@@ -404,44 +760,58 @@ export class TenantsService implements OnModuleInit {
   }
 
   async listAllTenants(): Promise<SuperAdminTenantItem[]> {
-    const [universities, userCounts, deptCounts, nsCounts] = await Promise.all([
-      this.universityRepository.find({
-        select: {
-          id: true,
-          slug: true,
-          code: true,
-          name: true,
-          shortName: true,
-          logoUrl: true,
-          tagline: true,
-          domain: true,
-          address: true,
-          allowSelfPasswordChange: true,
-          isActive: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-        order: { id: 'ASC' },
-      }),
-      this.dataSource.query(
-        `SELECT u.university_id AS universityId, COUNT(*) AS cnt
-         FROM \`${TABLE_NAMES.USERS}\` u
-         LEFT JOIN \`${TABLE_NAMES.ROLES}\` r ON r.id = u.role_id
-         WHERE u.deleted_at IS NULL
-           AND u.is_super_admin = 0
-           AND (r.code IS NULL OR r.code != 'SUPER_ADMIN')
-           AND UPPER(COALESCE(u.employee_code, '')) NOT LIKE 'JMG-SADM-%'
-         GROUP BY u.university_id`,
-      ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
-      this.dataSource.query(
-        `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.DEPARTMENTS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
-      ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
-      this.dataSource.query(
-        `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.NOTESHEETS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
-      ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
-    ]);
+    const [universities, userCounts, deptCounts, nsCounts, catCounts] =
+      await Promise.all([
+        this.universityRepository.find({
+          select: {
+            id: true,
+            slug: true,
+            code: true,
+            name: true,
+            shortName: true,
+            logoUrl: true,
+            tagline: true,
+            domain: true,
+            address: true,
+            allowSelfPasswordChange: true,
+            planName: true,
+            maxUsers: true,
+            billingCycle: true,
+            annualAmount: true,
+            subscriptionStartDate: true,
+            subscriptionEndDate: true,
+            paymentStatus: true,
+            autoSuspendOnExpiry: true,
+            isActive: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+          order: { id: 'ASC' },
+        }),
+        this.dataSource.query(
+          `SELECT u.university_id AS universityId, COUNT(*) AS cnt
+           FROM \`${TABLE_NAMES.USERS}\` u
+           LEFT JOIN \`${TABLE_NAMES.ROLES}\` r ON r.id = u.role_id
+           WHERE u.deleted_at IS NULL
+             AND u.is_super_admin = 0
+             AND (r.code IS NULL OR r.code != 'SUPER_ADMIN')
+             AND UPPER(COALESCE(u.employee_code, '')) NOT LIKE 'JMG-SADM-%'
+           GROUP BY u.university_id`,
+        ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
+        this.dataSource.query(
+          `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.DEPARTMENTS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
+        ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
+        this.dataSource.query(
+          `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.NOTESHEETS}\` WHERE deleted_at IS NULL GROUP BY university_id`,
+        ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
+        this.dataSource.query(
+          `SELECT university_id AS universityId, COUNT(*) AS cnt FROM \`${TABLE_NAMES.NOTESHEET_CATEGORIES}\` WHERE deleted_at IS NULL GROUP BY university_id`,
+        ) as Promise<Array<{ universityId: number; cnt: string | number }>>,
+      ]);
 
     if (universities.length === 0) return [];
+
+    await this.enforceAutoSuspendIfExpired(universities);
 
     const userMap = new Map(
       userCounts.map((r) => [Number(r.universityId), Number(r.cnt)]),
@@ -452,23 +822,22 @@ export class TenantsService implements OnModuleInit {
     const nsMap = new Map(
       nsCounts.map((r) => [Number(r.universityId), Number(r.cnt)]),
     );
+    const catMap = new Map(
+      catCounts.map((r) => [Number(r.universityId), Number(r.cnt)]),
+    );
 
-    return universities.map((u) => ({
-      ...toPublicBranding(u),
-      domain: u.domain ?? null,
-      address: u.address ?? null,
-      createdAt: u.createdAt,
-      updatedAt: u.updatedAt,
-      stats: {
+    return universities.map((u) =>
+      this.toTenantItem(u, {
         usersCount: userMap.get(u.id) ?? 0,
         departmentsCount: deptMap.get(u.id) ?? 0,
         notesheetsCount: nsMap.get(u.id) ?? 0,
-      },
-    }));
+        categoriesCount: catMap.get(u.id) ?? 0,
+      }),
+    );
   }
 
   private async getTenantWithStats(id: number): Promise<SuperAdminTenantItem> {
-    const [u, userRows, deptRows, nsRows] = await Promise.all([
+    const [u, userRows, deptRows, nsRows, catRows] = await Promise.all([
       this.universityRepository.findOne({
         where: { id },
         select: {
@@ -482,6 +851,14 @@ export class TenantsService implements OnModuleInit {
           domain: true,
           address: true,
           allowSelfPasswordChange: true,
+          planName: true,
+          maxUsers: true,
+          billingCycle: true,
+          annualAmount: true,
+          subscriptionStartDate: true,
+          subscriptionEndDate: true,
+          paymentStatus: true,
+          autoSuspendOnExpiry: true,
           isActive: true,
           createdAt: true,
           updatedAt: true,
@@ -506,24 +883,245 @@ export class TenantsService implements OnModuleInit {
         `SELECT COUNT(*) AS cnt FROM \`${TABLE_NAMES.NOTESHEETS}\` WHERE university_id = ? AND deleted_at IS NULL`,
         [id],
       ) as Promise<Array<{ cnt: string | number }>>,
+      this.dataSource.query(
+        `SELECT COUNT(*) AS cnt FROM \`${TABLE_NAMES.NOTESHEET_CATEGORIES}\` WHERE university_id = ? AND deleted_at IS NULL`,
+        [id],
+      ) as Promise<Array<{ cnt: string | number }>>,
     ]);
 
     if (!u) {
       throw new NotFoundException(`University #${id} not found`);
     }
 
+    await this.enforceAutoSuspendIfExpired([u]);
+
+    return this.toTenantItem(u, {
+      usersCount: Number(userRows[0]?.cnt ?? 0),
+      departmentsCount: Number(deptRows[0]?.cnt ?? 0),
+      notesheetsCount: Number(nsRows[0]?.cnt ?? 0),
+      categoriesCount: Number(catRows[0]?.cnt ?? 0),
+    });
+  }
+
+  private async seedStandardStructureInManager(
+    manager: EntityManager,
+    universityId: number,
+    options?: {
+      customPrimaryUnitName?: string | null;
+      customPrimaryUnitCode?: string | null;
+    },
+  ): Promise<{
+    rolesCreated: number;
+    rolesExisting: number;
+    orgUnitsCreated: number;
+    orgUnitsExisting: number;
+    categoriesCreated: number;
+    categoriesExisting: number;
+    seededRoles: string[];
+    seededOrgUnits: Array<{ code: string; name: string; type: DepartmentType }>;
+    seededCategories: Array<{
+      code: string;
+      name: string;
+      notesheetType: NotesheetType;
+    }>;
+    primaryAdminUnit: Department;
+    adminRole: Role;
+  }> {
+    const roleRepo = manager.getRepository(Role);
+    const deptRepo = manager.getRepository(Department);
+    const categoryRepo = manager.getRepository(NotesheetCategory);
+
+    const existingRoles = await roleRepo.find({ where: { universityId } });
+    const roleByCode = new Map(existingRoles.map((r) => [r.code, r]));
+
+    let rolesCreated = 0;
+    let rolesExisting = 0;
+    const seededRoles: string[] = [];
+    let adminRole: Role | null = roleByCode.get(RoleCode.ADMIN) ?? null;
+
+    for (const def of ROLE_DEFINITIONS) {
+      if (def.code === RoleCode.SUPER_ADMIN) {
+        continue;
+      }
+      let role = roleByCode.get(def.code);
+      if (!role) {
+        role = await roleRepo.save(
+          roleRepo.create({
+            universityId,
+            code: def.code,
+            name: def.name,
+            description: def.description,
+            hierarchyLevel: def.hierarchyLevel,
+            isSystem: def.isSystem,
+          }),
+        );
+        roleByCode.set(def.code, role);
+        rolesCreated += 1;
+      } else {
+        rolesExisting += 1;
+      }
+      if (def.code === RoleCode.ADMIN) {
+        adminRole = role;
+      }
+      seededRoles.push(role.code);
+    }
+
+    if (!adminRole) {
+      throw new Error('Failed to provision ADMIN role for university');
+    }
+
+    const existingDepts = await deptRepo.find({ where: { universityId } });
+    const deptByCode = new Map(
+      existingDepts.map((d) => [d.code.trim().toUpperCase(), d]),
+    );
+    const deptByName = new Map(
+      existingDepts.map((d) => [d.name.trim().toLowerCase(), d]),
+    );
+
+    const primaryCode =
+      options?.customPrimaryUnitCode?.trim().toUpperCase() || 'GEN_ADMIN';
+    const primaryName =
+      options?.customPrimaryUnitName?.trim() || 'General Administration';
+
+    const unitBlueprints = DEFAULT_ORG_UNIT_TEMPLATES.map((tpl) =>
+      tpl.code === 'GEN_ADMIN'
+        ? { code: primaryCode, name: primaryName, type: tpl.type }
+        : tpl,
+    );
+
+    let orgUnitsCreated = 0;
+    let orgUnitsExisting = 0;
+    const seededOrgUnits: Array<{
+      code: string;
+      name: string;
+      type: DepartmentType;
+    }> = [];
+    let primaryAdminUnit: Department | null =
+      deptByCode.get(primaryCode) ??
+      deptByName.get(primaryName.toLowerCase()) ??
+      null;
+
+    for (const unit of unitBlueprints) {
+      const codeKey = unit.code.trim().toUpperCase();
+      const nameKey = unit.name.trim().toLowerCase();
+      let dept = deptByCode.get(codeKey) ?? deptByName.get(nameKey) ?? null;
+      if (!dept) {
+        dept = await deptRepo.save(
+          deptRepo.create({
+            universityId,
+            code: codeKey,
+            name: unit.name,
+            type: unit.type,
+            parentId: null,
+            isActive: true,
+            allowDirectRegistrar: unit.code === 'RO_OFFICE',
+          }),
+        );
+        deptByCode.set(codeKey, dept);
+        deptByName.set(nameKey, dept);
+        orgUnitsCreated += 1;
+      } else {
+        orgUnitsExisting += 1;
+      }
+      if (!primaryAdminUnit || codeKey === primaryCode) {
+        primaryAdminUnit = dept;
+      }
+      seededOrgUnits.push({
+        code: dept.code,
+        name: dept.name,
+        type: dept.type,
+      });
+    }
+
+    if (!primaryAdminUnit) {
+      primaryAdminUnit = existingDepts[0];
+    }
+
+    const existingCategories = await categoryRepo.find({
+      where: { universityId },
+    });
+    const catByCode = new Map(
+      existingCategories.map((c) => [c.code.trim().toUpperCase(), c]),
+    );
+    const catByName = new Map(
+      existingCategories.map((c) => [c.name.trim().toLowerCase(), c]),
+    );
+
+    let categoriesCreated = 0;
+    let categoriesExisting = 0;
+    const seededCategories: Array<{
+      code: string;
+      name: string;
+      notesheetType: NotesheetType;
+    }> = [];
+
+    for (const catSpec of STARTER_NOTESHEET_CATEGORIES) {
+      const codeKey = catSpec.code.trim().toUpperCase();
+      const nameKey = catSpec.name.trim().toLowerCase();
+      let cat = catByCode.get(codeKey) ?? catByName.get(nameKey) ?? null;
+      if (!cat) {
+        cat = await categoryRepo.save(
+          categoryRepo.create({
+            universityId,
+            code: codeKey,
+            name: catSpec.name,
+            description: catSpec.description,
+            notesheetType: catSpec.notesheetType,
+            sortOrder: catSpec.sortOrder,
+            isActive: true,
+          }),
+        );
+        catByCode.set(codeKey, cat);
+        catByName.set(nameKey, cat);
+        categoriesCreated += 1;
+      } else {
+        categoriesExisting += 1;
+      }
+      seededCategories.push({
+        code: cat.code,
+        name: cat.name,
+        notesheetType: cat.notesheetType,
+      });
+    }
+
     return {
-      ...toPublicBranding(u),
-      domain: u.domain ?? null,
-      address: u.address ?? null,
-      createdAt: u.createdAt,
-      updatedAt: u.updatedAt,
-      stats: {
-        usersCount: Number(userRows[0]?.cnt ?? 0),
-        departmentsCount: Number(deptRows[0]?.cnt ?? 0),
-        notesheetsCount: Number(nsRows[0]?.cnt ?? 0),
-      },
+      rolesCreated,
+      rolesExisting,
+      orgUnitsCreated,
+      orgUnitsExisting,
+      categoriesCreated,
+      categoriesExisting,
+      seededRoles,
+      seededOrgUnits,
+      seededCategories,
+      primaryAdminUnit,
+      adminRole,
     };
+  }
+
+  private async generateNextInvoiceNumber(
+    manager: EntityManager,
+  ): Promise<string> {
+    const year = new Date().getUTCFullYear();
+    const prefix = `JMG-INV-${year}-`;
+    const rows = (await manager.query(
+      `SELECT invoice_number AS invoiceNumber
+       FROM \`${TABLE_NAMES.SAAS_INVOICES}\`
+       WHERE invoice_number LIKE ?
+       ORDER BY id DESC
+       LIMIT 1`,
+      [`${prefix}%`],
+    )) as Array<{ invoiceNumber: string }>;
+
+    let nextSeq = 1;
+    const latest = rows[0]?.invoiceNumber;
+    if (latest && latest.startsWith(prefix)) {
+      const tail = Number(latest.slice(prefix.length));
+      if (Number.isInteger(tail) && tail >= 1) {
+        nextSeq = tail + 1;
+      }
+    }
+    return `${prefix}${String(nextSeq).padStart(4, '0')}`;
   }
 
   async createTenant(
@@ -564,12 +1162,38 @@ export class TenantsService implements OnModuleInit {
     }
 
     const passwordHash = await bcrypt.hash(dto.adminPassword, 10);
+    const seedStandardStructure = dto.seedStandardStructure !== false;
+    const planName = dto.planName ?? SubscriptionPlan.TRIAL;
+    const billingCycle = dto.billingCycle ?? BillingCycle.ANNUAL;
+    const maxUsers =
+      dto.maxUsers !== undefined
+        ? Number(dto.maxUsers)
+        : PLAN_DEFAULT_QUOTAS[planName] ?? 100;
+    const annualAmount = Number(dto.annualAmount ?? 0);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const subscriptionStartDate = dto.subscriptionStartDate ?? todayIso;
+    const subscriptionEndDate =
+      dto.subscriptionEndDate ??
+      (planName === SubscriptionPlan.TRIAL
+        ? addMonthsToIsoDate(subscriptionStartDate, 1)
+        : billingCycle === BillingCycle.MONTHLY
+          ? addMonthsToIsoDate(subscriptionStartDate, 1)
+          : addMonthsToIsoDate(subscriptionStartDate, 12));
+    const paymentStatus =
+      dto.paymentStatus ??
+      (annualAmount > 0
+        ? SubscriptionPaymentStatus.PAID
+        : planName === SubscriptionPlan.TRIAL
+          ? SubscriptionPaymentStatus.TRIAL
+          : SubscriptionPaymentStatus.DUE);
+    const autoSuspendOnExpiry = dto.autoSuspendOnExpiry ?? false;
 
     const createdOutcome = await this.dataSource.transaction(async (manager) => {
       const uniRepo = manager.getRepository(University);
       const roleRepo = manager.getRepository(Role);
       const deptRepo = manager.getRepository(Department);
       const userRepo = manager.getRepository(User);
+      const invoiceRepo = manager.getRepository(SaasInvoice);
 
       const university = await uniRepo.save(
         uniRepo.create({
@@ -582,45 +1206,90 @@ export class TenantsService implements OnModuleInit {
           domain: dto.domain?.trim() || null,
           address: dto.address?.trim() || null,
           allowSelfPasswordChange: dto.allowSelfPasswordChange ?? true,
+          planName,
+          maxUsers,
+          billingCycle,
+          annualAmount: annualAmount.toFixed(2),
+          subscriptionStartDate,
+          subscriptionEndDate,
+          paymentStatus,
+          autoSuspendOnExpiry,
           isActive: true,
         }),
       );
 
       let adminRole: Role | null = null;
-      for (const def of ROLE_DEFINITIONS) {
-        if (def.code === RoleCode.SUPER_ADMIN) {
-          continue;
+      let defaultDept: Department;
+      let seededRoles: string[] = [];
+      let seededOrgUnits: Array<{
+        code: string;
+        name: string;
+        type: DepartmentType;
+      }> = [];
+      let seededCategories: Array<{
+        code: string;
+        name: string;
+        notesheetType: NotesheetType;
+      }> = [];
+
+      if (seedStandardStructure) {
+        const seeded = await this.seedStandardStructureInManager(
+          manager,
+          university.id,
+          {
+            customPrimaryUnitName: dto.defaultDepartmentName,
+            customPrimaryUnitCode: dto.defaultDepartmentCode,
+          },
+        );
+        adminRole = seeded.adminRole;
+        defaultDept = seeded.primaryAdminUnit;
+        seededRoles = seeded.seededRoles;
+        seededOrgUnits = seeded.seededOrgUnits;
+        seededCategories = seeded.seededCategories;
+      } else {
+        for (const def of ROLE_DEFINITIONS) {
+          if (def.code === RoleCode.SUPER_ADMIN) {
+            continue;
+          }
+          const savedRole = await roleRepo.save(
+            roleRepo.create({
+              universityId: university.id,
+              code: def.code,
+              name: def.name,
+              description: def.description,
+              hierarchyLevel: def.hierarchyLevel,
+              isSystem: def.isSystem,
+            }),
+          );
+          seededRoles.push(savedRole.code);
+          if (def.code === RoleCode.ADMIN) {
+            adminRole = savedRole;
+          }
         }
-        const savedRole = await roleRepo.save(
-          roleRepo.create({
+
+        if (!adminRole) {
+          throw new Error('Failed to provision ADMIN role for university');
+        }
+
+        defaultDept = await deptRepo.save(
+          deptRepo.create({
             universityId: university.id,
-            code: def.code,
-            name: def.name,
-            description: def.description,
-            hierarchyLevel: def.hierarchyLevel,
-            isSystem: def.isSystem,
+            code: dto.defaultDepartmentCode?.trim().toUpperCase() || 'GEN_ADMIN',
+            name: dto.defaultDepartmentName?.trim() || 'General Administration',
+            type: DepartmentType.OFFICE,
+            parentId: null,
+            isActive: true,
+            allowDirectRegistrar: false,
           }),
         );
-        if (def.code === RoleCode.ADMIN) {
-          adminRole = savedRole;
-        }
+        seededOrgUnits = [
+          {
+            code: defaultDept.code,
+            name: defaultDept.name,
+            type: defaultDept.type,
+          },
+        ];
       }
-
-      if (!adminRole) {
-        throw new Error('Failed to provision ADMIN role for university');
-      }
-
-      const defaultDept = await deptRepo.save(
-        deptRepo.create({
-          universityId: university.id,
-          code: dto.defaultDepartmentCode?.trim().toUpperCase() || 'GEN_ADMIN',
-          name: dto.defaultDepartmentName?.trim() || 'General Administration',
-          type: DepartmentType.OFFICE,
-          parentId: null,
-          isActive: true,
-          allowDirectRegistrar: false,
-        }),
-      );
 
       const adminUser = await userRepo.save(
         userRepo.create({
@@ -643,6 +1312,31 @@ export class TenantsService implements OnModuleInit {
           isSuperAdmin: false,
         }),
       );
+
+      let initialInvoiceNumber: string | null = null;
+      if (annualAmount > 0 || paymentStatus === SubscriptionPaymentStatus.PAID) {
+        initialInvoiceNumber = await this.generateNextInvoiceNumber(manager);
+        await invoiceRepo.save(
+          invoiceRepo.create({
+            universityId: university.id,
+            invoiceNumber: initialInvoiceNumber,
+            planName,
+            billingCycle,
+            amount: annualAmount.toFixed(2),
+            paymentStatus,
+            paymentMethod: 'Onboarding Invoice',
+            transactionReference: null,
+            paidAt:
+              paymentStatus === SubscriptionPaymentStatus.PAID
+                ? new Date()
+                : null,
+            periodStart: subscriptionStartDate,
+            periodEnd: subscriptionEndDate,
+            notes: `Initial ${planName} subscription created during university onboarding.`,
+            recordedByUserId: actor.userId,
+          }),
+        );
+      }
 
       await this.auditService.log(
         {
@@ -685,6 +1379,13 @@ export class TenantsService implements OnModuleInit {
             initialAdminUserId: adminUser.id,
             initialAdminEmail: adminUser.email,
             allowSelfPasswordChange: Boolean(university.allowSelfPasswordChange),
+            seedStandardStructure,
+            planName,
+            maxUsers,
+            billingCycle,
+            annualAmount,
+            paymentStatus,
+            initialInvoiceNumber,
             actorRole: actor.role,
           },
           ipAddress: meta?.ipAddress ?? null,
@@ -704,6 +1405,20 @@ export class TenantsService implements OnModuleInit {
           portalUrl: buildTenantPortalLoginUrl(university.slug),
           temporaryPassword: dto.adminPassword,
         } satisfies OneTimeCredentialExportItem,
+        onboardingSummary: {
+          seedStandardStructure,
+          seededRoles,
+          seededOrgUnits,
+          seededCategories,
+          planName,
+          maxUsers,
+          billingCycle,
+          annualAmount,
+          paymentStatus,
+          subscriptionStartDate,
+          subscriptionEndDate,
+          initialInvoiceNumber,
+        } satisfies OnboardingSummary,
       };
     });
 
@@ -741,6 +1456,7 @@ export class TenantsService implements OnModuleInit {
       ...match,
       provisioning,
       adminCredential: createdOutcome.adminCredential,
+      onboardingSummary: createdOutcome.onboardingSummary,
     };
   }
 
@@ -826,6 +1542,24 @@ export class TenantsService implements OnModuleInit {
     if (dto.address !== undefined) existing.address = dto.address;
     if (dto.allowSelfPasswordChange !== undefined) {
       existing.allowSelfPasswordChange = dto.allowSelfPasswordChange;
+    }
+    if (dto.planName !== undefined) existing.planName = dto.planName;
+    if (dto.maxUsers !== undefined) existing.maxUsers = Number(dto.maxUsers);
+    if (dto.billingCycle !== undefined) existing.billingCycle = dto.billingCycle;
+    if (dto.annualAmount !== undefined) {
+      existing.annualAmount = Number(dto.annualAmount).toFixed(2);
+    }
+    if (dto.subscriptionStartDate !== undefined) {
+      existing.subscriptionStartDate = dto.subscriptionStartDate;
+    }
+    if (dto.subscriptionEndDate !== undefined) {
+      existing.subscriptionEndDate = dto.subscriptionEndDate;
+    }
+    if (dto.paymentStatus !== undefined) {
+      existing.paymentStatus = dto.paymentStatus;
+    }
+    if (dto.autoSuspendOnExpiry !== undefined) {
+      existing.autoSuspendOnExpiry = dto.autoSuspendOnExpiry;
     }
     if (requestedIsActive !== undefined) {
       existing.isActive = requestedIsActive;
@@ -1193,6 +1927,8 @@ export class TenantsService implements OnModuleInit {
       throw new NotFoundException(`University #${tenantId} not found`);
     }
 
+    await assertTenantUserQuota(this.dataSource, tenantId, 1);
+
     const roleRepo = this.dataSource.getRepository(Role);
     const deptRepo = this.dataSource.getRepository(Department);
     const userRepo = this.dataSource.getRepository(User);
@@ -1433,6 +2169,8 @@ export class TenantsService implements OnModuleInit {
       throw new NotFoundException(`University #${tenantId} not found`);
     }
 
+    await assertTenantUserQuota(this.dataSource, tenantId, 1);
+
     const createdCredentials: OneTimeCredentialExportItem[] = [];
     const skipped: Array<{ rowNumber: number; email: string; reason: string }> =
       [];
@@ -1530,6 +2268,7 @@ export class TenantsService implements OnModuleInit {
     if (!university) {
       throw new NotFoundException(`University #${tenantId} not found`);
     }
+
     if (!university.isActive) {
       throw new ForbiddenException(
         `Cannot open admin session for suspended university '${university.name}'. Activate the portal first.`,
@@ -1629,7 +2368,11 @@ export class TenantsService implements OnModuleInit {
       .leftJoinAndSelect('audit.actorUser', 'actor')
       .leftJoinAndSelect('actor.role', 'actorRole')
       .where('audit.entityName IN (:...entities)', {
-        entities: [TABLE_NAMES.USERS, TABLE_NAMES.UNIVERSITIES],
+        entities: [
+          TABLE_NAMES.USERS,
+          TABLE_NAMES.UNIVERSITIES,
+          TABLE_NAMES.SAAS_INVOICES,
+        ],
       })
       .andWhere('audit.action IN (:...actions)', {
         actions: [AuditAction.CREATE, AuditAction.UPDATE, AuditAction.LOGIN],
@@ -1750,6 +2493,12 @@ export class TenantsService implements OnModuleInit {
       } else if (resolvedActionType === 'TENANT_STATUS_CHANGE') {
         const nextActive = Boolean(nv.isActive);
         summary = `University portal ${nextActive ? 'activated' : 'suspended'} (${log.university?.code ?? 'university'})`;
+      } else if (resolvedActionType === 'STRUCTURE_SEEDED') {
+        summary = `Seeded standard university structure for ${log.university?.code ?? 'university'}`;
+      } else if (resolvedActionType === 'SUBSCRIPTION_UPDATED') {
+        summary = `Updated SaaS plan & quota (${String(nv.planName ?? '')}) for ${log.university?.code ?? 'university'}`;
+      } else if (resolvedActionType === 'PAYMENT_RECORDED') {
+        summary = `Recorded SaaS payment ${String(nv.invoiceNumber ?? '')} (${String(nv.amount ?? '')}) for ${log.university?.code ?? 'university'}`;
       }
 
       if (query.search && query.search.trim()) {
@@ -1833,6 +2582,346 @@ export class TenantsService implements OnModuleInit {
       actor,
       meta,
     );
+  }
+
+  async seedTenantDefaultStructure(
+    tenantId: number,
+    actor: AuthenticatedUser,
+    meta?: RequestMeta,
+  ): Promise<SeedDefaultStructureResponse> {
+    const existing = await this.universityRepository.findOne({
+      where: { id: tenantId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`University #${tenantId} not found`);
+    }
+
+    const seeded = await this.dataSource.transaction(async (manager) => {
+      const outcome = await this.seedStandardStructureInManager(
+        manager,
+        tenantId,
+      );
+
+      await this.auditService.log(
+        {
+          universityId: tenantId,
+          userId: actor.userId,
+          action: AuditAction.UPDATE,
+          tableName: TABLE_NAMES.UNIVERSITIES,
+          recordId: tenantId,
+          newValues: {
+            event: 'STANDARD_STRUCTURE_SEEDED',
+            actionType: 'STRUCTURE_SEEDED',
+            targetUserId: actor.userId,
+            targetUserName: `${existing.name} (${existing.code})`,
+            targetUserEmail: `${existing.slug}.erp.jaymurlidhargroup.co.in`,
+            changedByUserId: actor.userId,
+            changedByName: actor.fullName,
+            changedByRole: actor.role,
+            rolesCreated: outcome.rolesCreated,
+            orgUnitsCreated: outcome.orgUnitsCreated,
+            categoriesCreated: outcome.categoriesCreated,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+
+      return outcome;
+    });
+
+    const tenant = await this.getTenantWithStats(tenantId);
+    return {
+      tenant,
+      rolesCreated: seeded.rolesCreated,
+      rolesExisting: seeded.rolesExisting,
+      orgUnitsCreated: seeded.orgUnitsCreated,
+      orgUnitsExisting: seeded.orgUnitsExisting,
+      categoriesCreated: seeded.categoriesCreated,
+      categoriesExisting: seeded.categoriesExisting,
+      seededRoles: seeded.seededRoles,
+      seededOrgUnits: seeded.seededOrgUnits,
+      seededCategories: seeded.seededCategories,
+    };
+  }
+
+  private toInvoiceItem(inv: SaasInvoice): SaasInvoiceItem {
+    return {
+      id: inv.id,
+      universityId: inv.universityId,
+      invoiceNumber: inv.invoiceNumber,
+      planName: inv.planName,
+      billingCycle: inv.billingCycle,
+      amount: Number(inv.amount ?? 0),
+      paymentStatus: inv.paymentStatus,
+      paymentMethod: inv.paymentMethod ?? null,
+      transactionReference: inv.transactionReference ?? null,
+      paidAt: inv.paidAt ?? null,
+      periodStart: inv.periodStart ? String(inv.periodStart).slice(0, 10) : null,
+      periodEnd: inv.periodEnd ? String(inv.periodEnd).slice(0, 10) : null,
+      notes: inv.notes ?? null,
+      createdAt: inv.createdAt,
+    };
+  }
+
+  async getTenantBilling(tenantId: number): Promise<TenantBillingResponse> {
+    const [tenant, invoices] = await Promise.all([
+      this.getTenantWithStats(tenantId),
+      this.dataSource.getRepository(SaasInvoice).find({
+        where: { universityId: tenantId },
+        order: { createdAt: 'DESC', id: 'DESC' },
+      }),
+    ]);
+
+    return {
+      tenant,
+      invoices: invoices.map((inv) => this.toInvoiceItem(inv)),
+    };
+  }
+
+  async updateTenantSubscription(
+    tenantId: number,
+    dto: UpdateTenantSubscriptionDto,
+    actor: AuthenticatedUser,
+    meta?: RequestMeta,
+  ): Promise<SuperAdminTenantItem> {
+    const existing = await this.universityRepository.findOne({
+      where: { id: tenantId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`University #${tenantId} not found`);
+    }
+
+    const oldValues = {
+      planName: existing.planName,
+      maxUsers: existing.maxUsers,
+      billingCycle: existing.billingCycle,
+      annualAmount: Number(existing.annualAmount ?? 0),
+      subscriptionStartDate: existing.subscriptionStartDate,
+      subscriptionEndDate: existing.subscriptionEndDate,
+      paymentStatus: existing.paymentStatus,
+      autoSuspendOnExpiry: existing.autoSuspendOnExpiry,
+    };
+
+    if (dto.planName !== undefined) {
+      existing.planName = dto.planName;
+      if (dto.maxUsers === undefined) {
+        existing.maxUsers = PLAN_DEFAULT_QUOTAS[dto.planName] ?? existing.maxUsers;
+      }
+    }
+    if (dto.maxUsers !== undefined) existing.maxUsers = Number(dto.maxUsers);
+    if (dto.billingCycle !== undefined) existing.billingCycle = dto.billingCycle;
+    if (dto.annualAmount !== undefined) {
+      existing.annualAmount = Number(dto.annualAmount).toFixed(2);
+    }
+    if (dto.subscriptionStartDate !== undefined) {
+      existing.subscriptionStartDate = dto.subscriptionStartDate;
+    }
+    if (dto.subscriptionEndDate !== undefined) {
+      existing.subscriptionEndDate = dto.subscriptionEndDate;
+    }
+    if (dto.paymentStatus !== undefined) {
+      existing.paymentStatus = dto.paymentStatus;
+    }
+    if (dto.autoSuspendOnExpiry !== undefined) {
+      existing.autoSuspendOnExpiry = dto.autoSuspendOnExpiry;
+    }
+
+    await this.universityRepository.save(existing);
+
+    await this.auditService.log({
+      universityId: existing.id,
+      userId: actor.userId,
+      action: AuditAction.UPDATE,
+      tableName: TABLE_NAMES.UNIVERSITIES,
+      recordId: existing.id,
+      oldValues,
+      newValues: {
+        event: 'SUBSCRIPTION_UPDATED',
+        actionType: 'SUBSCRIPTION_UPDATED',
+        targetUserId: actor.userId,
+        targetUserName: `${existing.name} (${existing.code})`,
+        targetUserEmail: `${existing.slug}.erp.jaymurlidhargroup.co.in`,
+        changedByUserId: actor.userId,
+        changedByName: actor.fullName,
+        changedByRole: actor.role,
+        planName: existing.planName,
+        maxUsers: existing.maxUsers,
+        billingCycle: existing.billingCycle,
+        annualAmount: Number(existing.annualAmount ?? 0),
+        subscriptionStartDate: existing.subscriptionStartDate,
+        subscriptionEndDate: existing.subscriptionEndDate,
+        paymentStatus: existing.paymentStatus,
+        autoSuspendOnExpiry: existing.autoSuspendOnExpiry,
+      },
+      ipAddress: meta?.ipAddress ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+
+    return this.getTenantWithStats(existing.id);
+  }
+
+  async recordSaasPayment(
+    tenantId: number,
+    dto: RecordSaasPaymentDto,
+    actor: AuthenticatedUser,
+    meta?: RequestMeta,
+  ): Promise<{ tenant: SuperAdminTenantItem; invoice: SaasInvoiceItem }> {
+    const existing = await this.universityRepository.findOne({
+      where: { id: tenantId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`University #${tenantId} not found`);
+    }
+
+    const savedInvoice = await this.dataSource.transaction(async (manager) => {
+      const uniRepo = manager.getRepository(University);
+      const invoiceRepo = manager.getRepository(SaasInvoice);
+      const todayIso = new Date().toISOString().slice(0, 10);
+
+      const nextPlan = dto.planName ?? existing.planName ?? SubscriptionPlan.PRO;
+      const nextCycle =
+        dto.billingCycle ?? existing.billingCycle ?? BillingCycle.ANNUAL;
+      const nextMaxUsers =
+        dto.maxUsers !== undefined
+          ? Number(dto.maxUsers)
+          : dto.planName !== undefined
+            ? PLAN_DEFAULT_QUOTAS[nextPlan] ?? existing.maxUsers
+            : existing.maxUsers;
+      const amountNum = Number(dto.amount ?? 0);
+      const nextAnnualAmount =
+        dto.annualAmount !== undefined
+          ? Number(dto.annualAmount)
+          : amountNum > 0
+            ? amountNum
+            : Number(existing.annualAmount ?? 0);
+      const nextStatus =
+        dto.paymentStatus ?? SubscriptionPaymentStatus.PAID;
+
+      const periodStart =
+        dto.periodStart ?? existing.subscriptionStartDate ?? todayIso;
+      let periodEnd = dto.periodEnd ?? existing.subscriptionEndDate;
+      if (dto.extendMonths && dto.extendMonths > 0) {
+        periodEnd = addMonthsToIsoDate(
+          existing.subscriptionEndDate ?? periodStart,
+          dto.extendMonths,
+        );
+      } else if (!periodEnd) {
+        periodEnd = addMonthsToIsoDate(
+          periodStart,
+          nextCycle === BillingCycle.MONTHLY ? 1 : 12,
+        );
+      }
+
+      const invoiceNumber = await this.generateNextInvoiceNumber(manager);
+      const invoice = await invoiceRepo.save(
+        invoiceRepo.create({
+          universityId: existing.id,
+          invoiceNumber,
+          planName: nextPlan,
+          billingCycle: nextCycle,
+          amount: amountNum.toFixed(2),
+          paymentStatus: nextStatus,
+          paymentMethod: dto.paymentMethod?.trim() || 'Bank Transfer / UPI',
+          transactionReference: dto.transactionReference?.trim() || null,
+          paidAt:
+            nextStatus === SubscriptionPaymentStatus.PAID ? new Date() : null,
+          periodStart,
+          periodEnd,
+          notes: dto.notes?.trim() || null,
+          recordedByUserId: actor.userId,
+        }),
+      );
+
+      existing.planName = nextPlan;
+      existing.maxUsers = nextMaxUsers;
+      existing.billingCycle = nextCycle;
+      existing.annualAmount = nextAnnualAmount.toFixed(2);
+      existing.subscriptionStartDate = periodStart;
+      existing.subscriptionEndDate = periodEnd;
+      existing.paymentStatus = nextStatus;
+      if (dto.autoSuspendOnExpiry !== undefined) {
+        existing.autoSuspendOnExpiry = dto.autoSuspendOnExpiry;
+      }
+      if (
+        dto.reactivateIfSuspended !== false &&
+        nextStatus === SubscriptionPaymentStatus.PAID &&
+        !existing.isActive
+      ) {
+        existing.isActive = true;
+      }
+
+      await uniRepo.save(existing);
+
+      await this.auditService.log(
+        {
+          universityId: existing.id,
+          userId: actor.userId,
+          action: AuditAction.CREATE,
+          tableName: TABLE_NAMES.SAAS_INVOICES,
+          recordId: invoice.id,
+          newValues: {
+            event: 'PAYMENT_RECORDED',
+            actionType: 'PAYMENT_RECORDED',
+            invoiceNumber: invoice.invoiceNumber,
+            amount: Number(invoice.amount),
+            planName: invoice.planName,
+            billingCycle: invoice.billingCycle,
+            paymentStatus: invoice.paymentStatus,
+            periodStart,
+            periodEnd,
+            targetUserId: actor.userId,
+            targetUserName: `${existing.name} (${existing.code})`,
+            targetUserEmail: `${existing.slug}.erp.jaymurlidhargroup.co.in`,
+            changedByUserId: actor.userId,
+            changedByName: actor.fullName,
+            changedByRole: actor.role,
+          },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+        manager,
+      );
+
+      return invoice;
+    });
+
+    const tenant = await this.getTenantWithStats(tenantId);
+    return {
+      tenant,
+      invoice: this.toInvoiceItem(savedInvoice),
+    };
+  }
+
+  async generateInvoicePdfBuffer(
+    tenantId: number,
+    invoiceId: number,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const [university, invoice] = await Promise.all([
+      this.universityRepository.findOne({ where: { id: tenantId } }),
+      this.dataSource.getRepository(SaasInvoice).findOne({
+        where: { id: invoiceId, universityId: tenantId },
+      }),
+    ]);
+
+    if (!university) {
+      throw new NotFoundException(`University #${tenantId} not found`);
+    }
+    if (!invoice) {
+      throw new NotFoundException(
+        `Invoice #${invoiceId} was not found for ${university.code}`,
+      );
+    }
+
+    const buffer = await this.invoicePdfService.generateReceiptBuffer(
+      university,
+      invoice,
+    );
+    return {
+      buffer,
+      filename: `${invoice.invoiceNumber}_${university.code}.pdf`,
+    };
   }
 
   toTenantContext(u: University): TenantContext {

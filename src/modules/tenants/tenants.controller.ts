@@ -9,11 +9,12 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import {
   CurrentUser,
   Public,
@@ -28,9 +29,11 @@ import {
   CreateTenantUserDto,
   CreateUniversityTenantDto,
   ListSecurityLogsQueryDto,
+  RecordSaasPaymentDto,
   ResetTenantUserPasswordDto,
   UpdateTenantPasswordPolicyDto,
   UpdateTenantStatusDto,
+  UpdateTenantSubscriptionDto,
   UpdateUniversityTenantDto,
 } from './dto/tenants.dto';
 import type { TenantDomainProvisioningResult } from './tenant-domain-provisioning.service';
@@ -40,9 +43,12 @@ import {
   ImpersonateTenantAdminResponse,
   PublicTenantBranding,
   ResetTenantUserPasswordResponse,
+  SaasInvoiceItem,
+  SeedDefaultStructureResponse,
   SuperAdminSecurityLogsResponse,
   SuperAdminTenantItem,
   SuperAdminTenantUsersResponse,
+  TenantBillingResponse,
   TenantRolesAndUnitsResponse,
   TenantsService,
 } from './tenants.service';
@@ -254,5 +260,77 @@ export class TenantsController {
       actor,
       extractRequestMeta(req),
     );
+  }
+
+  @Post(':id/seed-structure')
+  @SuperAdminOnly()
+  seedTenantDefaultStructure(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<SeedDefaultStructureResponse> {
+    return this.tenantsService.seedTenantDefaultStructure(
+      id,
+      actor,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Get(':id/billing')
+  @SuperAdminOnly()
+  getTenantBilling(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<TenantBillingResponse> {
+    return this.tenantsService.getTenantBilling(id);
+  }
+
+  @Patch(':id/subscription')
+  @SuperAdminOnly()
+  updateTenantSubscription(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTenantSubscriptionDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<SuperAdminTenantItem> {
+    return this.tenantsService.updateTenantSubscription(
+      id,
+      dto,
+      actor,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Post(':id/billing/payments')
+  @SuperAdminOnly()
+  recordSaasPayment(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RecordSaasPaymentDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<{ tenant: SuperAdminTenantItem; invoice: SaasInvoiceItem }> {
+    return this.tenantsService.recordSaasPayment(
+      id,
+      dto,
+      actor,
+      extractRequestMeta(req),
+    );
+  }
+
+  @Get(':id/billing/invoices/:invoiceId/pdf')
+  @SuperAdminOnly()
+  async downloadInvoicePdf(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('invoiceId', ParseIntPipe) invoiceId: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, filename } =
+      await this.tenantsService.generateInvoicePdfBuffer(id, invoiceId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${filename.replace(/"/g, '')}"`,
+    );
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
   }
 }

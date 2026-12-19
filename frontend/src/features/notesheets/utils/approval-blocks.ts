@@ -86,6 +86,7 @@ const STAGE_TITLES: Record<
   HOI: 'Principal / Head of Institute (HOI)',
   RO_OFFICE: 'Registrar Office (R.O) Endorsement',
   VICE_PRESIDENT: 'Vice President (Final Sanction)',
+  PRESIDENT: 'President (Executive Authority)',
   ACADEMIC_HEAD: 'Academic Head (Supervision)',
   ACCOUNTS: 'Accounts Department (Disbursement)',
 };
