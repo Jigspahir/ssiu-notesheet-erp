@@ -761,6 +761,16 @@ export function AdminTenantsPanel({
     }
   };
 
+  const handleBillingTenantUpdated = useCallback(
+    (updated: SuperAdminTenantItem) => {
+      setTenants((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      onTenantUpdated?.(updated);
+    },
+    [onTenantUpdated],
+  );
+
   const openStatusConfirmation = (tenantItem: SuperAdminTenantItem) => {
     setStatusConfirmTenant(tenantItem);
     setStatusNextActive(!tenantItem.isActive);
@@ -2580,12 +2590,7 @@ export function AdminTenantsPanel({
       <TenantBillingModal
         tenant={billingModalTenant}
         onClose={() => setBillingModalTenant(null)}
-        onTenantUpdated={(updated) => {
-          setTenants((prev) =>
-            prev.map((item) => (item.id === updated.id ? updated : item)),
-          );
-          onTenantUpdated?.(updated);
-        }}
+        onTenantUpdated={handleBillingTenantUpdated}
       />
     </div>
   );

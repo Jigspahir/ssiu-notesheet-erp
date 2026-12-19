@@ -930,7 +930,9 @@ export const adminApi = {
   },
 
   getTenantBilling(tenantId: number): Promise<TenantBillingResponse> {
-    return apiRequest<TenantBillingResponse>(`/tenants/${tenantId}/billing`);
+    return apiRequest<TenantBillingResponse>(`/tenants/${tenantId}/billing`, {
+      attemptTimeoutMs: 15000,
+    });
   },
 
   updateTenantSubscription(

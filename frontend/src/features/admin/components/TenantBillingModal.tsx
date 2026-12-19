@@ -7,9 +7,10 @@ import {
   FileText,
   Loader2,
   Receipt,
+  RefreshCw,
   Settings2,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Badge, Modal } from '../../../shared/components';
 import type {
   BillingCycle,
@@ -67,13 +68,18 @@ export function TenantBillingModal({
   const [billingData, setBillingData] = useState<TenantBillingResponse | null>(
     null,
   );
-  const [loading, setLoading] = useState(false);
+  const [loadingBilling, setLoadingBilling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [activeMode, setActiveMode] = useState<'billing' | 'plan'>('billing');
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<
     number | null
   >(null);
+  const onTenantUpdatedRef = useRef(onTenantUpdated);
+  onTenantUpdatedRef.current = onTenantUpdated;
+  const activeRequestRef = useRef(0);
+  const latestTenantRef = useRef<SuperAdminTenantItem | null>(tenant);
+  latestTenantRef.current = tenant;
 
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
@@ -128,38 +134,50 @@ export function TenantBillingModal({
 
   const loadBilling = useCallback(
     async (tenantId: number) => {
-      setLoading(true);
+      const reqId = activeRequestRef.current + 1;
+      activeRequestRef.current = reqId;
+      setLoadingBilling(true);
       setError(null);
       try {
         const res = await adminApi.getTenantBilling(tenantId);
+        if (activeRequestRef.current !== reqId) return;
         setBillingData(res);
         syncFormsFromTenant(res.tenant);
-        onTenantUpdated(res.tenant);
+        onTenantUpdatedRef.current(res.tenant);
       } catch (err) {
+        if (activeRequestRef.current !== reqId) return;
         setError(
           err instanceof Error
             ? err.message
             : 'Unable to load tenant subscription & billing data',
         );
       } finally {
-        setLoading(false);
+        if (activeRequestRef.current === reqId) {
+          setLoadingBilling(false);
+        }
       }
     },
-    [onTenantUpdated, syncFormsFromTenant],
+    [syncFormsFromTenant],
   );
 
+  const tenantId = tenant?.id ?? null;
+
   useEffect(() => {
-    if (!tenant) {
+    if (!tenantId) {
+      activeRequestRef.current += 1;
       setBillingData(null);
+      setLoadingBilling(false);
       setError(null);
       setNotice(null);
       return;
     }
     setActiveMode('billing');
     setNotice(null);
-    syncFormsFromTenant(tenant);
-    void loadBilling(tenant.id);
-  }, [tenant, loadBilling, syncFormsFromTenant]);
+    if (latestTenantRef.current) {
+      syncFormsFromTenant(latestTenantRef.current);
+    }
+    void loadBilling(tenantId);
+  }, [tenantId, loadBilling, syncFormsFromTenant]);
 
   const currentTenant = billingData?.tenant ?? tenant;
 
@@ -383,9 +401,24 @@ export function TenantBillingModal({
           </div>
         )}
         {error && (
-          <div className="flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>{error}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span className="break-words">{error}</span>
+            </div>
+            {currentTenant && (
+              <button
+                type="button"
+                disabled={loadingBilling}
+                onClick={() => void loadBilling(currentTenant.id)}
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${loadingBilling ? 'animate-spin' : ''}`}
+                />
+                Retry
+              </button>
+            )}
           </div>
         )}
 
@@ -612,10 +645,24 @@ export function TenantBillingModal({
               </div>
             </form>
 
-            {loading ? (
+            {loadingBilling ? (
               <div className="flex items-center justify-center rounded-lg border border-slate-200 py-8 text-xs text-slate-500">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin text-fuchsia-600" />
                 Loading billing history...
+              </div>
+            ) : error && !billingData ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50/50 px-4 py-6 text-center text-xs text-rose-700">
+                <p className="font-medium">{error}</p>
+                {currentTenant && (
+                  <button
+                    type="button"
+                    onClick={() => void loadBilling(currentTenant.id)}
+                    className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-3 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Retry Loading Billing
+                  </button>
+                )}
               </div>
             ) : !billingData || billingData.invoices.length === 0 ? (
               <div className="rounded-lg border border-slate-200 bg-slate-50/40 py-6 text-center text-xs text-slate-500">
