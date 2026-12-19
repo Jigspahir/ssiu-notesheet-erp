@@ -26,8 +26,11 @@ export class SaasInvoice extends BaseTimestampEntity {
   @Column({ name: 'plan_name', type: 'varchar', length: 30 })
   planName: SubscriptionPlan;
 
-  @Column({ name: 'billing_cycle', type: 'varchar', length: 20 })
-  billingCycle: BillingCycle;
+  @Column({ name: 'max_users', type: 'int', unsigned: true, nullable: true })
+  maxUsers: number | null;
+
+  @Column({ name: 'billing_cycle', type: 'varchar', length: 30 })
+  billingCycle: BillingCycle | string;
 
   @Column({
     type: 'decimal',

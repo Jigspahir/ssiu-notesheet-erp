@@ -46,10 +46,16 @@ function sanitizeUtr(
     trimmed.toLowerCase() === 'null' ||
     trimmed.toLowerCase() === 'undefined'
   ) {
-    return status === SubscriptionPaymentStatus.DUE ||
+    if (status === SubscriptionPaymentStatus.PAID) {
+      return 'DIRECT / CASH';
+    }
+    if (
+      status === SubscriptionPaymentStatus.DUE ||
       status === SubscriptionPaymentStatus.OVERDUE
-      ? 'Pending'
-      : '—';
+    ) {
+      return 'Pending';
+    }
+    return '—';
   }
   return trimmed;
 }
@@ -171,7 +177,7 @@ export class SaasInvoicePdfService {
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({
         size: 'A4',
-        margin: 34,
+        margin: 28,
         info: {
           Title: `Invoice ${invoice.invoiceNumber} - ${university.code}`,
           Author: 'Jay Murlidhar Tech Solutions',
@@ -210,8 +216,8 @@ export class SaasInvoicePdfService {
     university: University,
     invoice: SaasInvoice,
   ): void {
-    const left = 34;
-    const width = doc.page.width - left * 2; // 527.28pt on A4
+    const left = 32;
+    const width = doc.page.width - left * 2; // ~531pt on A4
     const borderColor = '#111827';
     const textDark = '#0f172a';
     const textMuted = '#475569';
@@ -220,8 +226,22 @@ export class SaasInvoicePdfService {
       this.readConfig('SAAS_GSTIN') || this.readConfig('COMPANY_GSTIN');
     const sacCode =
       this.readConfig('SAAS_SAC_CODE') || this.readConfig('SAAS_SAC');
-    const companyAddress = this.readConfig('SAAS_COMPANY_ADDRESS');
+    const companyAddress =
+      this.readConfig('SAAS_COMPANY_ADDRESS') ||
+      'Gandhinagar, Gujarat, India';
+    const supportEmail =
+      this.readConfig('SAAS_SUPPORT_EMAIL') ||
+      'support@jaymurlidhargroup.co.in';
+    const supportPhone =
+      this.readConfig('SAAS_SUPPORT_PHONE') || 'Admin Support Desk';
     const bankDetails = this.readConfig('SAAS_BANK_DETAILS');
+
+    const snapshotPlan = invoice.planName || university.planName;
+    const snapshotMaxUsers = Number(
+      invoice.maxUsers ?? university.maxUsers ?? 100,
+    );
+    const snapshotCycle =
+      String(invoice.billingCycle || university.billingCycle || 'ANNUAL');
 
     const invoiceTitle = gstin ? 'TAX INVOICE' : 'COMMERCIAL INVOICE';
     const effectiveStatus = resolveEffectivePaymentStatus(invoice);
@@ -231,7 +251,7 @@ export class SaasInvoicePdfService {
     const amountNum = Number(invoice.amount ?? 0);
     const safeAmount = Number.isFinite(amountNum) ? amountNum : 0;
 
-    let y = 30;
+    let y = 26;
 
     // Top centered TallyPrime-style title
     doc
@@ -239,24 +259,20 @@ export class SaasInvoicePdfService {
       .font('Helvetica-Bold')
       .fontSize(12)
       .text(invoiceTitle, left, y, { width, align: 'center' });
-    y += 16;
+    y += 15;
     doc
       .fillColor(textMuted)
       .font('Helvetica')
       .fontSize(7.5)
-      .text(
-        gstin
-          ? '(Original for Recipient — SaaS Subscription Tax Invoice)'
-          : '(Original for Recipient — SaaS Subscription Commercial Receipt)',
-        left,
-        y,
-        { width, align: 'center' },
-      );
-    y += 13;
+      .text('(Original for Recipient)', left, y, {
+        width,
+        align: 'center',
+      });
+    y += 12;
 
     // Split top grid: Left Seller + Buyer, Right Invoice Metadata
-    const leftColW = Math.round(width * 0.52); // ~274pt
-    const rightColW = width - leftColW; // ~253pt
+    const leftColW = Math.round(width * 0.52);
+    const rightColW = width - leftColW;
     const rightX = left + leftColW;
 
     // 1. Seller Box (Top Left)
@@ -273,9 +289,9 @@ export class SaasInvoicePdfService {
 
     if (logoPath) {
       try {
-        doc.image(logoPath, left + 8, sellerStartY + 7, { fit: [82, 30] });
-        sellerTextX = left + 96;
-        sellerTextW = leftColW - 104;
+        doc.image(logoPath, left + 8, sellerStartY + 7, { fit: [78, 28] });
+        sellerTextX = left + 92;
+        sellerTextW = leftColW - 100;
       } catch {
         // Fallback cleanly to full width text
       }
@@ -292,7 +308,7 @@ export class SaasInvoicePdfService {
     doc
       .fillColor(textMuted)
       .font('Helvetica')
-      .fontSize(7.8)
+      .fontSize(7.6)
       .text(
         'University ERP & Notesheet SaaS Platform',
         sellerTextX,
@@ -302,20 +318,22 @@ export class SaasInvoicePdfService {
     sellerTextY = doc.y + 2;
 
     const sellerMetaLines = [
+      `Address: ${companyAddress}`,
+      `Email: ${supportEmail}   |   Contact: ${supportPhone}`,
+      gstin ? `GSTIN/UIN: ${gstin}` : null,
       'Portal: admin.erp.jaymurlidhargroup.co.in',
-      gstin ? `GSTIN/UIN: ${gstin}` : 'GSTIN/UIN: ',
-      ...(companyAddress ? [companyAddress] : []),
-    ];
-    const sellerMetaTop = Math.max(sellerTextY, sellerStartY + 40);
+    ].filter((v): v is string => Boolean(v));
+
+    const sellerMetaTop = Math.max(sellerTextY, sellerStartY + 38);
     doc
       .fillColor(textDark)
       .font('Helvetica')
-      .fontSize(7.8)
+      .fontSize(7.6)
       .text(sellerMetaLines.join('\n'), left + 8, sellerMetaTop, {
         width: leftColW - 16,
         lineGap: 1.5,
       });
-    const sellerEndY = Math.max(doc.y + 7, sellerStartY + 68);
+    const sellerEndY = Math.max(doc.y + 7, sellerStartY + 74);
     const sellerH = sellerEndY - sellerStartY;
 
     // 2. Buyer (Billed To) Box (Below Seller on Left)
@@ -342,7 +360,7 @@ export class SaasInvoicePdfService {
       `University Code: ${university.code}   |   Subdomain: ${university.slug}.erp.jaymurlidhargroup.co.in`,
       university.domain ? `Official Domain: ${university.domain}` : null,
       university.address ? `Address: ${university.address}` : null,
-      `Active Plan: ${invoice.planName}   |   Seat Quota: ${university.maxUsers} Users`,
+      `Invoiced Plan: ${snapshotPlan}   |   Seat Quota: ${snapshotMaxUsers} Users`,
     ]
       .filter((v): v is string => Boolean(v))
       .join('\n');
@@ -350,12 +368,12 @@ export class SaasInvoicePdfService {
     doc
       .fillColor(textDark)
       .font('Helvetica')
-      .fontSize(7.8)
+      .fontSize(7.6)
       .text(buyerDetails, left + 8, cursorY, {
         width: leftColW - 16,
         lineGap: 1.5,
       });
-    const buyerEndY = Math.max(doc.y + 8, buyerStartY + 72);
+    const buyerEndY = Math.max(doc.y + 8, buyerStartY + 70);
     const totalTopBlockH = buyerEndY - sellerStartY;
 
     // Draw Seller & Buyer borders cleanly
@@ -392,7 +410,7 @@ export class SaasInvoicePdfService {
         lLabel: 'Payment Status',
         lVal: effectiveStatus,
         rLabel: 'Billing Cycle',
-        rVal: invoice.billingCycle,
+        rVal: snapshotCycle,
       },
       {
         kind: 'split',
@@ -400,7 +418,10 @@ export class SaasInvoicePdfService {
         lVal: paymentMethodDisplay,
         rLabel: 'UTR / Reference No.',
         rVal: utrDisplay,
-        rMono: utrDisplay !== '—' && utrDisplay !== 'Pending',
+        rMono:
+          utrDisplay !== '—' &&
+          utrDisplay !== 'Pending' &&
+          utrDisplay !== 'DIRECT / CASH',
       },
       {
         kind: 'full',
@@ -408,7 +429,7 @@ export class SaasInvoicePdfService {
         val:
           invoice.periodStart || invoice.periodEnd
             ? `${formatDateText(invoice.periodStart)} to ${formatDateText(invoice.periodEnd)}`
-            : `${invoice.billingCycle} Billing Period`,
+            : `${snapshotCycle} Billing Period`,
       },
     ];
 
@@ -426,8 +447,8 @@ export class SaasInvoicePdfService {
         doc
           .fillColor(textDark)
           .font(row.lMono ? 'Courier-Bold' : 'Helvetica-Bold')
-          .fontSize(row.lMono ? 8.2 : 8.5)
-          .text(row.lVal, rightX + 6, ry + 14, {
+          .fontSize(row.lMono ? 8.1 : 8.4)
+          .text(row.lVal, rightX + 6, ry + 15, {
             width: metaSubW - 12,
             ellipsis: true,
           });
@@ -442,8 +463,8 @@ export class SaasInvoicePdfService {
         doc
           .fillColor(textDark)
           .font(row.rMono ? 'Courier-Bold' : 'Helvetica-Bold')
-          .fontSize(row.rMono ? 8.2 : 8.5)
-          .text(row.rVal, rightX + metaSubW + 6, ry + 14, {
+          .fontSize(row.rMono ? 8.1 : 8.4)
+          .text(row.rVal, rightX + metaSubW + 6, ry + 15, {
             width: metaSubW - 12,
             ellipsis: true,
           });
@@ -457,8 +478,8 @@ export class SaasInvoicePdfService {
         doc
           .fillColor(textDark)
           .font('Helvetica-Bold')
-          .fontSize(8.5)
-          .text(row.val, rightX + 6, ry + 14, {
+          .fontSize(8.4)
+          .text(row.val, rightX + 6, ry + 15, {
             width: rightColW - 12,
             ellipsis: true,
           });
@@ -473,7 +494,7 @@ export class SaasInvoicePdfService {
       {
         key: 'desc',
         label: 'Description of Services',
-        w: 243,
+        w: 247,
         align: 'left' as const,
       },
       { key: 'sac', label: 'SAC', w: 54, align: 'center' as const },
@@ -500,10 +521,10 @@ export class SaasInvoicePdfService {
 
     // Compute dynamic item row height so description + subline wrap cleanly with zero overlap
     const descColW = cols[1].w - 10;
-    const itemTitle = `University ERP & Notesheet SaaS Subscription (${invoice.planName} Plan)`;
+    const itemTitle = `University ERP & Notesheet SaaS Subscription (${snapshotPlan} Plan)`;
     const itemSub = [
       `Subdomain portal: ${university.slug}.erp.jaymurlidhargroup.co.in`,
-      `Provisioned seat capacity: Up to ${university.maxUsers} active users (${invoice.billingCycle} cycle)`,
+      `Provisioned seat capacity: Up to ${snapshotMaxUsers} active users (${snapshotCycle} cycle)`,
       invoice.periodStart || invoice.periodEnd
         ? `Validity: ${formatDateText(invoice.periodStart)} to ${formatDateText(invoice.periodEnd)}`
         : null,
@@ -516,7 +537,7 @@ export class SaasInvoicePdfService {
     doc.font('Helvetica').fontSize(7.5);
     const subH = doc.heightOfString(itemSub, { width: descColW, lineGap: 1.5 });
 
-    const itemRowH = Math.max(82, titleH + subH + 22);
+    const itemRowH = Math.max(76, titleH + subH + 22);
     const itemTopY = y;
 
     cx = left;
@@ -600,7 +621,7 @@ export class SaasInvoicePdfService {
       {
         label: gstin
           ? 'GST / Tax (Included or 0%)'
-          : 'Tax / GST (Commercial Non-GST Receipt)',
+          : 'Tax / GST (Not Applicable - Non-GST)',
         val: '0.00',
         bold: false,
       },
@@ -676,8 +697,8 @@ export class SaasInvoicePdfService {
     y += wordsH;
 
     // 7. Bottom Split Block: Bank / Payment Details & Declaration (Left) vs Authorised Signatory (Right)
-    const bottomLeftW = Math.round(width * 0.58); // ~306pt
-    const bottomRightW = width - bottomLeftW; // ~221pt
+    const bottomLeftW = Math.round(width * 0.58);
+    const bottomRightW = width - bottomLeftW;
 
     const paymentSummaryLines = [
       `Payment Status: ${effectiveStatus}   |   Method: ${paymentMethodDisplay}`,
@@ -696,11 +717,12 @@ export class SaasInvoicePdfService {
     });
     const declText =
       'Declaration: We declare that this invoice shows the actual price of the SaaS subscription services described above and that all particulars are true and correct.';
+    doc.font('Helvetica').fontSize(7);
     const declH = doc.heightOfString(declText, {
       width: bottomLeftW - 16,
       lineGap: 1.5,
     });
-    const bottomH = Math.max(96, paySummaryH + declH + 34);
+    const bottomH = Math.max(114, paySummaryH + declH + 42);
 
     this.drawBox(doc, left, y, bottomLeftW, bottomH);
     this.drawBox(doc, left + bottomLeftW, y, bottomRightW, bottomH);
@@ -709,14 +731,14 @@ export class SaasInvoicePdfService {
       .fillColor(textMuted)
       .font('Helvetica-Bold')
       .fontSize(7.5)
-      .text('Payment & Settlement Details', left + 8, y + 6, {
+      .text('Payment & Settlement Details', left + 8, y + 7, {
         width: bottomLeftW - 16,
       });
     doc
       .fillColor(textDark)
       .font('Helvetica')
       .fontSize(7.6)
-      .text(paymentSummaryLines, left + 8, doc.y + 2, {
+      .text(paymentSummaryLines, left + 8, doc.y + 3, {
         width: bottomLeftW - 16,
         lineGap: 1.5,
       });
@@ -725,49 +747,50 @@ export class SaasInvoicePdfService {
       .fillColor(textMuted)
       .font('Helvetica')
       .fontSize(7)
-      .text(declText, left + 8, y + bottomH - declH - 7, {
+      .text(declText, left + 8, y + bottomH - declH - 8, {
         width: bottomLeftW - 16,
         lineGap: 1.5,
       });
 
-    // Right: Authorised Signatory Box
+    // Right: Authorised Signatory Box with generous signature gap & clear bottom padding
     const sigX = left + bottomLeftW;
     doc
       .fillColor(textDark)
       .font('Helvetica-Bold')
       .fontSize(8.2)
-      .text('for Jay Murlidhar Tech Solutions', sigX + 8, y + 8, {
-        width: bottomRightW - 16,
+      .text('for Jay Murlidhar Tech Solutions', sigX + 10, y + 10, {
+        width: bottomRightW - 20,
         align: 'right',
       });
 
     doc
-      .moveTo(sigX + 46, y + bottomH - 25)
-      .lineTo(sigX + bottomRightW - 10, y + bottomH - 25)
-      .lineWidth(0.5)
+      .moveTo(sigX + 52, y + bottomH - 30)
+      .lineTo(sigX + bottomRightW - 12, y + bottomH - 30)
+      .lineWidth(0.6)
       .stroke(borderColor);
 
     doc
       .fillColor(textDark)
       .font('Helvetica-Bold')
-      .fontSize(8)
-      .text('Authorised Signatory', sigX + 8, y + bottomH - 20, {
-        width: bottomRightW - 16,
+      .fontSize(8.2)
+      .text('Authorised Signatory', sigX + 10, y + bottomH - 23, {
+        width: bottomRightW - 20,
         align: 'right',
       });
 
     y += bottomH + 10;
 
-    // Footer outside border
+    // Footer safely positioned inside bottom margin (A4 height = 841.89, margin = 28 => max 813)
+    const footerY = Math.min(y, doc.page.height - 40);
     doc
       .fillColor(textMuted)
       .font('Helvetica')
-      .fontSize(7.2)
+      .fontSize(7.3)
       .text(
-        `This is a Computer Generated Invoice  |  Tenant #${university.id} (${university.code})  |  ${invoice.invoiceNumber}`,
+        `Computer-generated invoice  |  Tenant #${university.id} (${university.code})  |  ${invoice.invoiceNumber}`,
         left,
-        y,
-        { width, align: 'center' },
+        footerY,
+        { width, align: 'center', lineBreak: false },
       );
   }
 }

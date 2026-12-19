@@ -121,11 +121,17 @@ export function TenantBillingModal({
       paymentStatus: t.paymentStatus ?? 'TRIAL',
       autoSuspendOnExpiry: Boolean(t.autoSuspendOnExpiry),
     });
+    const resolvedPaidPlan: SubscriptionPlan =
+      t.planName && t.planName !== 'TRIAL' ? t.planName : 'PRO';
     setPaymentForm((prev) => ({
       ...prev,
       amount: t.annualAmount > 0 ? String(t.annualAmount) : prev.amount || '0',
-      planName: t.planName ?? 'PRO',
-      maxUsers: String(t.maxUsers ?? 100),
+      planName: resolvedPaidPlan,
+      maxUsers: String(
+        t.planName === 'TRIAL'
+          ? PLAN_PRESET_QUOTAS[resolvedPaidPlan]
+          : t.maxUsers ?? PLAN_PRESET_QUOTAS[resolvedPaidPlan],
+      ),
       billingCycle: t.billingCycle ?? 'ANNUAL',
       periodStart: t.subscriptionStartDate ?? today,
       periodEnd: '',
@@ -186,6 +192,30 @@ export function TenantBillingModal({
     if (!currentTenant) return;
     setError(null);
     setNotice(null);
+
+    const amountNum = Number(paymentForm.amount || 0);
+    if (
+      amountNum > 0 &&
+      paymentForm.paymentStatus === 'PAID' &&
+      paymentForm.planName === 'TRIAL'
+    ) {
+      setError(
+        'Cannot record a PAID invoice on the TRIAL plan. Select STARTER, PRO, or ENTERPRISE.',
+      );
+      return;
+    }
+
+    const cleanRef = paymentForm.transactionReference.trim();
+    if (
+      paymentForm.paymentStatus === 'PAID' &&
+      (!cleanRef || cleanRef === '0')
+    ) {
+      setError(
+        'Please enter a UTR / Reference No. for PAID invoices, or click "Use DIRECT / CASH".',
+      );
+      return;
+    }
+
     setRecordingPayment(true);
     try {
       const extendMonthsNum = Number(paymentForm.extendMonths || 0);
@@ -501,6 +531,7 @@ export function TenantBillingModal({
                     }
                     className={INPUT_CLASS}
                   >
+                    <option value="24">+24 Months (2 Years)</option>
                     <option value="12">+12 Months (1 Year)</option>
                     <option value="6">+6 Months</option>
                     <option value="3">+3 Months</option>
@@ -546,11 +577,29 @@ export function TenantBillingModal({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                    UTR / Transaction Reference
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-[11px] font-semibold text-slate-700">
+                      UTR / Reference No.
+                      {paymentForm.paymentStatus === 'PAID' ? ' *' : ''}
+                    </label>
+                    {paymentForm.paymentStatus === 'PAID' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPaymentForm((p) => ({
+                            ...p,
+                            transactionReference: 'DIRECT / CASH',
+                          }))
+                        }
+                        className="text-[10px] font-semibold text-fuchsia-700 hover:underline"
+                      >
+                        Use DIRECT / CASH
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
+                    required={paymentForm.paymentStatus === 'PAID'}
                     value={paymentForm.transactionReference}
                     onChange={(e) =>
                       setPaymentForm((p) => ({
@@ -558,7 +607,11 @@ export function TenantBillingModal({
                         transactionReference: e.target.value,
                       }))
                     }
-                    placeholder="e.g. UTR1234567890"
+                    placeholder={
+                      paymentForm.paymentStatus === 'PAID'
+                        ? 'Enter UTR / Txn Ref (or DIRECT / CASH)'
+                        : 'Optional UTR / Txn Ref'
+                    }
                     className={INPUT_CLASS}
                   />
                 </div>
@@ -690,6 +743,7 @@ export function TenantBillingModal({
                         <td className="px-3 py-2 text-[11px] text-slate-600">
                           <div className="font-semibold text-slate-800">
                             {inv.planName} ({inv.billingCycle})
+                            {inv.maxUsers ? ` · ${inv.maxUsers} users` : ''}
                           </div>
                           <div>
                             {inv.periodStart ?? '—'} &rarr; {inv.periodEnd ?? '—'}
@@ -701,10 +755,12 @@ export function TenantBillingModal({
                             {inv.transactionReference &&
                             inv.transactionReference.trim() !== '0'
                               ? inv.transactionReference
-                              : inv.paymentStatus === 'DUE' ||
-                                  inv.paymentStatus === 'OVERDUE'
-                                ? 'Pending'
-                                : '—'}
+                              : inv.paymentStatus === 'PAID'
+                                ? 'DIRECT / CASH'
+                                : inv.paymentStatus === 'DUE' ||
+                                    inv.paymentStatus === 'OVERDUE'
+                                  ? 'Pending'
+                                  : '—'}
                           </div>
                         </td>
                         <td className="px-3 py-2 font-semibold text-slate-900 tabular-nums">

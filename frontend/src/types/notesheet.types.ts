@@ -250,7 +250,8 @@ export interface SaasInvoiceItem {
   universityId: number;
   invoiceNumber: string;
   planName: SubscriptionPlan;
-  billingCycle: BillingCycle;
+  maxUsers?: number | null;
+  billingCycle: BillingCycle | string;
   amount: number;
   paymentStatus: SubscriptionPaymentStatus;
   paymentMethod: string | null;

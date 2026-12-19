@@ -211,7 +211,8 @@ export interface SaasInvoiceItem {
   universityId: number;
   invoiceNumber: string;
   planName: SubscriptionPlan;
-  billingCycle: BillingCycle;
+  maxUsers: number | null;
+  billingCycle: BillingCycle | string;
   amount: number;
   paymentStatus: SubscriptionPaymentStatus;
   paymentMethod: string | null;
@@ -489,7 +490,8 @@ export class TenantsService implements OnModuleInit {
         \`university_id\` INT UNSIGNED NOT NULL,
         \`invoice_number\` VARCHAR(64) NOT NULL,
         \`plan_name\` VARCHAR(30) NOT NULL,
-        \`billing_cycle\` VARCHAR(20) NOT NULL,
+        \`max_users\` INT UNSIGNED NULL,
+        \`billing_cycle\` VARCHAR(30) NOT NULL,
         \`amount\` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
         \`payment_status\` VARCHAR(20) NOT NULL DEFAULT 'PAID',
         \`payment_method\` VARCHAR(60) NULL,
@@ -506,6 +508,25 @@ export class TenantsService implements OnModuleInit {
           FOREIGN KEY (\`university_id\`) REFERENCES \`${TABLE_NAMES.UNIVERSITIES}\` (\`id\`)
           ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    const invMaxUsersCheck = (await this.dataSource.query(
+      `SELECT COUNT(*) AS cnt
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = ?
+         AND COLUMN_NAME = ?`,
+      [TABLE_NAMES.SAAS_INVOICES, 'max_users'],
+    )) as Array<{ cnt: string | number }>;
+    if (Number(invMaxUsersCheck[0]?.cnt ?? 0) === 0) {
+      await this.dataSource.query(`
+        ALTER TABLE \`${TABLE_NAMES.SAAS_INVOICES}\`
+        ADD COLUMN \`max_users\` INT UNSIGNED NULL AFTER \`plan_name\`
+      `);
+    }
+    await this.dataSource.query(`
+      ALTER TABLE \`${TABLE_NAMES.SAAS_INVOICES}\`
+      MODIFY COLUMN \`billing_cycle\` VARCHAR(30) NOT NULL
     `);
 
     await this.dataSource.query(`
@@ -1188,6 +1209,22 @@ export class TenantsService implements OnModuleInit {
           : SubscriptionPaymentStatus.DUE);
     const autoSuspendOnExpiry = dto.autoSuspendOnExpiry ?? false;
 
+    if (
+      annualAmount > 0 &&
+      paymentStatus === SubscriptionPaymentStatus.PAID &&
+      planName === SubscriptionPlan.TRIAL
+    ) {
+      throw new BadRequestException(
+        'Cannot create a PAID invoice on the TRIAL plan. Select STARTER, PRO, or ENTERPRISE for paid subscriptions.',
+      );
+    }
+
+    const snapshotCycle = this.deriveBillingCycleLabel(
+      subscriptionStartDate,
+      subscriptionEndDate,
+      billingCycle,
+    );
+
     const createdOutcome = await this.dataSource.transaction(async (manager) => {
       const uniRepo = manager.getRepository(University);
       const roleRepo = manager.getRepository(Role);
@@ -1321,11 +1358,15 @@ export class TenantsService implements OnModuleInit {
             universityId: university.id,
             invoiceNumber: initialInvoiceNumber,
             planName,
-            billingCycle,
+            maxUsers,
+            billingCycle: snapshotCycle,
             amount: annualAmount.toFixed(2),
             paymentStatus,
             paymentMethod: 'Onboarding Invoice',
-            transactionReference: null,
+            transactionReference:
+              paymentStatus === SubscriptionPaymentStatus.PAID
+                ? 'DIRECT / CASH'
+                : null,
             paidAt:
               paymentStatus === SubscriptionPaymentStatus.PAID
                 ? new Date()
@@ -2646,12 +2687,36 @@ export class TenantsService implements OnModuleInit {
     };
   }
 
+  private deriveBillingCycleLabel(
+    periodStart: string | null | undefined,
+    periodEnd: string | null | undefined,
+    fallbackCycle: BillingCycle | string = BillingCycle.ANNUAL,
+  ): string {
+    if (!periodStart || !periodEnd) {
+      return String(fallbackCycle || BillingCycle.ANNUAL);
+    }
+    const startMs = Date.parse(`${String(periodStart).slice(0, 10)}T00:00:00Z`);
+    const endMs = Date.parse(`${String(periodEnd).slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+      return String(fallbackCycle || BillingCycle.ANNUAL);
+    }
+    const days = Math.round((endMs - startMs) / 86_400_000);
+    if (days >= 25 && days <= 35) return 'MONTHLY';
+    if (days >= 80 && days <= 100) return 'QUARTERLY';
+    if (days >= 170 && days <= 195) return 'HALF-YEAR';
+    if (days >= 350 && days <= 385) return 'ANNUAL';
+    if (days >= 700 && days <= 760) return '2-YEAR';
+    if (days >= 1065 && days <= 1130) return '3-YEAR';
+    return 'CUSTOM';
+  }
+
   private toInvoiceItem(inv: SaasInvoice): SaasInvoiceItem {
     return {
       id: inv.id,
       universityId: inv.universityId,
       invoiceNumber: inv.invoiceNumber,
       planName: inv.planName,
+      maxUsers: inv.maxUsers ?? null,
       billingCycle: inv.billingCycle,
       amount: Number(inv.amount ?? 0),
       paymentStatus: inv.paymentStatus,
@@ -2797,19 +2862,30 @@ export class TenantsService implements OnModuleInit {
             ? amountNum
             : Number(existing.annualAmount ?? 0);
       const nextStatus =
-        amountNum > 0 && dto.paymentStatus === SubscriptionPaymentStatus.TRIAL
+        dto.paymentStatus ??
+        (amountNum > 0
           ? SubscriptionPaymentStatus.PAID
-          : dto.paymentStatus ??
-            (amountNum > 0
-              ? SubscriptionPaymentStatus.PAID
-              : SubscriptionPaymentStatus.TRIAL);
+          : SubscriptionPaymentStatus.TRIAL);
+
+      if (
+        amountNum > 0 &&
+        nextStatus === SubscriptionPaymentStatus.PAID &&
+        nextPlan === SubscriptionPlan.TRIAL
+      ) {
+        throw new BadRequestException(
+          'Cannot record a PAID invoice on the TRIAL plan. Select STARTER, PRO, or ENTERPRISE for paid subscriptions.',
+        );
+      }
+
       const rawUtr = dto.transactionReference?.trim() ?? '';
       const cleanUtr =
         !rawUtr ||
         rawUtr === '0' ||
         rawUtr.toLowerCase() === 'null' ||
         rawUtr.toLowerCase() === 'undefined'
-          ? null
+          ? nextStatus === SubscriptionPaymentStatus.PAID
+            ? 'DIRECT / CASH'
+            : null
           : rawUtr;
 
       const periodStart =
@@ -2827,13 +2903,20 @@ export class TenantsService implements OnModuleInit {
         );
       }
 
+      const snapshotCycle = this.deriveBillingCycleLabel(
+        periodStart,
+        periodEnd,
+        nextCycle,
+      );
+
       const invoiceNumber = await this.generateNextInvoiceNumber(manager);
       const invoice = await invoiceRepo.save(
         invoiceRepo.create({
           universityId: existing.id,
           invoiceNumber,
           planName: nextPlan,
-          billingCycle: nextCycle,
+          maxUsers: nextMaxUsers,
+          billingCycle: snapshotCycle,
           amount: amountNum.toFixed(2),
           paymentStatus: nextStatus,
           paymentMethod: dto.paymentMethod?.trim() || 'Bank Transfer / UPI',
@@ -2849,7 +2932,12 @@ export class TenantsService implements OnModuleInit {
 
       existing.planName = nextPlan;
       existing.maxUsers = nextMaxUsers;
-      existing.billingCycle = nextCycle;
+      existing.billingCycle =
+        snapshotCycle === BillingCycle.MONTHLY ||
+        snapshotCycle === BillingCycle.ANNUAL ||
+        snapshotCycle === BillingCycle.CUSTOM
+          ? (snapshotCycle as BillingCycle)
+          : BillingCycle.CUSTOM;
       existing.annualAmount = nextAnnualAmount.toFixed(2);
       existing.subscriptionStartDate = periodStart;
       existing.subscriptionEndDate = periodEnd;

@@ -896,6 +896,16 @@ export function AdminTenantsPanel({
 
     if (form.mode === 'create') {
       if (
+        Number(form.annualAmount || 0) > 0 &&
+        form.paymentStatus === 'PAID' &&
+        form.planName === 'TRIAL'
+      ) {
+        setFormError(
+          'Cannot create a PAID invoice on the TRIAL plan. Select STARTER, PRO, or ENTERPRISE.',
+        );
+        return;
+      }
+      if (
         !form.adminFullName.trim() ||
         !normalizedAdminEmail ||
         form.adminPassword.length < 8
