@@ -1809,6 +1809,14 @@ export class AcademicService implements OnModuleInit {
       slotType: AcademicSessionType;
       version: number;
     } | null;
+    nextRegularSlot: {
+      date: string;
+      dayOfWeek: AcademicDayOfWeek;
+      startTime: string;
+      endTime: string;
+      roomNo: string | null;
+      slotType: AcademicSessionType;
+    } | null;
     isUnscheduledDay: boolean;
     requiresExtraLecture: boolean;
     message: string | null;
@@ -1842,17 +1850,15 @@ export class AcademicService implements OnModuleInit {
           effectiveDeptId ? { deptId: effectiveDeptId } : {},
         )
         .getMany(),
-      weekday === 'SUNDAY'
-        ? Promise.resolve([] as AcademicTimetable[])
-        : this.timetableRepository.find({
-            where: {
-              universityId,
-              batchId: subject.batchId,
-              status: TimetableStatus.PUBLISHED,
-              isActive: true,
-              isDeleted: false,
-            },
-          }),
+      this.timetableRepository.find({
+        where: {
+          universityId,
+          batchId: subject.batchId,
+          status: TimetableStatus.PUBLISHED,
+          isActive: true,
+          isDeleted: false,
+        },
+      }),
     ]);
 
     const hasWorkingSaturdayOverride =
@@ -1899,6 +1905,55 @@ export class AcademicService implements OnModuleInit {
         }
       : null;
 
+    const subjectSlots = publishedBatchSlots.filter(
+      (slot) => slot.subjectId === subject.id,
+    );
+    let nextRegularSlot: {
+      date: string;
+      dayOfWeek: AcademicDayOfWeek;
+      startTime: string;
+      endTime: string;
+      roomNo: string | null;
+      slotType: AcademicSessionType;
+    } | null = null;
+
+    if (!matchingSlotRow && subjectSlots.length > 0) {
+      const baseDate = new Date(`${attendanceDate}T00:00:00Z`);
+      if (!Number.isNaN(baseDate.getTime())) {
+        const jsDayToEnum: Record<number, AcademicDayOfWeek | null> = {
+          0: null,
+          1: AcademicDayOfWeek.MONDAY,
+          2: AcademicDayOfWeek.TUESDAY,
+          3: AcademicDayOfWeek.WEDNESDAY,
+          4: AcademicDayOfWeek.THURSDAY,
+          5: AcademicDayOfWeek.FRIDAY,
+          6: AcademicDayOfWeek.SATURDAY,
+        };
+        for (let offset = 1; offset <= 7; offset += 1) {
+          const candidate = new Date(baseDate.getTime() + offset * 86400000);
+          const dayEnum = jsDayToEnum[candidate.getUTCDay()];
+          if (!dayEnum) continue;
+          const slotForDay =
+            subjectSlots.find(
+              (slot) =>
+                slot.dayOfWeek === dayEnum &&
+                (slot.slotType ?? slot.sessionType) === normalizedSlot,
+            ) ?? subjectSlots.find((slot) => slot.dayOfWeek === dayEnum);
+          if (slotForDay) {
+            nextRegularSlot = {
+              date: candidate.toISOString().slice(0, 10),
+              dayOfWeek: slotForDay.dayOfWeek,
+              startTime: slotForDay.startTime,
+              endTime: slotForDay.endTime,
+              roomNo: slotForDay.roomCode ?? slotForDay.roomNo ?? null,
+              slotType: slotForDay.slotType ?? slotForDay.sessionType,
+            };
+            break;
+          }
+        }
+      }
+    }
+
     const blocking = events.find(
       (ev) =>
         Boolean(ev.blocksAttendance) &&
@@ -1922,10 +1977,11 @@ export class AcademicService implements OnModuleInit {
           blocksAttendance: true,
         },
         matchedSlot,
+        nextRegularSlot,
         isUnscheduledDay: false,
         requiresExtraLecture: true,
         message: isSunday && !allowSundayOverride
-          ? `Sunday weekly off & Academic Calendar (${blocking.eventType}: ${blocking.title}). Extra lecture approval requests are disabled on Sunday unless an HOI/ADMIN Sunday override is scheduled.`
+          ? `Sunday weekly off (${blocking.eventType}: ${blocking.title}) — overrides require an HOI/ADMIN calendar override.`
           : `Blocked by Academic Calendar (${blocking.eventType}: ${blocking.title}). Request Two-Step Extra Lecture Approval (Faculty → HOD → HOI) to record attendance.`,
       };
     }
@@ -1940,11 +1996,12 @@ export class AcademicService implements OnModuleInit {
         blocksAttendance: false,
         blockingEvent: null,
         matchedSlot: null,
+        nextRegularSlot,
         isUnscheduledDay: true,
         requiresExtraLecture: true,
         message: allowSundayOverride
-          ? 'Special Sunday schedule override is active. Enter an override reason and request HOD/HOI Extra Lecture Approval.'
-          : 'Sunday is not a regular timetable day. Extra lecture approval requests are disabled unless an explicit HOI/ADMIN special schedule or calendar override is active.',
+          ? 'Special Sunday override active — enter a reason and request HOD/HOI Extra Lecture Approval.'
+          : 'Sunday weekly off — extra lecture overrides require an explicit HOI/ADMIN calendar override.',
       };
     }
 
@@ -1962,9 +2019,10 @@ export class AcademicService implements OnModuleInit {
         blocksAttendance: false,
         blockingEvent: null,
         matchedSlot: null,
+        nextRegularSlot,
         isUnscheduledDay: true,
         requiresExtraLecture: true,
-        message: `${subject.code} is not scheduled on ${weekday} in the published timetable. Check "Mark as Extra Lecture" with an override reason to proceed.`,
+        message: `${subject.code} is not scheduled on ${weekday} in the published timetable. Request Extra Lecture Approval with a reason to proceed.`,
       };
     }
 
@@ -1977,6 +2035,7 @@ export class AcademicService implements OnModuleInit {
       blocksAttendance: false,
       blockingEvent: null,
       matchedSlot,
+      nextRegularSlot: null,
       isUnscheduledDay: false,
       requiresExtraLecture: false,
       message: null,
@@ -2166,6 +2225,7 @@ export class AcademicService implements OnModuleInit {
             }
           : null,
         matchedSlot: ruleCheck.matchedSlot,
+        nextRegularSlot: ruleCheck.nextRegularSlot,
         allow_sunday_override: ruleCheck.allow_sunday_override,
         validationRule: ruleCheck,
         students: enrollments.map((e) => {

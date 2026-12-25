@@ -51,19 +51,41 @@ export function AppLayout() {
   const isStudent = user?.role === 'STUDENT';
   const profilePath = isStudent ? '/student/profile' : '/profile';
 
+  const isFacultyAcademicRoute = pathname.startsWith('/faculty/academic');
+  const facultyAcademicShortRole =
+    user?.role === 'FACULTY'
+      ? 'Faculty'
+      : user?.role === 'HOD'
+        ? 'HOD'
+        : user?.role === 'HOI'
+          ? 'HOI'
+          : user
+            ? ROLE_LABELS[user.role]
+            : '';
+  const facultyAcademicUnit =
+    user?.departmentCode?.trim() ||
+    user?.instituteCode?.trim() ||
+    scopeLabel;
+
   const topModuleTitle = pathname.startsWith('/admin/academic')
     ? 'Academic Setup'
-    : pathname.startsWith('/faculty/academic')
-      ? 'Academic Desk'
-      : pathname.startsWith('/student/academic')
-        ? 'Academic'
-        : isStudent
-          ? 'Student Portal'
-          : user?.role === 'SUPER_ADMIN'
-            ? 'Platform SaaS Administration'
-            : user?.role === 'ADMIN'
-              ? 'ERP System Administration'
-              : 'Official Notesheet Module';
+    : pathname === '/faculty/academic/materials'
+      ? 'Materials & Assignments'
+      : pathname === '/faculty/academic/report'
+        ? 'Attendance Report'
+        : pathname === '/faculty/academic/approvals'
+          ? 'Extra Lecture Approvals'
+          : isFacultyAcademicRoute
+            ? 'Mark Attendance'
+            : pathname.startsWith('/student/academic')
+              ? 'Academic'
+              : isStudent
+                ? 'Student Portal'
+                : user?.role === 'SUPER_ADMIN'
+                  ? 'Platform SaaS Administration'
+                  : user?.role === 'ADMIN'
+                    ? 'ERP System Administration'
+                    : 'Official Notesheet Module';
 
   const layoutBody = (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
@@ -118,7 +140,9 @@ export function AppLayout() {
                 </p>
                 {user && (
                   <p className="truncate text-[11px] text-slate-500">
-                    {normalizeAcademicCasing(`${universityLabel} · ${scopeLabel}`)}
+                    {isFacultyAcademicRoute
+                      ? `${facultyAcademicUnit} · ${facultyAcademicShortRole}`
+                      : normalizeAcademicCasing(`${universityLabel} · ${scopeLabel}`)}
                   </p>
                 )}
               </div>

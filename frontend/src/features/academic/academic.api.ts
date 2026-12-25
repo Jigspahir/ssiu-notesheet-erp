@@ -288,6 +288,14 @@ export interface FacultyAttendanceSheetResponse {
     slotType: AcademicSessionType;
     version: number;
   } | null;
+  nextRegularSlot?: {
+    date: string;
+    dayOfWeek: AcademicDayOfWeek;
+    startTime: string;
+    endTime: string;
+    roomNo: string | null;
+    slotType: AcademicSessionType;
+  } | null;
   validationRule?: {
     weekday: string;
     dayOfWeek?: number;
@@ -308,6 +316,14 @@ export interface FacultyAttendanceSheetResponse {
       roomNo: string | null;
       slotType: AcademicSessionType;
       version: number;
+    } | null;
+    nextRegularSlot?: {
+      date: string;
+      dayOfWeek: AcademicDayOfWeek;
+      startTime: string;
+      endTime: string;
+      roomNo: string | null;
+      slotType: AcademicSessionType;
     } | null;
     isUnscheduledDay: boolean;
     requiresExtraLecture: boolean;

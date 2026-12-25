@@ -17,7 +17,6 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { AcademicPageHeader } from './AcademicPageHeader';
 import {
   createFacultyMaterial,
   deleteFacultyMaterial,
@@ -468,67 +467,8 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
     }
   };
 
-  const activeSectionMeta = useMemo(() => {
-    switch (tab) {
-      case 'materials':
-        return {
-          title: 'Materials & Assignments',
-          subtitle:
-            'Academic Desk · Publish subject notes, references, and assignment briefs.',
-        };
-      case 'report':
-        return {
-          title: 'Attendance Report',
-          subtitle:
-            'Academic Desk · Monitor attendance percentages, low-attendance alerts, and audit logs.',
-        };
-      case 'approvals':
-        return {
-          title: 'Extra Lecture Approvals',
-          subtitle:
-            'Academic Desk · Track and review two-step Faculty → HOD → HOI override requests.',
-        };
-      case 'attendance':
-      default:
-        return {
-          title: 'Mark Attendance',
-          subtitle:
-            'Academic Desk · Record session attendance against timetable and calendar rules.',
-        };
-    }
-  }, [tab]);
-
-  const scopeLabel = useMemo(() => {
-    const unitCode =
-      user?.departmentCode?.trim() ||
-      user?.instituteCode?.trim() ||
-      subjects[0]?.department?.code?.trim() ||
-      user?.departmentName?.trim() ||
-      user?.instituteName?.trim() ||
-      user?.universityCode?.trim() ||
-      'University';
-    return unitCode;
-  }, [user, subjects]);
-
   return (
     <div className="space-y-4">
-      <AcademicPageHeader
-        title={activeSectionMeta.title}
-        subtitle={activeSectionMeta.subtitle}
-        actions={
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Scope
-            </span>
-            <span className="font-semibold text-slate-900">{scopeLabel}</span>
-            {user?.role && (
-              <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200/80">
-                {user.role}
-              </span>
-            )}
-          </div>
-        }
-      />
 
       {error && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -669,22 +609,26 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
 
             {sheet && sheet.students.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <button
-                  type="button"
-                  disabled={disableStatusToggles}
-                  onClick={() => handleBulkStatus('PRESENT')}
-                  className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  All Present
-                </button>
-                <button
-                  type="button"
-                  disabled={disableStatusToggles}
-                  onClick={() => handleBulkStatus('ABSENT')}
-                  className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  All Absent
-                </button>
+                {!isSundayOverrideDisallowed && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={disableStatusToggles}
+                      onClick={() => handleBulkStatus('PRESENT')}
+                      className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      All Present
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disableStatusToggles}
+                      onClick={() => handleBulkStatus('ABSENT')}
+                      className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      All Absent
+                    </button>
+                  </>
+                )}
                 {requiresApprovalSubmission ? (
                   <button
                     type="button"
@@ -729,7 +673,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
               {(sheet.validationRule?.blocksAttendance ||
                 sheet.validationRule?.requiresExtraLecture) && (
                 <div
-                  className={`rounded-lg border px-3 py-2 text-xs ${
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs ${
                     isOverrideApproved
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                       : sheet.validationRule?.blocksAttendance
@@ -737,35 +681,33 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                         : 'border-amber-200 bg-amber-50 text-amber-800'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-start gap-2">
-                      {isOverrideApproved ? (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      ) : sheet.validationRule?.blocksAttendance ? (
-                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                      ) : (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                      )}
-                      <span>
-                        {isOverrideApproved
-                          ? `Extra Lecture Approved by HOI (${activeExtraRequest?.hoiReviewerName ?? 'HOI'}). Attendance saving is unlocked for "${activeExtraRequest?.reason}".`
-                          : sheet.validationRule.message}
-                      </span>
-                    </div>
-                    {activeExtraRequest && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          activeExtraRequest.status === 'APPROVED'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : activeExtraRequest.status === 'REJECTED'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {activeExtraRequest.status}
-                      </span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    {isOverrideApproved ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    ) : sheet.validationRule?.blocksAttendance ? (
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    ) : (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                     )}
+                    <span className="truncate">
+                      {isOverrideApproved
+                        ? `Extra Lecture Approved by HOI (${activeExtraRequest?.hoiReviewerName ?? 'HOI'}) for "${activeExtraRequest?.reason}".`
+                        : sheet.validationRule.message}
+                    </span>
                   </div>
+                  {activeExtraRequest && (
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        activeExtraRequest.status === 'APPROVED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : activeExtraRequest.status === 'REJECTED'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {activeExtraRequest.status}
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -902,15 +844,43 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                         </span>
                       );
                     })()}
+                  {!(sheet.matchedSlot ?? sheet.validationRule?.matchedSlot) &&
+                    (sheet.nextRegularSlot ??
+                      sheet.validationRule?.nextRegularSlot) &&
+                    (() => {
+                      const nextSlot = (sheet.nextRegularSlot ??
+                        sheet.validationRule?.nextRegularSlot)!;
+                      const [yy, mm, dd] = nextSlot.date.split('-');
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setAttendanceDate(nextSlot.date)}
+                          title="Jump to next regular timetable slot"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-medium text-slate-700 hover:border-sky-200 hover:bg-sky-50 hover:text-sky-800"
+                        >
+                          <Clock className="h-3 w-3 text-slate-500" />
+                          <span>
+                            Next Regular Slot:{' '}
+                            <strong className="font-mono">
+                              {nextSlot.dayOfWeek.slice(0, 3)} {dd}/{mm}/{yy} ·{' '}
+                              {nextSlot.startTime}–{nextSlot.endTime}
+                            </strong>
+                            {nextSlot.roomNo ? ` · ${nextSlot.roomNo}` : ''}
+                          </span>
+                        </button>
+                      );
+                    })()}
                 </div>
-                <div className="flex items-center gap-3 font-semibold">
-                  <span className="text-emerald-700">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700">
                     Present: {countsSummary.present}
                   </span>
-                  <span className="text-rose-700">
+                  <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-700">
                     Absent: {countsSummary.absent}
                   </span>
-                  <span className="text-sky-700">OD: {countsSummary.od}</span>
+                  <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-700">
+                    OD: {countsSummary.od}
+                  </span>
                 </div>
               </div>
 
@@ -952,20 +922,30 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                             </td>
                             <td className="px-3 py-2">
                               <div
-                                className={`inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 transition ${
-                                  disableStatusToggles ? 'opacity-50' : ''
+                                className={`inline-flex rounded-md border border-slate-200 p-0.5 transition ${
+                                  disableStatusToggles
+                                    ? 'bg-slate-100/70'
+                                    : 'bg-slate-50'
                                 }`}
                               >
                                 {(
                                   ['PRESENT', 'ABSENT', 'OD'] as AttendanceStatus[]
                                 ).map((opt) => {
                                   const active = status === opt;
-                                  const activeStyle =
-                                    opt === 'PRESENT'
+                                  const activeStyle = disableStatusToggles
+                                    ? opt === 'PRESENT'
+                                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                      : opt === 'ABSENT'
+                                        ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+                                        : 'bg-sky-50 text-sky-700 ring-1 ring-sky-200'
+                                    : opt === 'PRESENT'
                                       ? 'bg-emerald-600 text-white'
                                       : opt === 'ABSENT'
                                         ? 'bg-rose-600 text-white'
                                         : 'bg-sky-600 text-white';
+                                  const inactiveStyle = disableStatusToggles
+                                    ? 'text-slate-400'
+                                    : 'text-slate-600 hover:bg-white';
                                   return (
                                     <button
                                       key={opt}
@@ -978,9 +958,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                                         }))
                                       }
                                       className={`rounded px-2.5 py-0.5 text-[11px] font-semibold transition disabled:cursor-not-allowed ${
-                                        active
-                                          ? activeStyle
-                                          : 'text-slate-600 hover:bg-white'
+                                        active ? activeStyle : inactiveStyle
                                       }`}
                                     >
                                       {opt}
