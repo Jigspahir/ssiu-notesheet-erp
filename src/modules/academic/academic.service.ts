@@ -1795,6 +1795,8 @@ export class AcademicService implements OnModuleInit {
     message: string | null;
   }> {
     const weekday = this.getWeekdayFromDate(attendanceDate);
+    const effectiveDeptId =
+      subject.departmentId ?? subject.batch?.departmentId ?? null;
 
     const [events, publishedBatchSlots] = await Promise.all([
       this.calendarRepository
@@ -1804,10 +1806,10 @@ export class AcademicService implements OnModuleInit {
         .andWhere('ev.startDate <= :attendanceDate', { attendanceDate })
         .andWhere('ev.endDate >= :attendanceDate', { attendanceDate })
         .andWhere(
-          subject.departmentId
+          effectiveDeptId
             ? '(ev.departmentId IS NULL OR ev.departmentId = :deptId)'
             : 'ev.departmentId IS NULL',
-          subject.departmentId ? { deptId: subject.departmentId } : {},
+          effectiveDeptId ? { deptId: effectiveDeptId } : {},
         )
         .getMany(),
       weekday === 'SUNDAY'
@@ -2091,12 +2093,12 @@ export class AcademicService implements OnModuleInit {
     );
 
     const isExtraLecture = Boolean(dto.isExtraLecture);
-    const extraReason = dto.extraReason?.trim() || null;
+    const extraReason = (dto.overrideReason ?? dto.extraReason)?.trim() || null;
 
     if (ruleCheck.requiresExtraLecture && (!isExtraLecture || !extraReason)) {
-      throw new BadRequestException(
+      throw new ConflictException(
         ruleCheck.message ||
-          'Attendance cannot be marked on holidays, exam days, or non-scheduled timetable days without enabling Extra Lecture and providing a reason.',
+          'Attendance cannot be marked on holidays, exam days, or non-scheduled timetable days without enabling Extra Lecture and providing an override reason.',
       );
     }
     if (isExtraLecture && !extraReason) {

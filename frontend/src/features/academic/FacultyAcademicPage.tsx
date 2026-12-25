@@ -514,15 +514,17 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
                   type="button"
+                  disabled={busy || missingExtraOverride}
                   onClick={() => handleBulkStatus('PRESENT')}
-                  className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                  className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   All Present
                 </button>
                 <button
                   type="button"
+                  disabled={busy || missingExtraOverride}
                   onClick={() => handleBulkStatus('ABSENT')}
-                  className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                  className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   All Absent
                 </button>
@@ -669,7 +671,11 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                               {stu.fullName}
                             </td>
                             <td className="px-3 py-2">
-                              <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+                              <div
+                                className={`inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 transition ${
+                                  missingExtraOverride ? 'opacity-50' : ''
+                                }`}
+                              >
                                 {(
                                   ['PRESENT', 'ABSENT', 'OD'] as AttendanceStatus[]
                                 ).map((opt) => {
@@ -684,13 +690,14 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                                     <button
                                       key={opt}
                                       type="button"
+                                      disabled={busy || missingExtraOverride}
                                       onClick={() =>
                                         setDraftStatuses((prev) => ({
                                           ...prev,
                                           [stu.studentUserId]: opt,
                                         }))
                                       }
-                                      className={`rounded px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                                      className={`rounded px-2.5 py-0.5 text-[11px] font-semibold transition disabled:cursor-not-allowed ${
                                         active
                                           ? activeStyle
                                           : 'text-slate-600 hover:bg-white'

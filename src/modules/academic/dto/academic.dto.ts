@@ -507,6 +507,12 @@ export class MarkAttendanceDto {
   @IsString()
   @MaxLength(255)
   extraReason?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(255)
+  overrideReason?: string | null;
 }
 
 export class CreateAcademicMaterialDto {
