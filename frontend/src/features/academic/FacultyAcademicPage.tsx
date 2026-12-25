@@ -299,12 +299,12 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
     const parsed = new Date(`${attendanceDate}T00:00:00Z`);
     return !Number.isNaN(parsed.getTime()) && parsed.getUTCDay() === 0;
   }, [sheet, attendanceDate]);
+  const isSundayWeeklyOff = isSundayDate;
   const allowSundayOverride = Boolean(
     sheet?.allow_sunday_override ??
       sheet?.validationRule?.allow_sunday_override ??
       sheet?.validationRule?.allowSundayOverride,
   );
-  const isSundayOverrideDisallowed = isSundayDate && !allowSundayOverride;
   const isCalendarLocked = Boolean(
     sheet?.validationRule?.blocksAttendance ||
       sheet?.validationRule?.requiresExtraLecture,
@@ -314,12 +314,15 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
     activeExtraRequest?.status === 'PENDING_HOD' ||
     activeExtraRequest?.status === 'PENDING_HOI';
 
+  const isSundayOverrideDisallowed =
+    isSundayWeeklyOff && !allowSundayOverride && !isOverrideApproved;
   const requiresApprovalSubmission = isCalendarLocked && !isOverrideApproved;
   const missingApprovalReason =
     !isSundayOverrideDisallowed &&
     (requiresApprovalSubmission || isExtraLecture) &&
     extraReason.trim().length === 0;
-  const disableStatusToggles = busy || hasPendingApproval;
+  const disableStatusToggles =
+    busy || hasPendingApproval || isSundayOverrideDisallowed;
 
   const handleBulkStatus = (status: AttendanceStatus) => {
     if (!sheet) return;
@@ -999,6 +1002,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                             <td className="px-3 py-2">
                               <input
                                 type="text"
+                                disabled={disableStatusToggles}
                                 value={draftRemarks[stu.studentUserId] ?? ''}
                                 onChange={(e) =>
                                   setDraftRemarks((prev) => ({
@@ -1007,7 +1011,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                                   }))
                                 }
                                 placeholder="Optional note"
-                                className="w-full min-w-[140px] rounded border border-slate-200 px-2 py-1 text-xs"
+                                className="w-full min-w-[140px] rounded border border-slate-200 px-2 py-1 text-xs disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-70"
                               />
                             </td>
                           </tr>
