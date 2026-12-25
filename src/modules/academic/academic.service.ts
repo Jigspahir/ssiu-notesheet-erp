@@ -27,8 +27,10 @@ import {
   TimetableStatus,
 } from '../../common/enums';
 import type { AuthenticatedUser } from '../../common/interfaces';
-import { ACADEMIC_MODULE_DDL } from '../../database/migrations/1700000000026-CreateAcademicModuleTables';
-import { applyAcademicGovernanceSchemaUpgrades } from './academic-schema.helper';
+import {
+  ACADEMIC_MODULE_DDL,
+  applyAcademicGovernanceSchemaUpgrades,
+} from './academic-schema.helper';
 import { Department, User } from '../core/entities';
 import { NotificationsService } from '../notifications';
 import {
