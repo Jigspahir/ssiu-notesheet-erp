@@ -6,6 +6,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   Res,
@@ -15,12 +16,14 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { CurrentUser, Roles } from '../../../common/decorators';
-import { AcademicMaterialType, RoleCode } from '../../../common/enums';
+import { AcademicMaterialType, ExtraLectureApprovalStatus, RoleCode } from '../../../common/enums';
 import type { AuthenticatedUser } from '../../../common/interfaces';
 import { AcademicService } from '../academic.service';
 import {
   CreateAcademicMaterialDto,
+  CreateExtraLectureRequestDto,
   MarkAttendanceDto,
+  ReviewExtraLectureRequestDto,
 } from '../dto/academic.dto';
 
 function parseOptionalInt(value?: string): number | undefined {
@@ -32,16 +35,18 @@ function parseOptionalInt(value?: string): number | undefined {
 }
 
 @Controller(['faculty/academic', 'api/faculty/academic'])
-@Roles(RoleCode.FACULTY, RoleCode.HOD)
+@Roles(RoleCode.FACULTY, RoleCode.HOD, RoleCode.HOI)
 export class FacultyAcademicController {
   constructor(private readonly academicService: AcademicService) {}
 
   @Get('subjects')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
   listSubjects(@CurrentUser() user: AuthenticatedUser) {
     return this.academicService.listFacultySubjects(user);
   }
 
   @Get('attendance/sheet')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
   getAttendanceSheet(
     @CurrentUser() user: AuthenticatedUser,
     @Query('subjectId', ParseIntPipe) subjectId: number,
@@ -67,6 +72,7 @@ export class FacultyAcademicController {
   }
 
   @Post('attendance')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
   markAttendance(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: MarkAttendanceDto,
@@ -74,7 +80,41 @@ export class FacultyAcademicController {
     return this.academicService.markAttendance(user, dto);
   }
 
+  @Get('extra-lecture-requests')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD, RoleCode.HOI)
+  listExtraLectureRequests(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('status') status?: ExtraLectureApprovalStatus,
+  ) {
+    return this.academicService.listExtraLectureRequests(
+      user,
+      status && Object.values(ExtraLectureApprovalStatus).includes(status)
+        ? status
+        : undefined,
+    );
+  }
+
+  @Post('extra-lecture-requests')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
+  submitExtraLectureRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateExtraLectureRequestDto,
+  ) {
+    return this.academicService.submitExtraLectureRequest(user, dto);
+  }
+
+  @Patch('extra-lecture-requests/:id/review')
+  @Roles(RoleCode.HOD, RoleCode.HOI)
+  reviewExtraLectureRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReviewExtraLectureRequestDto,
+  ) {
+    return this.academicService.reviewExtraLectureRequest(user, id, dto);
+  }
+
   @Get('attendance/report')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
   getAttendanceReport(
     @CurrentUser() user: AuthenticatedUser,
     @Query('subjectId') subjectId?: string,
@@ -101,6 +141,7 @@ export class FacultyAcademicController {
   }
 
   @Get('materials')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
   listMaterials(
     @CurrentUser() user: AuthenticatedUser,
     @Query('subjectId') subjectId?: string,
@@ -117,6 +158,7 @@ export class FacultyAcademicController {
   }
 
   @Post('materials')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 15 * 1024 * 1024 },
@@ -131,6 +173,7 @@ export class FacultyAcademicController {
   }
 
   @Delete('materials/:id')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
   deleteMaterial(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseIntPipe) id: number,

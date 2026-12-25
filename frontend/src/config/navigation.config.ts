@@ -179,7 +179,7 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
           'report',
           'defaulter',
         ],
-        allowedRoles: ['FACULTY', 'HOD'],
+        allowedRoles: ['FACULTY', 'HOD', 'HOI'],
         children: [
           {
             id: 'faculty-academic-attendance',
@@ -204,6 +204,14 @@ export const SIDEBAR_SECTIONS: readonly NavSection[] = [
             icon: ClipboardList,
             keywords: ['report', 'attendance', '75%', 'low', 'defaulter'],
             allowedRoles: ['FACULTY', 'HOD'],
+          },
+          {
+            id: 'faculty-academic-approvals',
+            label: 'Extra Lecture Approvals',
+            to: '/faculty/academic/approvals',
+            icon: ShieldCheck,
+            keywords: ['extra', 'lecture', 'approval', 'hod', 'hoi', 'holiday'],
+            allowedRoles: ['FACULTY', 'HOD', 'HOI'],
           },
         ],
       },

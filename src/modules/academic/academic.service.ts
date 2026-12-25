@@ -22,6 +22,7 @@ import {
   AccessScope,
   AttendanceStatus,
   BosSyllabusStatus,
+  ExtraLectureApprovalStatus,
   RoleCode,
   StudentEnrollmentStatus,
   TimetableStatus,
@@ -39,10 +40,12 @@ import {
   CreateAcademicSubjectDto,
   CreateBosSyllabusDto,
   CreateCalendarEventDto,
+  CreateExtraLectureRequestDto,
   CreateTimetableSlotDto,
   EnrollStudentsDto,
   MarkAttendanceDto,
   PublishTimetableDto,
+  ReviewExtraLectureRequestDto,
   UpdateAcademicBatchDto,
   UpdateAcademicSubjectDto,
   UpdateBosSyllabusDto,
@@ -59,6 +62,7 @@ import {
   AttendanceAuditLog,
   AttendanceRecord,
   BosSyllabusVersion,
+  ExtraLectureRequest,
   FacultyWorkloadRule,
   StudentEnrollment,
 } from './entities';
@@ -113,6 +117,8 @@ export class AcademicService implements OnModuleInit {
     private readonly workloadRuleRepository: Repository<FacultyWorkloadRule>,
     @InjectRepository(AttendanceAuditLog)
     private readonly attendanceAuditRepository: Repository<AttendanceAuditLog>,
+    @InjectRepository(ExtraLectureRequest)
+    private readonly extraLectureRepository: Repository<ExtraLectureRequest>,
     @InjectRepository(Department)
     private readonly departmentRepository: Repository<Department>,
     @InjectRepository(User)
@@ -1745,6 +1751,12 @@ export class AcademicService implements OnModuleInit {
         '(subj.departmentId = :deptId OR batch.departmentId = :deptId OR subj.facultyUserId = :facultyId)',
         { deptId: actor.departmentId, facultyId: actor.userId },
       );
+    } else if (
+      actor.role === RoleCode.HOI &&
+      (actor.accessScope === AccessScope.INSTITUTE || actor.instituteId) &&
+      actor.instituteId
+    ) {
+      qb.andWhere('batch.instituteId = :instId', { instId: actor.instituteId });
     }
 
     const rows = await qb.getMany();
@@ -2011,41 +2023,55 @@ export class AcademicService implements OnModuleInit {
     this.assertFacultySubjectAccess(actor, subject);
 
     const sessionSlot = params.sessionSlot?.trim() || 'LECTURE';
-    const [ruleCheck, enrollments, existingRecords] = await Promise.all([
-      this.evaluateAttendanceDateRules(
-        actor.universityId,
-        subject,
-        params.attendanceDate,
-        sessionSlot,
-      ),
-      this.enrollmentRepository
-        .createQueryBuilder('e')
-        .innerJoinAndSelect('e.studentUser', 'stu')
-        .where('e.universityId = :universityId', {
-          universityId: actor.universityId,
-        })
-        .andWhere('e.batchId = :batchId', { batchId: subject.batchId })
-        .andWhere('e.isDeleted = :isDeleted', { isDeleted: false })
-        .andWhere('stu.isActive = :isActive', { isActive: true })
-        .orderBy('e.enrollmentNo', 'ASC')
-        .addOrderBy('stu.fullName', 'ASC')
-        .getMany(),
-      this.attendanceRepository.find({
-        where: {
-          universityId: actor.universityId,
-          subjectId: subject.id,
-          attendanceDate: params.attendanceDate,
+    const [ruleCheck, enrollments, existingRecords, latestExtraRequests] =
+      await Promise.all([
+        this.evaluateAttendanceDateRules(
+          actor.universityId,
+          subject,
+          params.attendanceDate,
           sessionSlot,
-          isDeleted: false,
-        },
-      }),
-    ]);
+        ),
+        this.enrollmentRepository
+          .createQueryBuilder('e')
+          .innerJoinAndSelect('e.studentUser', 'stu')
+          .where('e.universityId = :universityId', {
+            universityId: actor.universityId,
+          })
+          .andWhere('e.batchId = :batchId', { batchId: subject.batchId })
+          .andWhere('e.isDeleted = :isDeleted', { isDeleted: false })
+          .andWhere('stu.isActive = :isActive', { isActive: true })
+          .orderBy('e.enrollmentNo', 'ASC')
+          .addOrderBy('stu.fullName', 'ASC')
+          .getMany(),
+        this.attendanceRepository.find({
+          where: {
+            universityId: actor.universityId,
+            subjectId: subject.id,
+            attendanceDate: params.attendanceDate,
+            sessionSlot,
+            isDeleted: false,
+          },
+        }),
+        this.extraLectureRepository.find({
+          where: {
+            universityId: actor.universityId,
+            subjectId: subject.id,
+            attendanceDate: params.attendanceDate,
+            sessionSlot,
+            isDeleted: false,
+          },
+          relations: { hodUser: true, hoiUser: true, rejectedByUser: true },
+          order: { id: 'DESC' },
+          take: 1,
+        }),
+      ]);
 
     const existingMap = new Map(
       existingRecords.map((r) => [r.studentUserId, r]),
     );
 
     const existingExtraRecord = existingRecords.find((r) => r.isExtraLecture);
+    const activeExtraRequest = latestExtraRequests[0] ?? null;
 
     return {
       subject: {
@@ -2060,6 +2086,18 @@ export class AcademicService implements OnModuleInit {
       alreadyMarked: existingRecords.length > 0,
       existingExtraLecture: Boolean(existingExtraRecord),
       existingExtraReason: existingExtraRecord?.extraReason ?? null,
+      activeExtraRequest: activeExtraRequest
+        ? {
+            id: activeExtraRequest.id,
+            status: activeExtraRequest.status,
+            reason: activeExtraRequest.reason,
+            hodRemarks: activeExtraRequest.hodRemarks ?? null,
+            hoiRemarks: activeExtraRequest.hoiRemarks ?? null,
+            rejectionReason: activeExtraRequest.rejectionReason ?? null,
+            hodReviewerName: activeExtraRequest.hodUser?.fullName ?? null,
+            hoiReviewerName: activeExtraRequest.hoiUser?.fullName ?? null,
+          }
+        : null,
       matchedSlot: ruleCheck.matchedSlot,
       validationRule: ruleCheck,
       students: enrollments.map((e) => {
@@ -2092,15 +2130,31 @@ export class AcademicService implements OnModuleInit {
       sessionSlot,
     );
 
-    const isExtraLecture = Boolean(dto.isExtraLecture);
-    const extraReason = (dto.overrideReason ?? dto.extraReason)?.trim() || null;
+    let isExtraLecture = Boolean(dto.isExtraLecture);
+    let extraReason = (dto.overrideReason ?? dto.extraReason)?.trim() || null;
 
-    if (ruleCheck.requiresExtraLecture && (!isExtraLecture || !extraReason)) {
-      throw new ConflictException(
-        ruleCheck.message ||
-          'Attendance cannot be marked on holidays, exam days, or non-scheduled timetable days without enabling Extra Lecture and providing an override reason.',
-      );
+    if (ruleCheck.requiresExtraLecture) {
+      const approvedReq = await this.extraLectureRepository.findOne({
+        where: {
+          universityId: actor.universityId,
+          subjectId: subject.id,
+          attendanceDate: dto.attendanceDate,
+          sessionSlot,
+          status: ExtraLectureApprovalStatus.APPROVED,
+          isDeleted: false,
+        },
+        order: { id: 'DESC' },
+      });
+      if (!approvedReq) {
+        throw new ConflictException(
+          ruleCheck.message ||
+            'Calendar or timetable lock is active. Direct override saving is disabled — submit an Extra Lecture Approval request (Faculty → HOD → HOI) first.',
+        );
+      }
+      isExtraLecture = true;
+      extraReason = approvedReq.reason;
     }
+
     if (isExtraLecture && !extraReason) {
       throw new BadRequestException(
         'Please provide a reason when marking attendance as an Extra Lecture.',
@@ -2220,6 +2274,704 @@ export class AcademicService implements OnModuleInit {
       isExtraLecture,
       savedCount: validRecords.length,
     };
+  }
+
+  // ==================== TWO-STEP EXTRA LECTURE APPROVAL (FACULTY -> HOD -> HOI) ====================
+
+  private async resolveSubjectOrgHierarchy(
+    universityId: number,
+    subject: AcademicSubject,
+  ): Promise<{ departmentId: number | null; instituteId: number | null }> {
+    const departmentId =
+      subject.departmentId ?? subject.batch?.departmentId ?? null;
+    let instituteId = subject.batch?.instituteId ?? null;
+    if (!instituteId && departmentId) {
+      const dept = await this.departmentRepository.findOne({
+        where: { id: departmentId, universityId },
+      });
+      instituteId = dept?.parentId ?? null;
+    }
+    return { departmentId, instituteId };
+  }
+
+  private async findScopedApprovers(
+    universityId: number,
+    targetRole: RoleCode.HOD | RoleCode.HOI,
+    departmentId: number | null,
+    instituteId: number | null,
+  ): Promise<number[]> {
+    const candidates = await this.userRepository
+      .createQueryBuilder('u')
+      .innerJoinAndSelect('u.role', 'role')
+      .where('u.universityId = :universityId', { universityId })
+      .andWhere('u.isActive = :isActive', { isActive: true })
+      .andWhere('role.code = :roleCode', { roleCode: targetRole })
+      .getMany();
+
+    return candidates
+      .filter((u) => {
+        if (
+          u.accessScope === AccessScope.ALL_UNIVERSITY ||
+          u.accessScope === AccessScope.ALL_ACADEMIC
+        ) {
+          return true;
+        }
+        if (targetRole === RoleCode.HOD) {
+          if (u.accessScope === AccessScope.DEPARTMENT && departmentId) {
+            return u.departmentId === departmentId;
+          }
+          if (u.accessScope === AccessScope.INSTITUTE && instituteId) {
+            return u.instituteId === instituteId;
+          }
+          return true;
+        }
+        if (u.accessScope === AccessScope.INSTITUTE && instituteId) {
+          return u.instituteId === instituteId;
+        }
+        if (u.accessScope === AccessScope.DEPARTMENT && departmentId) {
+          return u.departmentId === departmentId;
+        }
+        return true;
+      })
+      .map((u) => u.id);
+  }
+
+  private mapExtraLectureRequestDto(
+    req: ExtraLectureRequest,
+    actor: AuthenticatedUser,
+  ) {
+    const matchesHodScope =
+      actor.role === RoleCode.HOD &&
+      req.status === ExtraLectureApprovalStatus.PENDING_HOD &&
+      !(
+        actor.accessScope === AccessScope.DEPARTMENT &&
+        actor.departmentId &&
+        req.departmentId &&
+        actor.departmentId !== req.departmentId
+      ) &&
+      !(
+        actor.accessScope === AccessScope.INSTITUTE &&
+        actor.instituteId &&
+        req.instituteId &&
+        actor.instituteId !== req.instituteId
+      );
+
+    const matchesHoiScope =
+      actor.role === RoleCode.HOI &&
+      req.status === ExtraLectureApprovalStatus.PENDING_HOI &&
+      !(
+        (actor.accessScope === AccessScope.INSTITUTE || actor.instituteId) &&
+        actor.instituteId &&
+        req.instituteId &&
+        actor.instituteId !== req.instituteId
+      ) &&
+      !(
+        actor.accessScope === AccessScope.DEPARTMENT &&
+        actor.departmentId &&
+        req.departmentId &&
+        actor.departmentId !== req.departmentId
+      );
+
+    let parsedRecordsCount = 0;
+    if (req.attendancePayloadJson) {
+      try {
+        const parsed = JSON.parse(req.attendancePayloadJson) as unknown;
+        if (Array.isArray(parsed)) parsedRecordsCount = parsed.length;
+      } catch {
+        parsedRecordsCount = 0;
+      }
+    }
+
+    return {
+      id: req.id,
+      universityId: req.universityId,
+      instituteId: req.instituteId ?? null,
+      instituteName: req.institute?.name ?? null,
+      departmentId: req.departmentId ?? null,
+      departmentName: req.department?.name ?? null,
+      batchId: req.batchId,
+      batchCode: req.batch?.code ?? '',
+      batchName: req.batch?.name ?? '',
+      subjectId: req.subjectId,
+      subjectCode: req.subject?.code ?? '',
+      subjectName: req.subject?.name ?? '',
+      facultyUserId: req.facultyUserId,
+      facultyName: req.facultyUser?.fullName ?? '',
+      facultyEmail: req.facultyUser?.email ?? '',
+      attendanceDate: String(req.attendanceDate).slice(0, 10),
+      sessionSlot: req.sessionSlot,
+      lockType: req.lockType,
+      reason: req.reason,
+      status: req.status,
+      hasAttendanceDraft: parsedRecordsCount > 0,
+      draftStudentsCount: parsedRecordsCount,
+      hodUserId: req.hodUserId ?? null,
+      hodReviewerName: req.hodUser?.fullName ?? null,
+      hodRemarks: req.hodRemarks ?? null,
+      hodReviewedAt: req.hodReviewedAt ?? null,
+      hoiUserId: req.hoiUserId ?? null,
+      hoiReviewerName: req.hoiUser?.fullName ?? null,
+      hoiRemarks: req.hoiRemarks ?? null,
+      hoiReviewedAt: req.hoiReviewedAt ?? null,
+      rejectedByName: req.rejectedByUser?.fullName ?? null,
+      rejectionReason: req.rejectionReason ?? null,
+      rejectedAt: req.rejectedAt ?? null,
+      canApproveAsHod: matchesHodScope,
+      canApproveAsHoi: matchesHoiScope,
+      createdAt: req.createdAt,
+    };
+  }
+
+  async submitExtraLectureRequest(
+    actor: AuthenticatedUser,
+    dto: CreateExtraLectureRequestDto,
+  ) {
+    const subject = await this.resolveSubjectInTenant(
+      actor.universityId,
+      dto.subjectId,
+    );
+    this.assertFacultySubjectAccess(actor, subject);
+
+    const sessionSlot = dto.sessionSlot?.trim() || 'LECTURE';
+    const reason = dto.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('Reason is required.');
+    }
+
+    const existingPending = await this.extraLectureRepository.findOne({
+      where: {
+        universityId: actor.universityId,
+        subjectId: subject.id,
+        attendanceDate: dto.attendanceDate,
+        sessionSlot,
+        status: In([
+          ExtraLectureApprovalStatus.PENDING_HOD,
+          ExtraLectureApprovalStatus.PENDING_HOI,
+        ]),
+        isDeleted: false,
+      },
+    });
+    if (existingPending) {
+      throw new ConflictException(
+        `An extra lecture approval request (#${existingPending.id}, status: ${existingPending.status}) is already active for this session.`,
+      );
+    }
+
+    const [ruleCheck, hierarchy, enrollments] = await Promise.all([
+      this.evaluateAttendanceDateRules(
+        actor.universityId,
+        subject,
+        dto.attendanceDate,
+        sessionSlot,
+      ),
+      this.resolveSubjectOrgHierarchy(actor.universityId, subject),
+      this.enrollmentRepository.find({
+        where: {
+          universityId: actor.universityId,
+          batchId: subject.batchId,
+          isDeleted: false,
+        },
+      }),
+    ]);
+
+    const enrolledIds = new Set(enrollments.map((e) => e.studentUserId));
+    const filteredRecords = (dto.records ?? []).filter((r) =>
+      enrolledIds.has(r.studentUserId),
+    );
+
+    const lockType = ruleCheck.blockingEvent
+      ? `CALENDAR_${ruleCheck.blockingEvent.eventType}`
+      : ruleCheck.isUnscheduledDay
+        ? 'UNSCHEDULED_DAY'
+        : 'EXTRA_LECTURE';
+
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const reqRepo = manager.getRepository(ExtraLectureRequest);
+      const auditRepo = manager.getRepository(AttendanceAuditLog);
+
+      const created = await reqRepo.save(
+        reqRepo.create({
+          universityId: actor.universityId,
+          instituteId: hierarchy.instituteId,
+          departmentId: hierarchy.departmentId,
+          batchId: subject.batchId,
+          subjectId: subject.id,
+          facultyUserId: actor.userId,
+          attendanceDate: dto.attendanceDate,
+          sessionSlot,
+          lockType,
+          reason,
+          attendancePayloadJson:
+            filteredRecords.length > 0 ? JSON.stringify(filteredRecords) : null,
+          status: ExtraLectureApprovalStatus.PENDING_HOD,
+          isDeleted: false,
+        }),
+      );
+
+      await auditRepo.save(
+        auditRepo.create({
+          universityId: actor.universityId,
+          batchId: subject.batchId,
+          subjectId: subject.id,
+          attendanceDate: dto.attendanceDate,
+          sessionSlot,
+          actorUserId: actor.userId,
+          action: 'EXTRA_REQUEST_SUBMITTED',
+          isExtraLecture: true,
+          extraReason: reason,
+          totalStudents: filteredRecords.length,
+          presentCount: filteredRecords.filter(
+            (r) => r.status === AttendanceStatus.PRESENT,
+          ).length,
+          absentCount: filteredRecords.filter(
+            (r) => r.status === AttendanceStatus.ABSENT,
+          ).length,
+          odCount: filteredRecords.filter(
+            (r) => r.status === AttendanceStatus.OD,
+          ).length,
+          detailsJson: JSON.stringify({
+            requestId: created.id,
+            status: ExtraLectureApprovalStatus.PENDING_HOD,
+            lockType,
+          }),
+          isDeleted: false,
+        }),
+      );
+
+      return created;
+    });
+
+    const hodIds = await this.findScopedApprovers(
+      actor.universityId,
+      RoleCode.HOD,
+      hierarchy.departmentId,
+      hierarchy.instituteId,
+    );
+    await this.notificationsService.notifyUsers({
+      universityId: actor.universityId,
+      userIds: hodIds,
+      excludeUserId: actor.userId,
+      type: 'EXTRA_LECTURE_APPROVAL',
+      title: `Extra Lecture Request (${subject.code})`,
+      message: `${actor.fullName} requested extra-lecture approval for ${subject.code} on ${dto.attendanceDate}: "${reason}".`,
+      targetUrl: '/faculty/academic/approvals',
+    });
+
+    const loaded = await this.extraLectureRepository.findOne({
+      where: { id: saved.id, universityId: actor.universityId, isDeleted: false },
+      relations: {
+        subject: true,
+        batch: true,
+        department: true,
+        institute: true,
+        facultyUser: true,
+        hodUser: true,
+        hoiUser: true,
+        rejectedByUser: true,
+      },
+    });
+    return loaded ? this.mapExtraLectureRequestDto(loaded, actor) : saved;
+  }
+
+  async listExtraLectureRequests(
+    actor: AuthenticatedUser,
+    statusFilter?: ExtraLectureApprovalStatus,
+  ) {
+    const qb = this.extraLectureRepository
+      .createQueryBuilder('req')
+      .innerJoinAndSelect('req.subject', 'subj')
+      .innerJoinAndSelect('req.batch', 'batch')
+      .innerJoinAndSelect('req.facultyUser', 'faculty')
+      .leftJoinAndSelect('req.department', 'dept')
+      .leftJoinAndSelect('req.institute', 'inst')
+      .leftJoinAndSelect('req.hodUser', 'hod')
+      .leftJoinAndSelect('req.hoiUser', 'hoi')
+      .leftJoinAndSelect('req.rejectedByUser', 'rej')
+      .where('req.universityId = :universityId', {
+        universityId: actor.universityId,
+      })
+      .andWhere('req.isDeleted = :isDeleted', { isDeleted: false })
+      .orderBy('req.createdAt', 'DESC');
+
+    if (statusFilter) {
+      qb.andWhere('req.status = :status', { status: statusFilter });
+    }
+
+    if (actor.role === RoleCode.FACULTY) {
+      qb.andWhere('req.facultyUserId = :facultyId', {
+        facultyId: actor.userId,
+      });
+    } else if (actor.role === RoleCode.HOD) {
+      if (actor.accessScope === AccessScope.DEPARTMENT && actor.departmentId) {
+        qb.andWhere(
+          '(req.departmentId = :deptId OR req.facultyUserId = :facultyId)',
+          { deptId: actor.departmentId, facultyId: actor.userId },
+        );
+      } else if (
+        actor.accessScope === AccessScope.INSTITUTE &&
+        actor.instituteId
+      ) {
+        qb.andWhere(
+          '(req.instituteId = :instId OR req.facultyUserId = :facultyId)',
+          { instId: actor.instituteId, facultyId: actor.userId },
+        );
+      }
+    } else if (actor.role === RoleCode.HOI) {
+      if (
+        (actor.accessScope === AccessScope.INSTITUTE || actor.instituteId) &&
+        actor.instituteId
+      ) {
+        qb.andWhere('req.instituteId = :instId', { instId: actor.instituteId });
+      } else if (
+        actor.accessScope === AccessScope.DEPARTMENT &&
+        actor.departmentId
+      ) {
+        qb.andWhere('req.departmentId = :deptId', { deptId: actor.departmentId });
+      }
+    }
+
+    const rows = await qb.getMany();
+    return rows.map((row) => this.mapExtraLectureRequestDto(row, actor));
+  }
+
+  async reviewExtraLectureRequest(
+    actor: AuthenticatedUser,
+    id: number,
+    dto: ReviewExtraLectureRequestDto,
+  ) {
+    const req = await this.extraLectureRepository.findOne({
+      where: { id, universityId: actor.universityId, isDeleted: false },
+      relations: {
+        subject: true,
+        batch: true,
+        department: true,
+        institute: true,
+        facultyUser: true,
+      },
+    });
+    if (!req) {
+      throw new NotFoundException(`Extra lecture request #${id} not found`);
+    }
+
+    if (actor.role === RoleCode.HOD) {
+      if (req.status !== ExtraLectureApprovalStatus.PENDING_HOD) {
+        throw new ConflictException(
+          `Request #${id} is in status '${req.status}' and cannot be reviewed by HOD.`,
+        );
+      }
+      if (
+        actor.accessScope === AccessScope.DEPARTMENT &&
+        actor.departmentId &&
+        req.departmentId &&
+        actor.departmentId !== req.departmentId
+      ) {
+        throw new ForbiddenException(
+          'HOD access is restricted to your assigned department.',
+        );
+      }
+      if (
+        actor.accessScope === AccessScope.INSTITUTE &&
+        actor.instituteId &&
+        req.instituteId &&
+        actor.instituteId !== req.instituteId
+      ) {
+        throw new ForbiddenException(
+          'HOD access is restricted to your assigned institute.',
+        );
+      }
+    } else if (actor.role === RoleCode.HOI) {
+      if (req.status !== ExtraLectureApprovalStatus.PENDING_HOI) {
+        throw new ConflictException(
+          `Request #${id} is in status '${req.status}'. HOD approval is required before HOI sign-off.`,
+        );
+      }
+      if (
+        (actor.accessScope === AccessScope.INSTITUTE || actor.instituteId) &&
+        actor.instituteId &&
+        req.instituteId &&
+        actor.instituteId !== req.instituteId
+      ) {
+        throw new ForbiddenException(
+          'HOI access is restricted to your assigned institute.',
+        );
+      }
+      if (
+        actor.accessScope === AccessScope.DEPARTMENT &&
+        actor.departmentId &&
+        req.departmentId &&
+        actor.departmentId !== req.departmentId
+      ) {
+        throw new ForbiddenException(
+          'HOI access is restricted to your assigned department.',
+        );
+      }
+    } else {
+      throw new ForbiddenException(
+        'Only HOD or HOI can review extra lecture requests.',
+      );
+    }
+
+    const now = new Date();
+    const remarks = dto.remarks?.trim() || null;
+
+    await this.dataSource.transaction(async (manager) => {
+      const reqRepo = manager.getRepository(ExtraLectureRequest);
+      const attRepo = manager.getRepository(AttendanceRecord);
+      const auditRepo = manager.getRepository(AttendanceAuditLog);
+
+      if (dto.action === 'REJECT') {
+        req.status = ExtraLectureApprovalStatus.REJECTED;
+        req.rejectedByUserId = actor.userId;
+        req.rejectionReason = remarks || `Rejected by ${actor.role}`;
+        req.rejectedAt = now;
+        if (actor.role === RoleCode.HOD) {
+          req.hodUserId = actor.userId;
+          req.hodRemarks = remarks;
+          req.hodReviewedAt = now;
+        } else {
+          req.hoiUserId = actor.userId;
+          req.hoiRemarks = remarks;
+          req.hoiReviewedAt = now;
+        }
+        await reqRepo.save(req);
+
+        await auditRepo.save(
+          auditRepo.create({
+            universityId: actor.universityId,
+            batchId: req.batchId,
+            subjectId: req.subjectId,
+            attendanceDate: String(req.attendanceDate).slice(0, 10),
+            sessionSlot: req.sessionSlot,
+            actorUserId: actor.userId,
+            action: 'EXTRA_REQUEST_REJECTED',
+            isExtraLecture: true,
+            extraReason: req.rejectionReason,
+            totalStudents: 0,
+            presentCount: 0,
+            absentCount: 0,
+            odCount: 0,
+            detailsJson: JSON.stringify({
+              requestId: req.id,
+              rejectedByRole: actor.role,
+              remarks,
+            }),
+            isDeleted: false,
+          }),
+        );
+        return;
+      }
+
+      if (actor.role === RoleCode.HOD) {
+        req.status = ExtraLectureApprovalStatus.PENDING_HOI;
+        req.hodUserId = actor.userId;
+        req.hodRemarks = remarks;
+        req.hodReviewedAt = now;
+        await reqRepo.save(req);
+
+        await auditRepo.save(
+          auditRepo.create({
+            universityId: actor.universityId,
+            batchId: req.batchId,
+            subjectId: req.subjectId,
+            attendanceDate: String(req.attendanceDate).slice(0, 10),
+            sessionSlot: req.sessionSlot,
+            actorUserId: actor.userId,
+            action: 'EXTRA_REQUEST_HOD_APPROVED',
+            isExtraLecture: true,
+            extraReason: req.reason,
+            totalStudents: 0,
+            presentCount: 0,
+            absentCount: 0,
+            odCount: 0,
+            detailsJson: JSON.stringify({
+              requestId: req.id,
+              nextStatus: ExtraLectureApprovalStatus.PENDING_HOI,
+              hodRemarks: remarks,
+            }),
+            isDeleted: false,
+          }),
+        );
+        return;
+      }
+
+      // HOI Final Approval -> APPROVED (+ auto-commit draft attendance payload if included)
+      req.status = ExtraLectureApprovalStatus.APPROVED;
+      req.hoiUserId = actor.userId;
+      req.hoiRemarks = remarks;
+      req.hoiReviewedAt = now;
+      await reqRepo.save(req);
+
+      await auditRepo.save(
+        auditRepo.create({
+          universityId: actor.universityId,
+          batchId: req.batchId,
+          subjectId: req.subjectId,
+          attendanceDate: String(req.attendanceDate).slice(0, 10),
+          sessionSlot: req.sessionSlot,
+          actorUserId: actor.userId,
+          action: 'EXTRA_REQUEST_HOI_APPROVED',
+          isExtraLecture: true,
+          extraReason: req.reason,
+          totalStudents: 0,
+          presentCount: 0,
+          absentCount: 0,
+          odCount: 0,
+          detailsJson: JSON.stringify({
+            requestId: req.id,
+            nextStatus: ExtraLectureApprovalStatus.APPROVED,
+            hoiRemarks: remarks,
+          }),
+          isDeleted: false,
+        }),
+      );
+
+      if (req.attendancePayloadJson) {
+        let draftItems: Array<{
+          studentUserId: number;
+          status: AttendanceStatus;
+          remarks?: string | null;
+        }> = [];
+        try {
+          const parsed = JSON.parse(req.attendancePayloadJson) as unknown;
+          if (Array.isArray(parsed)) {
+            draftItems = parsed as typeof draftItems;
+          }
+        } catch {
+          draftItems = [];
+        }
+
+        if (draftItems.length > 0) {
+          const dateStr = String(req.attendanceDate).slice(0, 10);
+          const existingRows = await attRepo.find({
+            where: {
+              universityId: actor.universityId,
+              subjectId: req.subjectId,
+              attendanceDate: dateStr,
+              sessionSlot: req.sessionSlot,
+            },
+            withDeleted: true,
+          });
+          const existingMap = new Map(
+            existingRows.map((row) => [row.studentUserId, row]),
+          );
+
+          let presentCount = 0;
+          let absentCount = 0;
+          let odCount = 0;
+
+          for (const item of draftItems) {
+            if (item.status === AttendanceStatus.PRESENT) presentCount += 1;
+            else if (item.status === AttendanceStatus.ABSENT) absentCount += 1;
+            else odCount += 1;
+
+            const existing = existingMap.get(item.studentUserId);
+            if (existing) {
+              existing.isDeleted = false;
+              existing.deletedAt = null;
+              existing.batchId = req.batchId;
+              existing.status = item.status;
+              existing.remarks = item.remarks ?? null;
+              existing.markedByUserId = req.facultyUserId;
+              existing.isExtraLecture = true;
+              existing.extraReason = req.reason;
+              await attRepo.save(existing);
+            } else {
+              await attRepo.save(
+                attRepo.create({
+                  universityId: actor.universityId,
+                  batchId: req.batchId,
+                  subjectId: req.subjectId,
+                  studentUserId: item.studentUserId,
+                  markedByUserId: req.facultyUserId,
+                  attendanceDate: dateStr,
+                  sessionSlot: req.sessionSlot,
+                  status: item.status,
+                  remarks: item.remarks ?? null,
+                  isExtraLecture: true,
+                  extraReason: req.reason,
+                  isDeleted: false,
+                }),
+              );
+            }
+          }
+
+          await auditRepo.save(
+            auditRepo.create({
+              universityId: actor.universityId,
+              batchId: req.batchId,
+              subjectId: req.subjectId,
+              attendanceDate: dateStr,
+              sessionSlot: req.sessionSlot,
+              actorUserId: actor.userId,
+              action: 'EXTRA_LECTURE_MARKED',
+              isExtraLecture: true,
+              extraReason: req.reason,
+              totalStudents: draftItems.length,
+              presentCount,
+              absentCount,
+              odCount,
+              detailsJson: JSON.stringify({
+                committedFromRequestId: req.id,
+                approvedByHoiId: actor.userId,
+              }),
+              isDeleted: false,
+            }),
+          );
+        }
+      }
+    });
+
+    if (dto.action === 'APPROVE' && actor.role === RoleCode.HOD) {
+      const hoiIds = await this.findScopedApprovers(
+        actor.universityId,
+        RoleCode.HOI,
+        req.departmentId,
+        req.instituteId,
+      );
+      await this.notificationsService.notifyUsers({
+        universityId: actor.universityId,
+        userIds: hoiIds,
+        excludeUserId: actor.userId,
+        type: 'EXTRA_LECTURE_APPROVAL',
+        title: `HOI Approval Needed (${req.subject?.code ?? ''})`,
+        message: `HOD approved extra lecture request #${req.id} for ${req.subject?.code ?? ''} on ${String(req.attendanceDate).slice(0, 10)}. Awaiting HOI final sign-off.`,
+        targetUrl: '/faculty/academic/approvals',
+      });
+    } else {
+      await this.notificationsService.notifyUsers({
+        universityId: actor.universityId,
+        userIds: [req.facultyUserId],
+        excludeUserId: actor.userId,
+        type:
+          dto.action === 'APPROVE'
+            ? 'EXTRA_LECTURE_APPROVED'
+            : 'EXTRA_LECTURE_REJECTED',
+        title:
+          dto.action === 'APPROVE'
+            ? `Extra Lecture Approved (${req.subject?.code ?? ''})`
+            : `Extra Lecture Rejected (${req.subject?.code ?? ''})`,
+        message:
+          dto.action === 'APPROVE'
+            ? `HOI approved your extra lecture request for ${req.subject?.code ?? ''} on ${String(req.attendanceDate).slice(0, 10)}.`
+            : `Your extra lecture request for ${req.subject?.code ?? ''} on ${String(req.attendanceDate).slice(0, 10)} was rejected${remarks ? `: "${remarks}"` : '.'}`,
+        targetUrl: '/faculty/academic/attendance',
+      });
+    }
+
+    const updated = await this.extraLectureRepository.findOne({
+      where: { id: req.id, universityId: actor.universityId, isDeleted: false },
+      relations: {
+        subject: true,
+        batch: true,
+        department: true,
+        institute: true,
+        facultyUser: true,
+        hodUser: true,
+        hoiUser: true,
+        rejectedByUser: true,
+      },
+    });
+    return updated ? this.mapExtraLectureRequestDto(updated, actor) : req;
   }
 
   async getLowAttendanceReport(

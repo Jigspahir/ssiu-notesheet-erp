@@ -29,6 +29,7 @@ export const TABLE_NAMES = {
   BOS_SYLLABUS_VERSIONS: 'bos_syllabus_versions',
   FACULTY_WORKLOAD_RULES: 'faculty_workload_rules',
   ATTENDANCE_AUDIT_LOGS: 'attendance_audit_logs',
+  EXTRA_LECTURE_REQUESTS: 'extra_lecture_requests',
 } as const;
 
 export const DECIMAL_PRECISION = {

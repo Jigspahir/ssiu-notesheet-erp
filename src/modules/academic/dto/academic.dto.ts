@@ -706,3 +706,53 @@ export class UpsertWorkloadRuleDto {
   @Max(16)
   maxDailyHours?: number;
 }
+
+export class CreateExtraLectureRequestDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  subjectId: number;
+
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'attendanceDate must be YYYY-MM-DD',
+  })
+  attendanceDate: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() ? value.trim() : 'LECTURE',
+  )
+  @IsString()
+  @MaxLength(40)
+  sessionSlot?: string;
+
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @IsNotEmpty({ message: 'Reason is required for extra lecture approval' })
+  @MaxLength(500)
+  reason: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AttendanceItemDto)
+  records?: AttendanceItemDto[];
+}
+
+export class ReviewExtraLectureRequestDto {
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @Matches(/^(APPROVE|REJECT)$/, {
+    message: 'action must be APPROVE or REJECT',
+  })
+  action: 'APPROVE' | 'REJECT';
+
+  @IsOptional()
+  @Transform(({ value }) => trimOrNull(value))
+  @IsString()
+  @MaxLength(255)
+  remarks?: string | null;
+}

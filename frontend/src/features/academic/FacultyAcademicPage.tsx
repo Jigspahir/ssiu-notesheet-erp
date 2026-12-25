@@ -12,6 +12,8 @@ import {
   HelpCircle,
   Lock,
   RefreshCw,
+  Send,
+  ShieldCheck,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -25,20 +27,29 @@ import {
   downloadAcademicFile,
   getFacultyAttendanceReport,
   getFacultyAttendanceSheet,
+  listExtraLectureRequests,
   listFacultyAttendanceAuditLogs,
   listFacultyMaterials,
   listFacultySubjects,
   markFacultyAttendance,
+  reviewExtraLectureRequest,
+  submitExtraLectureRequest,
   type AcademicMaterialItem,
   type AcademicMaterialType,
   type AttendanceAuditLogItem,
   type AttendanceReportResponse,
   type AttendanceStatus,
+  type ExtraLectureApprovalStatus,
+  type ExtraLectureRequestItem,
   type FacultyAttendanceSheetResponse,
   type FacultySubjectItem,
 } from './academic.api';
 
-export type FacultyAcademicTab = 'attendance' | 'materials' | 'report';
+export type FacultyAcademicTab =
+  | 'attendance'
+  | 'materials'
+  | 'report'
+  | 'approvals';
 
 interface FacultyAcademicPageProps {
   tab: FacultyAcademicTab;
@@ -108,7 +119,22 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
   const [onlyLow, setOnlyLow] = useState(false);
   const [report, setReport] = useState<AttendanceReportResponse | null>(null);
 
+  // Extra lecture approval queue state
+  const [extraRequests, setExtraRequests] = useState<ExtraLectureRequestItem[]>(
+    [],
+  );
+  const [approvalStatusFilter, setApprovalStatusFilter] = useState<
+    ExtraLectureApprovalStatus | ''
+  >('');
+  const [reviewRemarks, setReviewRemarks] = useState<Record<number, string>>({});
+
+  const isHoi = user?.role === 'HOI';
+
   const loadSubjects = useCallback(async () => {
+    if (isHoi) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -127,11 +153,39 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isHoi]);
 
   useEffect(() => {
+    if (isHoi && tab !== 'approvals') {
+      navigate('/faculty/academic/approvals', { replace: true });
+      return;
+    }
     void loadSubjects();
-  }, [loadSubjects]);
+  }, [isHoi, tab, navigate, loadSubjects]);
+
+  const loadExtraRequests = useCallback(async () => {
+    setError(null);
+    try {
+      const [rows, logs] = await Promise.all([
+        listExtraLectureRequests(approvalStatusFilter || undefined),
+        listFacultyAttendanceAuditLogs(),
+      ]);
+      setExtraRequests(rows);
+      setAuditLogs(logs);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to load extra lecture approval queue',
+      );
+    }
+  }, [approvalStatusFilter]);
+
+  useEffect(() => {
+    if (tab === 'approvals') {
+      void loadExtraRequests();
+    }
+  }, [tab, loadExtraRequests]);
 
   const loadAttendanceSheet = useCallback(async () => {
     if (!selectedSubjectId || !attendanceDate) {
@@ -235,13 +289,21 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
     return { present, absent, od };
   }, [sheet, draftStatuses]);
 
+  const activeExtraRequest = sheet?.activeExtraRequest ?? null;
   const isCalendarLocked = Boolean(
     sheet?.validationRule?.blocksAttendance ||
       sheet?.validationRule?.requiresExtraLecture,
   );
-  const missingExtraOverride =
-    (isCalendarLocked && (!isExtraLecture || extraReason.trim().length === 0)) ||
-    (isExtraLecture && extraReason.trim().length === 0);
+  const isOverrideApproved = activeExtraRequest?.status === 'APPROVED';
+  const hasPendingApproval =
+    activeExtraRequest?.status === 'PENDING_HOD' ||
+    activeExtraRequest?.status === 'PENDING_HOI';
+
+  const requiresApprovalSubmission = isCalendarLocked && !isOverrideApproved;
+  const missingApprovalReason =
+    (requiresApprovalSubmission || isExtraLecture) &&
+    extraReason.trim().length === 0;
+  const disableStatusToggles = busy || hasPendingApproval;
 
   const handleBulkStatus = (status: AttendanceStatus) => {
     if (!sheet) return;
@@ -250,6 +312,63 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
       next[stu.studentUserId] = status;
     }
     setDraftStatuses(next);
+  };
+
+  const handleRequestExtraLecture = async () => {
+    if (!sheet || extraReason.trim().length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await submitExtraLectureRequest({
+        subjectId: sheet.subject.id,
+        attendanceDate,
+        sessionSlot,
+        reason: extraReason.trim(),
+        records: sheet.students.map((stu) => ({
+          studentUserId: stu.studentUserId,
+          status: draftStatuses[stu.studentUserId] ?? 'PRESENT',
+          remarks: draftRemarks[stu.studentUserId]?.trim() || null,
+        })),
+      });
+      showToast(
+        `Extra Lecture request #${created.id} submitted (${created.status}).`,
+      );
+      await loadAttendanceSheet();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to submit extra lecture approval request',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReviewExtraRequest = async (
+    requestId: number,
+    action: 'APPROVE' | 'REJECT',
+  ) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await reviewExtraLectureRequest(requestId, {
+        action,
+        remarks: reviewRemarks[requestId]?.trim() || null,
+      });
+      showToast(
+        action === 'APPROVE'
+          ? `Request #${res.id} updated to ${res.status}.`
+          : `Request #${res.id} rejected.`,
+      );
+      await loadExtraRequests();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to review extra lecture request',
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSaveAttendance = async () => {
@@ -332,23 +451,33 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
         actions={
           <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1">
             {[
+              ...(!isHoi
+                ? [
+                    {
+                      key: 'attendance' as const,
+                      label: 'Mark Attendance',
+                      icon: ClipboardCheck,
+                      to: '/faculty/academic/attendance',
+                    },
+                    {
+                      key: 'materials' as const,
+                      label: 'Materials & Assignments',
+                      icon: FolderOpen,
+                      to: '/faculty/academic/materials',
+                    },
+                    {
+                      key: 'report' as const,
+                      label: 'Attendance Report',
+                      icon: ClipboardList,
+                      to: '/faculty/academic/report',
+                    },
+                  ]
+                : []),
               {
-                key: 'attendance' as const,
-                label: 'Mark Attendance',
-                icon: ClipboardCheck,
-                to: '/faculty/academic/attendance',
-              },
-              {
-                key: 'materials' as const,
-                label: 'Materials & Assignments',
-                icon: FolderOpen,
-                to: '/faculty/academic/materials',
-              },
-              {
-                key: 'report' as const,
-                label: 'Attendance Report',
-                icon: ClipboardList,
-                to: '/faculty/academic/report',
+                key: 'approvals' as const,
+                label: 'Extra Lecture Approvals',
+                icon: ShieldCheck,
+                to: '/faculty/academic/approvals',
               },
             ].map((item) => {
               const Icon = item.icon;
@@ -388,7 +517,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
         <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
           Loading assigned subjects...
         </div>
-      ) : subjects.length === 0 ? (
+      ) : !isHoi && tab !== 'approvals' && subjects.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center">
           <div className="mx-auto flex max-w-lg flex-col items-center">
             <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-orange-50 text-orange-600">
@@ -514,7 +643,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
                   type="button"
-                  disabled={busy || missingExtraOverride}
+                  disabled={disableStatusToggles}
                   onClick={() => handleBulkStatus('PRESENT')}
                   className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
                 >
@@ -522,21 +651,39 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                 </button>
                 <button
                   type="button"
-                  disabled={busy || missingExtraOverride}
+                  disabled={disableStatusToggles}
                   onClick={() => handleBulkStatus('ABSENT')}
                   className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   All Absent
                 </button>
-                <button
-                  type="button"
-                  disabled={busy || missingExtraOverride}
-                  onClick={handleSaveAttendance}
-                  className="inline-flex items-center gap-1 rounded-md bg-orange-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {sheet.alreadyMarked ? 'Update Attendance' : 'Save Attendance'}
-                </button>
+                {requiresApprovalSubmission ? (
+                  <button
+                    type="button"
+                    disabled={
+                      busy || hasPendingApproval || extraReason.trim().length === 0
+                    }
+                    onClick={() => void handleRequestExtraLecture()}
+                    className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {hasPendingApproval
+                      ? `Approval Pending (${activeExtraRequest?.status})`
+                      : 'Request Extra Lecture Approval'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={
+                      busy || (isExtraLecture && extraReason.trim().length === 0)
+                    }
+                    onClick={handleSaveAttendance}
+                    className="inline-flex items-center gap-1 rounded-md bg-orange-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {sheet.alreadyMarked ? 'Update Attendance' : 'Save Attendance'}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -547,60 +694,131 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                 sheet.validationRule?.requiresExtraLecture) && (
                 <div
                   className={`rounded-lg border px-3 py-2 text-xs ${
-                    sheet.validationRule?.blocksAttendance
-                      ? 'border-rose-200 bg-rose-50 text-rose-800'
-                      : 'border-amber-200 bg-amber-50 text-amber-800'
+                    isOverrideApproved
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : sheet.validationRule?.blocksAttendance
+                        ? 'border-rose-200 bg-rose-50 text-rose-800'
+                        : 'border-amber-200 bg-amber-50 text-amber-800'
                   }`}
                 >
-                  <div className="flex items-start gap-2">
-                    {sheet.validationRule?.blocksAttendance ? (
-                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                    ) : (
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-start gap-2">
+                      {isOverrideApproved ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      ) : sheet.validationRule?.blocksAttendance ? (
+                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      )}
+                      <span>
+                        {isOverrideApproved
+                          ? `Extra Lecture Approved by HOI (${activeExtraRequest?.hoiReviewerName ?? 'HOI'}). Attendance saving is unlocked for "${activeExtraRequest?.reason}".`
+                          : sheet.validationRule.message}
+                      </span>
+                    </div>
+                    {activeExtraRequest && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          activeExtraRequest.status === 'APPROVED'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : activeExtraRequest.status === 'REJECTED'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {activeExtraRequest.status}
+                      </span>
                     )}
-                    <span>{sheet.validationRule.message}</span>
                   </div>
                 </div>
               )}
 
-              <div
-                className={`space-y-1.5 rounded-lg border px-3 py-2 text-xs ${
-                  missingExtraOverride
-                    ? 'border-rose-200 bg-rose-50/40'
-                    : 'border-slate-200 bg-slate-50/70'
-                }`}
-              >
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={isExtraLecture}
-                      onChange={(e) => setIsExtraLecture(e.target.checked)}
-                    />
-                    Mark as Extra Lecture / Calendar Override
-                  </label>
-                  {isExtraLecture && (
-                    <input
-                      type="text"
-                      value={extraReason}
-                      onChange={(e) => setExtraReason(e.target.value)}
-                      placeholder="Reason required (e.g. Compensatory class / Lab makeup)"
-                      className={`min-w-[260px] flex-1 rounded border bg-white px-2.5 py-1 text-xs focus:outline-none ${
-                        extraReason.trim().length === 0
-                          ? 'border-rose-300 focus:border-rose-500'
-                          : 'border-slate-200 focus:border-orange-500'
-                      }`}
-                    />
+              {requiresApprovalSubmission ? (
+                <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs">
+                  {hasPendingApproval ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-800">
+                          Request #{activeExtraRequest?.id} is{' '}
+                          <span className="font-mono text-amber-700">
+                            {activeExtraRequest?.status}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Reason: &ldquo;{activeExtraRequest?.reason}&rdquo;
+                          {activeExtraRequest?.hodReviewerName
+                            ? ` · HOD Approved (${activeExtraRequest.hodReviewerName})`
+                            : ' · Awaiting Department HOD Approval'}
+                        </p>
+                      </div>
+                      <Link
+                        to="/faculty/academic/approvals"
+                        className="rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-orange-700 hover:bg-orange-50"
+                      >
+                        View Approval Queue
+                      </Link>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-800">
+                          Two-Step Extra Lecture Approval (Faculty → HOD → HOI):
+                        </span>
+                        {activeExtraRequest?.status === 'REJECTED' && (
+                          <span className="text-[11px] font-medium text-rose-700">
+                            Previous request rejected
+                            {activeExtraRequest.rejectionReason
+                              ? `: "${activeExtraRequest.rejectionReason}"`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={extraReason}
+                          onChange={(e) => setExtraReason(e.target.value)}
+                          placeholder="Enter justification reason (required to request HOD/HOI approval)"
+                          className={`min-w-[280px] flex-1 rounded border bg-white px-2.5 py-1.5 text-xs focus:outline-none ${
+                            extraReason.trim().length === 0
+                              ? 'border-rose-300 focus:border-rose-500'
+                              : 'border-slate-200 focus:border-orange-500'
+                          }`}
+                        />
+                      </div>
+                      {missingApprovalReason && (
+                        <p className="text-[11px] font-medium text-rose-700">
+                          Direct Save Attendance is disabled on locked dates. Enter
+                          a reason above and click &ldquo;Request Extra Lecture
+                          Approval&rdquo;.
+                        </p>
+                      )}
+                    </>
                   )}
                 </div>
-                {missingExtraOverride && (
-                  <p className="text-[11px] font-medium text-rose-700">
-                    {isCalendarLocked && !isExtraLecture
-                      ? 'Save Attendance is locked by Academic Calendar / Timetable rules. Check "Mark as Extra Lecture" and enter an override reason.'
-                      : 'Override reason is required before saving an Extra Lecture.'}
-                  </p>
-                )}
-              </div>
+              ) : (
+                !isCalendarLocked && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={isExtraLecture}
+                        onChange={(e) => setIsExtraLecture(e.target.checked)}
+                      />
+                      Mark as Extra Lecture
+                    </label>
+                    {isExtraLecture && (
+                      <input
+                        type="text"
+                        value={extraReason}
+                        onChange={(e) => setExtraReason(e.target.value)}
+                        placeholder="Reason required (e.g. Compensatory class)"
+                        className="min-w-[260px] flex-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-xs"
+                      />
+                    )}
+                  </div>
+                )
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                 <div className="flex flex-wrap items-center gap-2">
@@ -673,7 +891,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                             <td className="px-3 py-2">
                               <div
                                 className={`inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 transition ${
-                                  missingExtraOverride ? 'opacity-50' : ''
+                                  disableStatusToggles ? 'opacity-50' : ''
                                 }`}
                               >
                                 {(
@@ -690,7 +908,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                                     <button
                                       key={opt}
                                       type="button"
-                                      disabled={busy || missingExtraOverride}
+                                      disabled={disableStatusToggles}
                                       onClick={() =>
                                         setDraftStatuses((prev) => ({
                                           ...prev,
@@ -1210,6 +1428,198 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                     </span>
                     <span className="font-mono text-[10.5px] text-slate-500">
                       P:{log.presentCount} OD:{log.odCount} A:{log.absentCount}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: EXTRA LECTURE APPROVALS (FACULTY -> HOD -> HOI) */}
+      {!loading && tab === 'approvals' && (
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div>
+              <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                <ShieldCheck className="h-4 w-4 text-orange-600" />
+                Extra Lecture Approval Queue
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Two-step approval workflow: Faculty → HOD (Department) → HOI
+                (Institute).
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={approvalStatusFilter}
+                onChange={(e) =>
+                  setApprovalStatusFilter(
+                    e.target.value as ExtraLectureApprovalStatus | '',
+                  )
+                }
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value="">All Statuses</option>
+                <option value="PENDING_HOD">Pending HOD</option>
+                <option value="PENDING_HOI">Pending HOI</option>
+                <option value="APPROVED">Approved</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadExtraRequests()}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          {extraRequests.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-500">
+              No extra lecture approval requests found for your scope.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {extraRequests.map((req) => {
+                const badgeCls =
+                  req.status === 'APPROVED'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : req.status === 'REJECTED'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : req.status === 'PENDING_HOI'
+                        ? 'bg-sky-50 text-sky-700 border-sky-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200';
+                const canReview = req.canApproveAsHod || req.canApproveAsHoi;
+
+                return (
+                  <div
+                    key={req.id}
+                    className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/40 p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-bold text-slate-500">
+                            #{req.id}
+                          </span>
+                          <span className="font-mono text-[11px] font-bold text-slate-800">
+                            {req.subjectCode}
+                          </span>
+                          <span className="font-semibold text-slate-900">
+                            {req.subjectName}
+                          </span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {req.batchCode}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}
+                          >
+                            {req.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          Faculty: <strong>{req.facultyName}</strong> · Date:{' '}
+                          <span className="font-mono font-semibold">
+                            {req.attendanceDate}
+                          </span>{' '}
+                          ({req.sessionSlot})
+                          {req.departmentName ? ` · ${req.departmentName}` : ''}
+                          {req.instituteName ? ` · ${req.instituteName}` : ''}
+                        </p>
+                        <p className="text-xs text-slate-800">
+                          <strong>Reason:</strong> {req.reason}
+                          {req.hasAttendanceDraft
+                            ? ` (${req.draftStudentsCount} student marks attached)`
+                            : ''}
+                        </p>
+                        {(req.hodReviewerName ||
+                          req.hoiReviewerName ||
+                          req.rejectionReason) && (
+                          <p className="text-[11px] text-slate-500">
+                            {req.hodReviewerName
+                              ? `HOD (${req.hodReviewerName})${req.hodRemarks ? `: "${req.hodRemarks}"` : ' approved'}`
+                              : ''}
+                            {req.hoiReviewerName
+                              ? ` · HOI (${req.hoiReviewerName})${req.hoiRemarks ? `: "${req.hoiRemarks}"` : ' approved'}`
+                              : ''}
+                            {req.rejectionReason
+                              ? ` · Rejected (${req.rejectedByName ?? 'Reviewer'}): "${req.rejectionReason}"`
+                              : ''}
+                          </p>
+                        )}
+                      </div>
+
+                      {canReview && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={reviewRemarks[req.id] ?? ''}
+                            onChange={(e) =>
+                              setReviewRemarks((prev) => ({
+                                ...prev,
+                                [req.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Remarks (optional)"
+                            className="w-44 rounded border border-slate-200 bg-white px-2 py-1 text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleReviewExtraRequest(req.id, 'APPROVE')
+                            }
+                            className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {req.canApproveAsHod
+                              ? 'Approve → HOI'
+                              : 'Approve & Post Attendance'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleReviewExtraRequest(req.id, 'REJECT')
+                            }
+                            className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {auditLogs.length > 0 && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5">
+              <h3 className="mb-1.5 text-[11px] font-bold tracking-wide text-slate-700 uppercase">
+                Approval & Attendance Audit Logs
+              </h3>
+              <div className="space-y-1 text-[11px] text-slate-600">
+                {auditLogs.slice(0, 10).map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-100 bg-white px-2.5 py-1"
+                  >
+                    <span>
+                      <strong className="font-mono text-slate-800">
+                        {log.subjectCode}
+                      </strong>{' '}
+                      · {log.attendanceDate} ·{' '}
+                      <span className="font-semibold">{log.action}</span> by{' '}
+                      {log.actorName}
+                      {log.extraReason ? ` — "${log.extraReason}"` : ''}
+                    </span>
+                    <span className="font-mono text-[10.5px] text-slate-400">
+                      {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>
                 ))}

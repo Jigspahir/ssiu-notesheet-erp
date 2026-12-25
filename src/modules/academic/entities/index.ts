@@ -6,6 +6,7 @@ import { AcademicTimetable } from './academic-timetable.entity';
 import { AttendanceAuditLog } from './attendance-audit-log.entity';
 import { AttendanceRecord } from './attendance-record.entity';
 import { BosSyllabusVersion } from './bos-syllabus-version.entity';
+import { ExtraLectureRequest } from './extra-lecture-request.entity';
 import { FacultyWorkloadRule } from './faculty-workload-rule.entity';
 import { StudentEnrollment } from './student-enrollment.entity';
 
@@ -18,6 +19,7 @@ export {
   AttendanceAuditLog,
   AttendanceRecord,
   BosSyllabusVersion,
+  ExtraLectureRequest,
   FacultyWorkloadRule,
   StudentEnrollment,
 };
@@ -33,4 +35,5 @@ export const ACADEMIC_ENTITIES = [
   BosSyllabusVersion,
   FacultyWorkloadRule,
   AttendanceAuditLog,
+  ExtraLectureRequest,
 ] as const;

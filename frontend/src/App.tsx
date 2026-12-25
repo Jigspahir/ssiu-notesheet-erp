@@ -136,7 +136,11 @@ function FacultyOnlyRoute({ children }: { children: ReactNode }) {
   if (user?.role === 'STUDENT') {
     return <Navigate to="/student/dashboard" replace />;
   }
-  if (user?.role !== 'FACULTY' && user?.role !== 'HOD') {
+  if (
+    user?.role !== 'FACULTY' &&
+    user?.role !== 'HOD' &&
+    user?.role !== 'HOI'
+  ) {
     return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
@@ -286,6 +290,14 @@ export function App() {
               element={
                 <FacultyOnlyRoute>
                   <FacultyAcademicPage tab="report" />
+                </FacultyOnlyRoute>
+              }
+            />
+            <Route
+              path="faculty/academic/approvals"
+              element={
+                <FacultyOnlyRoute>
+                  <FacultyAcademicPage tab="approvals" />
                 </FacultyOnlyRoute>
               }
             />

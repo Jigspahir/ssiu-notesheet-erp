@@ -57,3 +57,10 @@ export enum BosSyllabusStatus {
   APPROVED = 'APPROVED',
   ARCHIVED = 'ARCHIVED',
 }
+
+export enum ExtraLectureApprovalStatus {
+  PENDING_HOD = 'PENDING_HOD',
+  PENDING_HOI = 'PENDING_HOI',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}

@@ -18,6 +18,11 @@ export type AcademicSessionType = 'LECTURE' | 'LAB' | 'TUTORIAL';
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'OD';
 export type AcademicMaterialType = 'NOTE' | 'ASSIGNMENT';
 export type TimetableStatus = 'DRAFT' | 'PUBLISHED';
+export type ExtraLectureApprovalStatus =
+  | 'PENDING_HOD'
+  | 'PENDING_HOI'
+  | 'APPROVED'
+  | 'REJECTED';
 export type AcademicCalendarEventType =
   | 'HOLIDAY'
   | 'EXAM'
@@ -262,6 +267,16 @@ export interface FacultyAttendanceSheetResponse {
   alreadyMarked: boolean;
   existingExtraLecture?: boolean;
   existingExtraReason?: string | null;
+  activeExtraRequest?: {
+    id: number;
+    status: ExtraLectureApprovalStatus;
+    reason: string;
+    hodRemarks: string | null;
+    hoiRemarks: string | null;
+    rejectionReason: string | null;
+    hodReviewerName: string | null;
+    hoiReviewerName: string | null;
+  } | null;
   matchedSlot?: {
     id: number;
     dayOfWeek: AcademicDayOfWeek;
@@ -750,6 +765,81 @@ export function markFacultyAttendance(payload: {
     method: 'POST',
     body: payload,
   });
+}
+
+export interface ExtraLectureRequestItem {
+  id: number;
+  universityId: number;
+  instituteId: number | null;
+  instituteName: string | null;
+  departmentId: number | null;
+  departmentName: string | null;
+  batchId: number;
+  batchCode: string;
+  batchName: string;
+  subjectId: number;
+  subjectCode: string;
+  subjectName: string;
+  facultyUserId: number;
+  facultyName: string;
+  facultyEmail: string;
+  attendanceDate: string;
+  sessionSlot: string;
+  lockType: string;
+  reason: string;
+  status: ExtraLectureApprovalStatus;
+  hasAttendanceDraft: boolean;
+  draftStudentsCount: number;
+  hodUserId: number | null;
+  hodReviewerName: string | null;
+  hodRemarks: string | null;
+  hodReviewedAt: string | null;
+  hoiUserId: number | null;
+  hoiReviewerName: string | null;
+  hoiRemarks: string | null;
+  hoiReviewedAt: string | null;
+  rejectedByName: string | null;
+  rejectionReason: string | null;
+  rejectedAt: string | null;
+  canApproveAsHod: boolean;
+  canApproveAsHoi: boolean;
+  createdAt: string;
+}
+
+export function listExtraLectureRequests(
+  status?: ExtraLectureApprovalStatus,
+): Promise<ExtraLectureRequestItem[]> {
+  return apiRequest<ExtraLectureRequestItem[]>(
+    '/faculty/academic/extra-lecture-requests',
+    { query: status ? { status } : undefined },
+  );
+}
+
+export function submitExtraLectureRequest(payload: {
+  subjectId: number;
+  attendanceDate: string;
+  sessionSlot?: string;
+  reason: string;
+  records?: Array<{
+    studentUserId: number;
+    status: AttendanceStatus;
+    remarks?: string | null;
+  }>;
+}): Promise<ExtraLectureRequestItem> {
+  return apiRequest<ExtraLectureRequestItem>(
+    '/faculty/academic/extra-lecture-requests',
+    { method: 'POST', body: payload },
+  );
+}
+
+export function reviewExtraLectureRequest(
+  id: number,
+  payload: { action: 'APPROVE' | 'REJECT'; remarks?: string | null },
+): Promise<ExtraLectureRequestItem> {
+  return apiRequest<ExtraLectureRequestItem>(
+    `/faculty/academic/extra-lecture-requests/${id}/review`,
+    { method: 'PATCH', body: payload },
+  );
 }
 
 export function listFacultyAttendanceAuditLogs(
