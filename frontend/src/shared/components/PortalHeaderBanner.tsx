@@ -159,7 +159,7 @@ export function PortalHeaderBanner({
       </div>
 
       {actions && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+        <div className="flex w-full shrink-0 flex-col gap-2 md:w-auto md:flex-row md:flex-wrap lg:flex-nowrap [&>*]:w-full [&>*]:justify-center md:[&>*]:w-auto">
           {actions}
         </div>
       )}

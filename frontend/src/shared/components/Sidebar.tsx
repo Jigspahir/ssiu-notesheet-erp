@@ -76,6 +76,10 @@ export function Sidebar({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && mobileOpen) {
+        onCloseMobile();
+        return;
+      }
       if (
         e.key === '/' &&
         !collapsed &&
@@ -89,7 +93,7 @@ export function Sidebar({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [collapsed]);
+  }, [collapsed, mobileOpen, onCloseMobile]);
 
   const filteredSections = useMemo(() => {
     const q = menuQuery.trim().toLowerCase();
