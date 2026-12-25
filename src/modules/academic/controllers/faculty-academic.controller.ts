@@ -94,6 +94,20 @@ export class FacultyAcademicController {
     );
   }
 
+  @Get('override-requests')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD, RoleCode.HOI)
+  listOverrideRequests(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('status') status?: ExtraLectureApprovalStatus,
+  ) {
+    return this.academicService.listExtraLectureRequests(
+      user,
+      status && Object.values(ExtraLectureApprovalStatus).includes(status)
+        ? status
+        : undefined,
+    );
+  }
+
   @Post('extra-lecture-requests')
   @Roles(RoleCode.FACULTY, RoleCode.HOD)
   submitExtraLectureRequest(
@@ -103,9 +117,28 @@ export class FacultyAcademicController {
     return this.academicService.submitExtraLectureRequest(user, dto);
   }
 
+  @Post('override-requests')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
+  submitOverrideRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateExtraLectureRequestDto,
+  ) {
+    return this.academicService.submitExtraLectureRequest(user, dto);
+  }
+
   @Patch('extra-lecture-requests/:id/review')
   @Roles(RoleCode.HOD, RoleCode.HOI)
   reviewExtraLectureRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReviewExtraLectureRequestDto,
+  ) {
+    return this.academicService.reviewExtraLectureRequest(user, id, dto);
+  }
+
+  @Patch('override-requests/:id/review')
+  @Roles(RoleCode.HOD, RoleCode.HOI)
+  reviewOverrideRequest(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ReviewExtraLectureRequestDto,

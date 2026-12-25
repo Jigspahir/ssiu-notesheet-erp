@@ -6,20 +6,20 @@ import { Department, University, User } from '../../core/entities';
 import { AcademicBatch } from './academic-batch.entity';
 import { AcademicSubject } from './academic-subject.entity';
 
-@Entity({ name: TABLE_NAMES.EXTRA_LECTURE_REQUESTS })
-@Index('IDX_ext_lec_univ_status_dept', [
+@Entity({ name: TABLE_NAMES.ATTENDANCE_OVERRIDE_REQUESTS })
+@Index('IDX_att_ovr_univ_status_dept', [
   'universityId',
   'status',
   'departmentId',
   'isDeleted',
 ])
-@Index('IDX_ext_lec_univ_status_inst', [
+@Index('IDX_att_ovr_univ_status_inst', [
   'universityId',
   'status',
   'instituteId',
   'isDeleted',
 ])
-@Index('IDX_ext_lec_univ_subj_date', [
+@Index('IDX_att_ovr_univ_subj_date', [
   'universityId',
   'subjectId',
   'attendanceDate',
@@ -85,11 +85,15 @@ export class ExtraLectureRequest extends BaseTenantEntity {
   @Column({ name: 'lock_type', type: 'varchar', length: 40, default: 'CALENDAR_LOCK' })
   lockType: string;
 
-  @Column({ type: 'varchar', length: 500 })
+  @Column({ name: 'override_reason', type: 'varchar', length: 500 })
   reason: string;
 
-  @Column({ name: 'attendance_payload_json', type: 'text', nullable: true })
-  attendancePayloadJson: string | null;
+  @Column({ name: 'attendance_payload', type: 'json', nullable: true })
+  attendancePayload: Array<{
+    studentUserId: number;
+    status: string;
+    remarks?: string | null;
+  }> | null;
 
   @Column({
     type: 'varchar',

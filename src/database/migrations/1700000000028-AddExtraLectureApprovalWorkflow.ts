@@ -13,7 +13,7 @@ export class AddExtraLectureApprovalWorkflow1700000000028
 
   public async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
-      `DROP TABLE IF EXISTS \`${TABLE_NAMES.EXTRA_LECTURE_REQUESTS}\``,
+      `DROP TABLE IF EXISTS \`${TABLE_NAMES.ATTENDANCE_OVERRIDE_REQUESTS}\``,
     );
   }
 }

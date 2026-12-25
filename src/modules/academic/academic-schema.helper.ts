@@ -243,7 +243,7 @@ export const ACADEMIC_GOVERNANCE_DDL: readonly string[] = [
     CONSTRAINT \`FK_att_audit_actor\` FOREIGN KEY (\`actor_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE RESTRICT
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
-  `CREATE TABLE IF NOT EXISTS \`${TABLE_NAMES.EXTRA_LECTURE_REQUESTS}\` (
+  `CREATE TABLE IF NOT EXISTS \`${TABLE_NAMES.ATTENDANCE_OVERRIDE_REQUESTS}\` (
     \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
     \`created_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     \`updated_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -257,8 +257,8 @@ export const ACADEMIC_GOVERNANCE_DDL: readonly string[] = [
     \`attendance_date\` DATE NOT NULL,
     \`session_slot\` VARCHAR(40) NOT NULL DEFAULT 'LECTURE',
     \`lock_type\` VARCHAR(40) NOT NULL DEFAULT 'CALENDAR_LOCK',
-    \`reason\` VARCHAR(500) NOT NULL,
-    \`attendance_payload_json\` TEXT NULL,
+    \`override_reason\` VARCHAR(500) NOT NULL,
+    \`attendance_payload\` JSON NULL,
     \`status\` VARCHAR(20) NOT NULL DEFAULT 'PENDING_HOD',
     \`hod_user_id\` INT UNSIGNED NULL,
     \`hod_remarks\` VARCHAR(255) NULL,
@@ -271,18 +271,18 @@ export const ACADEMIC_GOVERNANCE_DDL: readonly string[] = [
     \`rejected_at\` DATETIME(6) NULL,
     \`is_deleted\` TINYINT(1) NOT NULL DEFAULT 0,
     PRIMARY KEY (\`id\`),
-    KEY \`IDX_ext_lec_univ_status_dept\` (\`university_id\`, \`status\`, \`department_id\`, \`is_deleted\`),
-    KEY \`IDX_ext_lec_univ_status_inst\` (\`university_id\`, \`status\`, \`institute_id\`, \`is_deleted\`),
-    KEY \`IDX_ext_lec_univ_subj_date\` (\`university_id\`, \`subject_id\`, \`attendance_date\`, \`session_slot\`, \`is_deleted\`),
-    CONSTRAINT \`FK_ext_lec_university\` FOREIGN KEY (\`university_id\`) REFERENCES \`${TABLE_NAMES.UNIVERSITIES}\` (\`id\`) ON DELETE CASCADE,
-    CONSTRAINT \`FK_ext_lec_institute\` FOREIGN KEY (\`institute_id\`) REFERENCES \`${TABLE_NAMES.DEPARTMENTS}\` (\`id\`) ON DELETE SET NULL,
-    CONSTRAINT \`FK_ext_lec_department\` FOREIGN KEY (\`department_id\`) REFERENCES \`${TABLE_NAMES.DEPARTMENTS}\` (\`id\`) ON DELETE SET NULL,
-    CONSTRAINT \`FK_ext_lec_batch\` FOREIGN KEY (\`batch_id\`) REFERENCES \`${TABLE_NAMES.ACADEMIC_BATCHES}\` (\`id\`) ON DELETE CASCADE,
-    CONSTRAINT \`FK_ext_lec_subject\` FOREIGN KEY (\`subject_id\`) REFERENCES \`${TABLE_NAMES.ACADEMIC_SUBJECTS}\` (\`id\`) ON DELETE CASCADE,
-    CONSTRAINT \`FK_ext_lec_faculty\` FOREIGN KEY (\`faculty_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE CASCADE,
-    CONSTRAINT \`FK_ext_lec_hod\` FOREIGN KEY (\`hod_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE SET NULL,
-    CONSTRAINT \`FK_ext_lec_hoi\` FOREIGN KEY (\`hoi_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE SET NULL,
-    CONSTRAINT \`FK_ext_lec_rejected\` FOREIGN KEY (\`rejected_by_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE SET NULL
+    KEY \`IDX_att_ovr_univ_status_dept\` (\`university_id\`, \`status\`, \`department_id\`, \`is_deleted\`),
+    KEY \`IDX_att_ovr_univ_status_inst\` (\`university_id\`, \`status\`, \`institute_id\`, \`is_deleted\`),
+    KEY \`IDX_att_ovr_univ_subj_date\` (\`university_id\`, \`subject_id\`, \`attendance_date\`, \`session_slot\`, \`is_deleted\`),
+    CONSTRAINT \`FK_att_ovr_university\` FOREIGN KEY (\`university_id\`) REFERENCES \`${TABLE_NAMES.UNIVERSITIES}\` (\`id\`) ON DELETE CASCADE,
+    CONSTRAINT \`FK_att_ovr_institute\` FOREIGN KEY (\`institute_id\`) REFERENCES \`${TABLE_NAMES.DEPARTMENTS}\` (\`id\`) ON DELETE SET NULL,
+    CONSTRAINT \`FK_att_ovr_department\` FOREIGN KEY (\`department_id\`) REFERENCES \`${TABLE_NAMES.DEPARTMENTS}\` (\`id\`) ON DELETE SET NULL,
+    CONSTRAINT \`FK_att_ovr_batch\` FOREIGN KEY (\`batch_id\`) REFERENCES \`${TABLE_NAMES.ACADEMIC_BATCHES}\` (\`id\`) ON DELETE CASCADE,
+    CONSTRAINT \`FK_att_ovr_subject\` FOREIGN KEY (\`subject_id\`) REFERENCES \`${TABLE_NAMES.ACADEMIC_SUBJECTS}\` (\`id\`) ON DELETE CASCADE,
+    CONSTRAINT \`FK_att_ovr_faculty\` FOREIGN KEY (\`faculty_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE CASCADE,
+    CONSTRAINT \`FK_att_ovr_hod\` FOREIGN KEY (\`hod_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE SET NULL,
+    CONSTRAINT \`FK_att_ovr_hoi\` FOREIGN KEY (\`hoi_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE SET NULL,
+    CONSTRAINT \`FK_att_ovr_rejected\` FOREIGN KEY (\`rejected_by_user_id\`) REFERENCES \`${TABLE_NAMES.USERS}\` (\`id\`) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 

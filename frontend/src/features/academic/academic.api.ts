@@ -760,7 +760,13 @@ export function markFacultyAttendance(payload: {
     status: AttendanceStatus;
     remarks?: string | null;
   }>;
-}): Promise<{ ok: true; savedCount: number }> {
+}): Promise<{
+  ok: true;
+  savedCount?: number;
+  pendingApproval?: boolean;
+  status?: ExtraLectureApprovalStatus;
+  requestId?: number;
+}> {
   return apiRequest('/faculty/academic/attendance', {
     method: 'POST',
     body: payload,

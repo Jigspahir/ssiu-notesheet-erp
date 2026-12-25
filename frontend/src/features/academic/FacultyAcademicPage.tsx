@@ -388,7 +388,13 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
           remarks: draftRemarks[stu.studentUserId]?.trim() || null,
         })),
       });
-      showToast(`Attendance saved for ${res.savedCount} student(s).`);
+      if (res.pendingApproval) {
+        showToast(
+          `Extra Lecture request #${res.requestId ?? ''} submitted (${res.status ?? 'PENDING_HOD'}).`,
+        );
+      } else {
+        showToast(`Attendance saved for ${res.savedCount ?? 0} student(s).`);
+      }
       setReport(null);
       setIsExtraLecture(false);
       setExtraReason('');

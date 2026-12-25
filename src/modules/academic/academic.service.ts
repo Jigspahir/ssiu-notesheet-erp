@@ -2146,6 +2146,22 @@ export class AcademicService implements OnModuleInit {
         order: { id: 'DESC' },
       });
       if (!approvedReq) {
+        if (isExtraLecture && extraReason) {
+          const created = await this.submitExtraLectureRequest(actor, {
+            subjectId: subject.id,
+            attendanceDate: dto.attendanceDate,
+            sessionSlot,
+            reason: extraReason,
+            records: dto.records,
+          });
+          return {
+            ok: true as const,
+            pendingApproval: true,
+            status: ExtraLectureApprovalStatus.PENDING_HOD,
+            requestId: created.id,
+            request: created,
+          };
+        }
         throw new ConflictException(
           ruleCheck.message ||
             'Calendar or timetable lock is active. Direct override saving is disabled — submit an Extra Lecture Approval request (Faculty → HOD → HOI) first.',
@@ -2373,9 +2389,12 @@ export class AcademicService implements OnModuleInit {
       );
 
     let parsedRecordsCount = 0;
-    if (req.attendancePayloadJson) {
+    const rawPayload: unknown = req.attendancePayload;
+    if (Array.isArray(rawPayload)) {
+      parsedRecordsCount = rawPayload.length;
+    } else if (typeof rawPayload === 'string') {
       try {
-        const parsed = JSON.parse(req.attendancePayloadJson) as unknown;
+        const parsed = JSON.parse(rawPayload) as unknown;
         if (Array.isArray(parsed)) parsedRecordsCount = parsed.length;
       } catch {
         parsedRecordsCount = 0;
@@ -2501,8 +2520,8 @@ export class AcademicService implements OnModuleInit {
           sessionSlot,
           lockType,
           reason,
-          attendancePayloadJson:
-            filteredRecords.length > 0 ? JSON.stringify(filteredRecords) : null,
+          attendancePayload:
+            filteredRecords.length > 0 ? filteredRecords : null,
           status: ExtraLectureApprovalStatus.PENDING_HOD,
           isDeleted: false,
         }),
@@ -2825,19 +2844,24 @@ export class AcademicService implements OnModuleInit {
         }),
       );
 
-      if (req.attendancePayloadJson) {
+      if (req.attendancePayload) {
         let draftItems: Array<{
           studentUserId: number;
           status: AttendanceStatus;
           remarks?: string | null;
         }> = [];
-        try {
-          const parsed = JSON.parse(req.attendancePayloadJson) as unknown;
-          if (Array.isArray(parsed)) {
-            draftItems = parsed as typeof draftItems;
+        const rawPayload: unknown = req.attendancePayload;
+        if (Array.isArray(rawPayload)) {
+          draftItems = rawPayload as typeof draftItems;
+        } else if (typeof rawPayload === 'string') {
+          try {
+            const parsed = JSON.parse(rawPayload) as unknown;
+            if (Array.isArray(parsed)) {
+              draftItems = parsed as typeof draftItems;
+            }
+          } catch {
+            draftItems = [];
           }
-        } catch {
-          draftItems = [];
         }
 
         if (draftItems.length > 0) {
