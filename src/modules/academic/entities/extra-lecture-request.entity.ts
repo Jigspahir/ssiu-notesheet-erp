@@ -63,83 +63,71 @@ export class ExtraLectureRequest extends BaseTenantEntity {
   @JoinColumn({ name: 'subject_id' })
   subject: AcademicSubject;
 
+  @Column({ name: 'timetable_id', type: 'int', unsigned: true, nullable: true })
+  timetableId: number | null;
+
   @Index()
-  @Column({ name: 'faculty_user_id', type: 'int', unsigned: true })
+  @Column({ name: 'requested_by', type: 'int', unsigned: true })
   facultyUserId: number;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'faculty_user_id' })
+  @JoinColumn({ name: 'requested_by' })
   facultyUser: User;
 
-  @Column({ name: 'attendance_date', type: 'date' })
+  @Column({ name: 'lecture_date', type: 'date' })
   attendanceDate: string;
 
   @Column({
-    name: 'session_slot',
+    name: 'session_type',
     type: 'varchar',
-    length: 40,
+    length: 30,
     default: 'LECTURE',
   })
   sessionSlot: string;
 
-  @Column({ name: 'lock_type', type: 'varchar', length: 40, default: 'CALENDAR_LOCK' })
-  lockType: string;
-
-  @Column({ name: 'override_reason', type: 'varchar', length: 500 })
+  @Column({ name: 'override_reason', type: 'text' })
   reason: string;
 
-  @Column({ name: 'attendance_payload', type: 'json', nullable: true })
+  @Column({ name: 'attendance_payload', type: 'json' })
   attendancePayload: Array<{
     studentUserId: number;
     status: string;
     remarks?: string | null;
-  }> | null;
+  }>;
 
   @Column({
+    name: 'approval_status',
     type: 'varchar',
-    length: 20,
+    length: 25,
     default: ExtraLectureApprovalStatus.PENDING_HOD,
   })
   status: ExtraLectureApprovalStatus;
 
-  @Column({ name: 'hod_user_id', type: 'int', unsigned: true, nullable: true })
+  @Column({ name: 'hod_action_by', type: 'int', unsigned: true, nullable: true })
   hodUserId: number | null;
 
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'hod_user_id' })
+  @JoinColumn({ name: 'hod_action_by' })
   hodUser: User | null;
 
   @Column({ name: 'hod_remarks', type: 'varchar', length: 255, nullable: true })
   hodRemarks: string | null;
 
-  @Column({ name: 'hod_reviewed_at', type: 'datetime', precision: 6, nullable: true })
+  @Column({ name: 'hod_action_at', type: 'datetime', precision: 6, nullable: true })
   hodReviewedAt: Date | null;
 
-  @Column({ name: 'hoi_user_id', type: 'int', unsigned: true, nullable: true })
+  @Column({ name: 'hoi_action_by', type: 'int', unsigned: true, nullable: true })
   hoiUserId: number | null;
 
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'hoi_user_id' })
+  @JoinColumn({ name: 'hoi_action_by' })
   hoiUser: User | null;
 
   @Column({ name: 'hoi_remarks', type: 'varchar', length: 255, nullable: true })
   hoiRemarks: string | null;
 
-  @Column({ name: 'hoi_reviewed_at', type: 'datetime', precision: 6, nullable: true })
+  @Column({ name: 'hoi_action_at', type: 'datetime', precision: 6, nullable: true })
   hoiReviewedAt: Date | null;
-
-  @Column({ name: 'rejected_by_user_id', type: 'int', unsigned: true, nullable: true })
-  rejectedByUserId: number | null;
-
-  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'rejected_by_user_id' })
-  rejectedByUser: User | null;
-
-  @Column({ name: 'rejection_reason', type: 'varchar', length: 255, nullable: true })
-  rejectionReason: string | null;
-
-  @Column({ name: 'rejected_at', type: 'datetime', precision: 6, nullable: true })
-  rejectedAt: Date | null;
 
   @Column({ name: 'is_deleted', type: 'boolean', default: false })
   isDeleted: boolean;
