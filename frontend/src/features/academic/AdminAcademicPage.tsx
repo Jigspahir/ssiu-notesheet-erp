@@ -1756,6 +1756,9 @@ export function AdminAcademicPage({ tab }: AdminAcademicPageProps) {
                 <option value="WORKING_SATURDAY">
                   WORKING_SATURDAY (Allows Attendance)
                 </option>
+                <option value="SUNDAY_WORKING">
+                  SUNDAY_WORKING (Allows Sunday Override)
+                </option>
                 <option value="EVENT">EVENT</option>
               </select>
             </div>

@@ -1790,6 +1790,10 @@ export class AcademicService implements OnModuleInit {
     sessionSlot: string,
   ): Promise<{
     weekday: AcademicDayOfWeek | 'SUNDAY';
+    dayOfWeek: number;
+    isSunday: boolean;
+    allowSundayOverride: boolean;
+    allow_sunday_override: boolean;
     blocksAttendance: boolean;
     blockingEvent: {
       title: string;
@@ -1810,6 +1814,17 @@ export class AcademicService implements OnModuleInit {
     message: string | null;
   }> {
     const weekday = this.getWeekdayFromDate(attendanceDate);
+    const isSunday = weekday === 'SUNDAY';
+    const dayOfWeekMap: Record<AcademicDayOfWeek | 'SUNDAY', number> = {
+      SUNDAY: 0,
+      [AcademicDayOfWeek.MONDAY]: 1,
+      [AcademicDayOfWeek.TUESDAY]: 2,
+      [AcademicDayOfWeek.WEDNESDAY]: 3,
+      [AcademicDayOfWeek.THURSDAY]: 4,
+      [AcademicDayOfWeek.FRIDAY]: 5,
+      [AcademicDayOfWeek.SATURDAY]: 6,
+    };
+    const dayOfWeek = dayOfWeekMap[weekday] ?? 0;
     const effectiveDeptId =
       subject.departmentId ?? subject.batch?.departmentId ?? null;
 
@@ -1846,6 +1861,17 @@ export class AcademicService implements OnModuleInit {
         (ev) => ev.eventType === AcademicCalendarEventType.WORKING_SATURDAY,
       );
 
+    const hasSundaySpecialOverride =
+      isSunday &&
+      events.some(
+        (ev) =>
+          !ev.blocksAttendance &&
+          (ev.eventType === AcademicCalendarEventType.SUNDAY_WORKING ||
+            (ev.eventType === AcademicCalendarEventType.EVENT &&
+              /\bsunday\b/i.test(ev.title))),
+      );
+    const allowSundayOverride = isSunday ? hasSundaySpecialOverride : false;
+
     const normalizedSlot = sessionSlot?.trim().toUpperCase() || 'LECTURE';
     const matchingSlotRow =
       weekday === 'SUNDAY'
@@ -1877,7 +1903,7 @@ export class AcademicService implements OnModuleInit {
       (ev) =>
         Boolean(ev.blocksAttendance) &&
         !(
-          hasWorkingSaturdayOverride &&
+          (hasWorkingSaturdayOverride || hasSundaySpecialOverride) &&
           ev.eventType === AcademicCalendarEventType.HOLIDAY
         ),
     );
@@ -1885,6 +1911,10 @@ export class AcademicService implements OnModuleInit {
     if (blocking) {
       return {
         weekday,
+        dayOfWeek,
+        isSunday,
+        allowSundayOverride,
+        allow_sunday_override: allowSundayOverride,
         blocksAttendance: true,
         blockingEvent: {
           title: blocking.title,
@@ -1894,20 +1924,27 @@ export class AcademicService implements OnModuleInit {
         matchedSlot,
         isUnscheduledDay: false,
         requiresExtraLecture: true,
-        message: `Blocked by Academic Calendar (${blocking.eventType}: ${blocking.title}). Check "Mark as Extra Lecture" and provide an override reason to record attendance.`,
+        message: isSunday && !allowSundayOverride
+          ? `Sunday weekly off & Academic Calendar (${blocking.eventType}: ${blocking.title}). Extra lecture approval requests are disabled on Sunday unless an HOI/ADMIN Sunday override is scheduled.`
+          : `Blocked by Academic Calendar (${blocking.eventType}: ${blocking.title}). Request Two-Step Extra Lecture Approval (Faculty → HOD → HOI) to record attendance.`,
       };
     }
 
     if (weekday === 'SUNDAY') {
       return {
         weekday,
+        dayOfWeek: 0,
+        isSunday: true,
+        allowSundayOverride,
+        allow_sunday_override: allowSundayOverride,
         blocksAttendance: false,
         blockingEvent: null,
         matchedSlot: null,
         isUnscheduledDay: true,
         requiresExtraLecture: true,
-        message:
-          'Sunday is not a regular timetable day. Check "Mark as Extra Lecture" with an override reason to mark attendance.',
+        message: allowSundayOverride
+          ? 'Special Sunday schedule override is active. Enter an override reason and request HOD/HOI Extra Lecture Approval.'
+          : 'Sunday is not a regular timetable day. Extra lecture approval requests are disabled unless an explicit HOI/ADMIN special schedule or calendar override is active.',
       };
     }
 
@@ -1918,6 +1955,10 @@ export class AcademicService implements OnModuleInit {
     ) {
       return {
         weekday,
+        dayOfWeek,
+        isSunday: false,
+        allowSundayOverride: false,
+        allow_sunday_override: false,
         blocksAttendance: false,
         blockingEvent: null,
         matchedSlot: null,
@@ -1929,6 +1970,10 @@ export class AcademicService implements OnModuleInit {
 
     return {
       weekday,
+      dayOfWeek,
+      isSunday: false,
+      allowSundayOverride: false,
+      allow_sunday_override: false,
       blocksAttendance: false,
       blockingEvent: null,
       matchedSlot,
@@ -2121,6 +2166,7 @@ export class AcademicService implements OnModuleInit {
             }
           : null,
         matchedSlot: ruleCheck.matchedSlot,
+        allow_sunday_override: ruleCheck.allow_sunday_override,
         validationRule: ruleCheck,
         students: enrollments.map((e) => {
           const rec = existingMap.get(e.studentUserId);
@@ -2172,6 +2218,11 @@ export class AcademicService implements OnModuleInit {
         order: { id: 'DESC' },
       });
       if (!approvedReq) {
+        if (ruleCheck.isSunday && !ruleCheck.allowSundayOverride) {
+          throw new ConflictException(
+            'Extra lecture override requests are disabled on Sunday unless an explicit HOI/ADMIN special schedule or calendar override is active.',
+          );
+        }
         if (isExtraLecture && extraReason) {
           const created = await this.submitExtraLectureRequest(actor, {
             subjectId: subject.id,
@@ -2552,6 +2603,11 @@ export class AcademicService implements OnModuleInit {
       ]);
 
       const enrolledIds = new Set(enrollments.map((e) => e.studentUserId));
+      if (ruleCheck.isSunday && !ruleCheck.allowSundayOverride) {
+        throw new ConflictException(
+          'Extra lecture approval requests are disabled on Sunday unless an explicit HOI/ADMIN special schedule or calendar override is active.',
+        );
+      }
       const filteredRecords = (dto.records ?? []).filter((r) =>
         enrolledIds.has(r.studentUserId),
       );

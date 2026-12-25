@@ -108,6 +108,15 @@ export class FacultyAcademicController {
     );
   }
 
+  @Post('attendance/override-request')
+  @Roles(RoleCode.FACULTY, RoleCode.HOD)
+  submitAttendanceOverrideRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateExtraLectureRequestDto,
+  ) {
+    return this.academicService.submitExtraLectureRequest(user, dto);
+  }
+
   @Post('extra-lecture-requests')
   @Roles(RoleCode.FACULTY, RoleCode.HOD)
   submitExtraLectureRequest(

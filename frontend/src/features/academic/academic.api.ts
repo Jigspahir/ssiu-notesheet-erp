@@ -27,6 +27,7 @@ export type AcademicCalendarEventType =
   | 'HOLIDAY'
   | 'EXAM'
   | 'WORKING_SATURDAY'
+  | 'SUNDAY_WORKING'
   | 'VACATION'
   | 'EVENT';
 export type BosSyllabusStatus = 'DRAFT' | 'APPROVED' | 'ARCHIVED';
@@ -277,6 +278,7 @@ export interface FacultyAttendanceSheetResponse {
     hodReviewerName: string | null;
     hoiReviewerName: string | null;
   } | null;
+  allow_sunday_override?: boolean;
   matchedSlot?: {
     id: number;
     dayOfWeek: AcademicDayOfWeek;
@@ -288,6 +290,10 @@ export interface FacultyAttendanceSheetResponse {
   } | null;
   validationRule?: {
     weekday: string;
+    dayOfWeek?: number;
+    isSunday?: boolean;
+    allowSundayOverride?: boolean;
+    allow_sunday_override?: boolean;
     blocksAttendance?: boolean;
     blockingEvent: {
       title: string;
@@ -833,7 +839,7 @@ export function submitExtraLectureRequest(payload: {
   }>;
 }): Promise<ExtraLectureRequestItem> {
   return apiRequest<ExtraLectureRequestItem>(
-    '/faculty/academic/extra-lecture-requests',
+    '/faculty/academic/attendance/override-request',
     { method: 'POST', body: payload },
   );
 }

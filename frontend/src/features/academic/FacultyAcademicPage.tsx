@@ -95,6 +95,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
   const [draftRemarks, setDraftRemarks] = useState<Record<number, string>>({});
   const [isExtraLecture, setIsExtraLecture] = useState(false);
   const [extraReason, setExtraReason] = useState('');
+  const [showSundayOverrideForm, setShowSundayOverrideForm] = useState(false);
 
   // Report & audit logs
   const [auditLogs, setAuditLogs] = useState<AttendanceAuditLogItem[]>([]);
@@ -210,6 +211,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
       setDraftRemarks(nextRemarks);
       setIsExtraLecture(Boolean(data.existingExtraLecture));
       setExtraReason(data.existingExtraReason ?? '');
+      setShowSundayOverrideForm(false);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to load attendance sheet',
@@ -290,6 +292,22 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
   }, [sheet, draftStatuses]);
 
   const activeExtraRequest = sheet?.activeExtraRequest ?? null;
+  const isSundayDate = useMemo(() => {
+    if (sheet?.validationRule?.isSunday !== undefined) {
+      return Boolean(sheet.validationRule.isSunday);
+    }
+    if (sheet?.validationRule?.dayOfWeek !== undefined) {
+      return sheet.validationRule.dayOfWeek === 0;
+    }
+    const parsed = new Date(`${attendanceDate}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.getUTCDay() === 0;
+  }, [sheet, attendanceDate]);
+  const allowSundayOverride = Boolean(
+    sheet?.allow_sunday_override ??
+      sheet?.validationRule?.allow_sunday_override ??
+      sheet?.validationRule?.allowSundayOverride,
+  );
+  const isSundayOverrideDisallowed = isSundayDate && !allowSundayOverride;
   const isCalendarLocked = Boolean(
     sheet?.validationRule?.blocksAttendance ||
       sheet?.validationRule?.requiresExtraLecture,
@@ -301,6 +319,7 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
 
   const requiresApprovalSubmission = isCalendarLocked && !isOverrideApproved;
   const missingApprovalReason =
+    !isSundayOverrideDisallowed &&
     (requiresApprovalSubmission || isExtraLecture) &&
     extraReason.trim().length === 0;
   const disableStatusToggles = busy || hasPendingApproval;
@@ -667,7 +686,15 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                   <button
                     type="button"
                     disabled={
-                      busy || hasPendingApproval || extraReason.trim().length === 0
+                      busy ||
+                      hasPendingApproval ||
+                      isSundayOverrideDisallowed ||
+                      extraReason.trim().length === 0
+                    }
+                    title={
+                      isSundayOverrideDisallowed
+                        ? 'Disabled on Sunday unless an explicit HOI/ADMIN special schedule or calendar override is active'
+                        : undefined
                     }
                     onClick={() => void handleRequestExtraLecture()}
                     className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -764,19 +791,55 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                         View Approval Queue
                       </Link>
                     </div>
+                  ) : isSundayDate && !allowSundayOverride ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                      <span>
+                        <strong className="text-slate-800">
+                          Sunday Weekly Off:
+                        </strong>{' '}
+                        Two-Step Extra Lecture Approval reason input is hidden
+                        and requests are disabled unless an explicit HOI/ADMIN
+                        special Sunday override is active.
+                      </span>
+                    </div>
+                  ) : isSundayDate && allowSundayOverride && !showSundayOverrideForm ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-800">
+                        Two-Step Extra Lecture Approval (Special Sunday Override
+                        Active)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowSundayOverrideForm(true)}
+                        className="rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-orange-700 hover:bg-orange-50"
+                      >
+                        Add Override Reason
+                      </button>
+                    </div>
                   ) : (
                     <>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-800">
-                          Two-Step Extra Lecture Approval (Faculty → HOD → HOI):
-                        </span>
-                        {activeExtraRequest?.status === 'REJECTED' && (
-                          <span className="text-[11px] font-medium text-rose-700">
-                            Previous request rejected
-                            {activeExtraRequest.rejectionReason
-                              ? `: "${activeExtraRequest.rejectionReason}"`
-                              : ''}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-800">
+                            Two-Step Extra Lecture Approval (Faculty → HOD → HOI):
                           </span>
+                          {activeExtraRequest?.status === 'REJECTED' && (
+                            <span className="text-[11px] font-medium text-rose-700">
+                              Previous request rejected
+                              {activeExtraRequest.rejectionReason
+                                ? `: "${activeExtraRequest.rejectionReason}"`
+                                : ''}
+                            </span>
+                          )}
+                        </div>
+                        {isSundayDate && allowSundayOverride && (
+                          <button
+                            type="button"
+                            onClick={() => setShowSundayOverrideForm(false)}
+                            className="text-[11px] font-medium text-slate-500 hover:text-slate-700"
+                          >
+                            Collapse
+                          </button>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">

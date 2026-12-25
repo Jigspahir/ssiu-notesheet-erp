@@ -48,6 +48,7 @@ export enum AcademicCalendarEventType {
   HOLIDAY = 'HOLIDAY',
   EXAM = 'EXAM',
   WORKING_SATURDAY = 'WORKING_SATURDAY',
+  SUNDAY_WORKING = 'SUNDAY_WORKING',
   VACATION = 'VACATION',
   EVENT = 'EVENT',
 }
