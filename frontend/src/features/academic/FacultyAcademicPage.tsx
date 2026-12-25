@@ -769,7 +769,8 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                 </div>
               )}
 
-              {requiresApprovalSubmission ? (
+              {requiresApprovalSubmission &&
+              (hasPendingApproval || !isSundayDate || allowSundayOverride) ? (
                 <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs">
                   {hasPendingApproval ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -793,17 +794,6 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
                       >
                         View Approval Queue
                       </Link>
-                    </div>
-                  ) : isSundayDate && !allowSundayOverride ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                      <span>
-                        <strong className="text-slate-800">
-                          Sunday Weekly Off:
-                        </strong>{' '}
-                        Two-Step Extra Lecture Approval reason input is hidden
-                        and requests are disabled unless an explicit HOI/ADMIN
-                        special Sunday override is active.
-                      </span>
                     </div>
                   ) : isSundayDate && allowSundayOverride && !showSundayOverrideForm ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
