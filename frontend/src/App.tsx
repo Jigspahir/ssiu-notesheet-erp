@@ -26,6 +26,11 @@ import {
   NotesheetVerifyPage,
 } from './features/notesheets';
 import { StudentDashboardPage, StudentProfilePage } from './features/student';
+import {
+  AdminAcademicPage,
+  FacultyAcademicPage,
+  StudentAcademicPage,
+} from './features/academic';
 import { AppLayout } from './shared/components';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -126,6 +131,17 @@ function AdminOnlyRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function FacultyOnlyRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role === 'STUDENT') {
+    return <Navigate to="/student/dashboard" replace />;
+  }
+  if (user?.role !== 'FACULTY' && user?.role !== 'HOD') {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <>{children}</>;
+}
+
 function SuperAdminOnlyRoute({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   if (user?.role === 'STUDENT') {
@@ -207,6 +223,70 @@ export function App() {
                 <StudentOnlyRoute>
                   <StudentProfilePage />
                 </StudentOnlyRoute>
+              }
+            />
+            <Route
+              path="student/academic"
+              element={<Navigate to="/student/academic/subjects" replace />}
+            />
+            <Route
+              path="student/academic/subjects"
+              element={
+                <StudentOnlyRoute>
+                  <StudentAcademicPage tab="subjects" />
+                </StudentOnlyRoute>
+              }
+            />
+            <Route
+              path="student/academic/timetable"
+              element={
+                <StudentOnlyRoute>
+                  <StudentAcademicPage tab="timetable" />
+                </StudentOnlyRoute>
+              }
+            />
+            <Route
+              path="student/academic/attendance"
+              element={
+                <StudentOnlyRoute>
+                  <StudentAcademicPage tab="attendance" />
+                </StudentOnlyRoute>
+              }
+            />
+            <Route
+              path="student/academic/materials"
+              element={
+                <StudentOnlyRoute>
+                  <StudentAcademicPage tab="materials" />
+                </StudentOnlyRoute>
+              }
+            />
+            <Route
+              path="faculty/academic"
+              element={<Navigate to="/faculty/academic/attendance" replace />}
+            />
+            <Route
+              path="faculty/academic/attendance"
+              element={
+                <FacultyOnlyRoute>
+                  <FacultyAcademicPage tab="attendance" />
+                </FacultyOnlyRoute>
+              }
+            />
+            <Route
+              path="faculty/academic/materials"
+              element={
+                <FacultyOnlyRoute>
+                  <FacultyAcademicPage tab="materials" />
+                </FacultyOnlyRoute>
+              }
+            />
+            <Route
+              path="faculty/academic/report"
+              element={
+                <FacultyOnlyRoute>
+                  <FacultyAcademicPage tab="report" />
+                </FacultyOnlyRoute>
               }
             />
             <Route
@@ -302,6 +382,58 @@ export function App() {
               element={
                 <AdminOnlyRoute>
                   <AdminTicketsPage />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/academic"
+              element={<Navigate to="/admin/academic/batches" replace />}
+            />
+            <Route
+              path="admin/academic/batches"
+              element={
+                <AdminOnlyRoute>
+                  <AdminAcademicPage tab="batches" />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/academic/subjects"
+              element={
+                <AdminOnlyRoute>
+                  <AdminAcademicPage tab="subjects" />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/academic/enrollments"
+              element={
+                <AdminOnlyRoute>
+                  <AdminAcademicPage tab="enrollments" />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/academic/timetable"
+              element={
+                <AdminOnlyRoute>
+                  <AdminAcademicPage tab="timetable" />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/academic/calendar"
+              element={
+                <AdminOnlyRoute>
+                  <AdminAcademicPage tab="calendar" />
+                </AdminOnlyRoute>
+              }
+            />
+            <Route
+              path="admin/academic/governance"
+              element={
+                <AdminOnlyRoute>
+                  <AdminAcademicPage tab="governance" />
                 </AdminOnlyRoute>
               }
             />

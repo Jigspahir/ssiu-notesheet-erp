@@ -17,6 +17,7 @@ import { NotesheetsModule } from './modules/notesheets/notesheets.module';
 import { NotificationsModule } from './modules/notifications';
 import { StudentModule } from './modules/student';
 import { TenantsModule } from './modules/tenants';
+import { AcademicModule } from './modules/academic';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -34,6 +35,7 @@ import { HealthController } from './health.controller';
     StudentModule,
     NotesheetsModule,
     AdminModule,
+    AcademicModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -19,6 +19,16 @@ export const TABLE_NAMES = {
   NOTIFICATIONS: 'notifications',
   SAAS_INVOICES: 'saas_invoices',
   NOTESHEET_CATEGORIES: 'notesheet_categories',
+  ACADEMIC_BATCHES: 'academic_batches',
+  STUDENT_ENROLLMENTS: 'student_enrollments',
+  ACADEMIC_SUBJECTS: 'academic_subjects',
+  ACADEMIC_TIMETABLE: 'academic_timetable',
+  ATTENDANCE_RECORDS: 'attendance_records',
+  ACADEMIC_MATERIALS: 'academic_materials',
+  ACADEMIC_CALENDAR_EVENTS: 'academic_calendar_events',
+  BOS_SYLLABUS_VERSIONS: 'bos_syllabus_versions',
+  FACULTY_WORKLOAD_RULES: 'faculty_workload_rules',
+  ATTENDANCE_AUDIT_LOGS: 'attendance_audit_logs',
 } as const;
 
 export const DECIMAL_PRECISION = {

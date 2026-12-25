@@ -1,8 +1,13 @@
 import { DataSourceOptions } from 'typeorm';
+import { ACADEMIC_ENTITIES } from '../modules/academic/entities';
 import { CORE_ENTITIES } from '../modules/core/entities';
 import { NOTESHEET_ENTITIES } from '../modules/notesheets/entities';
 
-export const ALL_ENTITIES = [...CORE_ENTITIES, ...NOTESHEET_ENTITIES];
+export const ALL_ENTITIES = [
+  ...CORE_ENTITIES,
+  ...NOTESHEET_ENTITIES,
+  ...ACADEMIC_ENTITIES,
+];
 
 export function buildTypeOrmOptions(): DataSourceOptions {
   const isProd = process.env.NODE_ENV === 'production';

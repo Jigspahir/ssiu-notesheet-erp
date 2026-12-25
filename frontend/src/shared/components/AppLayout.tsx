@@ -1,6 +1,6 @@
 import { LogOut, Menu, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { useState } from 'react';
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { ROLE_LABELS } from '../../constants/notesheet.constants';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -20,6 +20,7 @@ const SIDEBAR_STORAGE_KEY = 'erp_sidebar_collapsed';
 
 export function AppLayout() {
   const { user, scope, logout } = useAuth();
+  const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useState<boolean>(
     () => localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true',
   );
@@ -49,6 +50,20 @@ export function AppLayout() {
 
   const isStudent = user?.role === 'STUDENT';
   const profilePath = isStudent ? '/student/profile' : '/profile';
+
+  const topModuleTitle = pathname.startsWith('/admin/academic')
+    ? 'Academic Setup'
+    : pathname.startsWith('/faculty/academic')
+      ? 'Academic Desk'
+      : pathname.startsWith('/student/academic')
+        ? 'Academic'
+        : isStudent
+          ? 'Student Portal'
+          : user?.role === 'SUPER_ADMIN'
+            ? 'Platform SaaS Administration'
+            : user?.role === 'ADMIN'
+              ? 'ERP System Administration'
+              : 'Official Notesheet Module';
 
   const layoutBody = (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 print:bg-white">
@@ -99,13 +114,7 @@ export function AppLayout() {
 
               <div className="min-w-0 leading-tight">
                 <p className="truncate text-[12.5px] font-semibold text-slate-900">
-                  {isStudent
-                    ? 'Student Portal'
-                    : user?.role === 'SUPER_ADMIN'
-                      ? 'Platform SaaS Administration'
-                      : user?.role === 'ADMIN'
-                        ? 'ERP System Administration'
-                        : 'Official Notesheet Module'}
+                  {topModuleTitle}
                 </p>
                 {user && (
                   <p className="truncate text-[11px] text-slate-500">

@@ -1,3 +1,4 @@
+export * from './academic.enum';
 export * from './access-scope.enum';
 export * from './audit-action.enum';
 export * from './department-type.enum';

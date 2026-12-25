@@ -1,4 +1,4 @@
-import { Menu, Search, X, Zap } from 'lucide-react';
+import { ChevronDown, ChevronRight, Menu, Search, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { TenantLogo } from '../../components/TenantLogo';
@@ -43,7 +43,36 @@ export function Sidebar({
       : tenant;
   const { pathname } = useLocation();
   const [menuQuery, setMenuQuery] = useState('');
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    'student-academic': true,
+    'faculty-academic': true,
+    'admin-academic': true,
+  });
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isRoleAllowedForItem = (item: NavItem): boolean => {
+    if (item.excludedRoles && user && item.excludedRoles.includes(user.role)) {
+      return false;
+    }
+    if (item.allowedRoles && user && !item.allowedRoles.includes(user.role)) {
+      return false;
+    }
+    return true;
+  };
+
+  useEffect(() => {
+    for (const section of SIDEBAR_SECTIONS) {
+      for (const item of section.items) {
+        if (
+          item.children?.some((child) => pathname.startsWith(child.to))
+        ) {
+          setOpenGroups((prev) =>
+            prev[item.id] ? prev : { ...prev, [item.id]: true },
+          );
+        }
+      }
+    }
+  }, [pathname]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -66,27 +95,43 @@ export function Sidebar({
     const q = menuQuery.trim().toLowerCase();
     return SIDEBAR_SECTIONS.map((section) => ({
       ...section,
-      items: section.items.filter((item) => {
-        if (
-          item.excludedRoles &&
-          user &&
-          item.excludedRoles.includes(user.role)
-        ) {
-          return false;
-        }
-        if (
-          item.allowedRoles &&
-          user &&
-          !item.allowedRoles.includes(user.role)
-        ) {
-          return false;
-        }
-        if (!q) return true;
-        return (
-          item.label.toLowerCase().includes(q) ||
-          item.keywords?.some((kw) => kw.includes(q))
-        );
-      }),
+      items: section.items
+        .map((item) => {
+          if (!isRoleAllowedForItem(item)) return null;
+
+          if (item.children && item.children.length > 0) {
+            const allowedChildren = item.children.filter((c) =>
+              isRoleAllowedForItem(c),
+            );
+            if (allowedChildren.length === 0) return null;
+
+            if (!q) {
+              return { ...item, children: allowedChildren };
+            }
+            const parentMatches =
+              item.label.toLowerCase().includes(q) ||
+              item.keywords?.some((kw) => kw.includes(q));
+            const matchingChildren = allowedChildren.filter(
+              (c) =>
+                c.label.toLowerCase().includes(q) ||
+                c.keywords?.some((kw) => kw.includes(q)),
+            );
+            if (parentMatches) {
+              return { ...item, children: allowedChildren };
+            }
+            if (matchingChildren.length > 0) {
+              return { ...item, children: matchingChildren };
+            }
+            return null;
+          }
+
+          if (!q) return item;
+          const matches =
+            item.label.toLowerCase().includes(q) ||
+            item.keywords?.some((kw) => kw.includes(q));
+          return matches ? item : null;
+        })
+        .filter((item): item is NavItem => item !== null),
     })).filter((section) => section.items.length > 0);
   }, [menuQuery, user]);
 
@@ -96,6 +141,9 @@ export function Sidebar({
       item.id === 'notesheet-queue' &&
       pathname.startsWith('/notesheets/')
     ) {
+      return true;
+    }
+    if (item.children?.some((child) => pathname.startsWith(child.to))) {
       return true;
     }
     return false;
@@ -262,6 +310,77 @@ export function Sidebar({
 
               {section.items.map((item) => {
                 const Icon = item.icon;
+                const hasChildren = Boolean(item.children && item.children.length > 0);
+
+                if (hasChildren && !isCollapsed) {
+                  const childActive = Boolean(
+                    item.children?.some((c) => pathname.startsWith(c.to)),
+                  );
+                  const isExpanded =
+                    menuQuery.trim().length > 0 ||
+                    Boolean(openGroups[item.id]) ||
+                    childActive;
+                  return (
+                    <div key={item.id} className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenGroups((prev) => ({
+                            ...prev,
+                            [item.id]: !isExpanded,
+                          }))
+                        }
+                        aria-expanded={isExpanded}
+                        className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] leading-tight transition ${
+                          childActive
+                            ? isPlatformMode
+                              ? 'bg-fuchsia-50 font-semibold text-fuchsia-800'
+                              : 'bg-orange-50 font-semibold text-orange-700'
+                            : 'font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {isExpanded ? (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                        )}
+                      </button>
+
+                      {isExpanded && (
+                        <div className="ml-3 space-y-0.5 border-l border-slate-200 pl-2">
+                          {item.children!.map((child) => {
+                            const ChildIcon = child.icon;
+                            return (
+                              <NavLink
+                                key={child.id}
+                                to={child.to}
+                                end={child.end}
+                                onClick={isMobileDrawer ? onCloseMobile : undefined}
+                                className={({ isActive }) =>
+                                  `flex items-center gap-2 rounded-md px-2 py-1 text-[12px] leading-tight transition ${
+                                    isActive
+                                      ? isPlatformMode
+                                        ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 font-semibold text-white shadow-xs'
+                                        : 'bg-orange-600 font-semibold text-white shadow-xs'
+                                      : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                  }`
+                                }
+                              >
+                                <ChildIcon className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">{child.label}</span>
+                              </NavLink>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
                 return (
                   <NavLink
                     key={item.id}
