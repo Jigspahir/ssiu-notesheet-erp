@@ -3,12 +3,9 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
-  ClipboardCheck,
-  ClipboardList,
   Clock,
   Download,
   ExternalLink,
-  FolderOpen,
   HelpCircle,
   Lock,
   RefreshCw,
@@ -468,61 +465,64 @@ export function FacultyAcademicPage({ tab }: FacultyAcademicPageProps) {
     }
   };
 
+  const activeSectionMeta = useMemo(() => {
+    switch (tab) {
+      case 'materials':
+        return {
+          title: 'Materials & Assignments',
+          subtitle:
+            'Academic Desk · Publish subject notes, references, and assignment briefs.',
+        };
+      case 'report':
+        return {
+          title: 'Attendance Report',
+          subtitle:
+            'Academic Desk · Monitor attendance percentages, low-attendance alerts, and audit logs.',
+        };
+      case 'approvals':
+        return {
+          title: 'Extra Lecture Approvals',
+          subtitle:
+            'Academic Desk · Track and review two-step Faculty → HOD → HOI override requests.',
+        };
+      case 'attendance':
+      default:
+        return {
+          title: 'Mark Attendance',
+          subtitle:
+            'Academic Desk · Record session attendance against timetable and calendar rules.',
+        };
+    }
+  }, [tab]);
+
+  const scopeLabel = useMemo(() => {
+    const unitCode =
+      user?.departmentCode?.trim() ||
+      user?.instituteCode?.trim() ||
+      subjects[0]?.department?.code?.trim() ||
+      user?.departmentName?.trim() ||
+      user?.instituteName?.trim() ||
+      user?.universityCode?.trim() ||
+      'University';
+    return unitCode;
+  }, [user, subjects]);
+
   return (
     <div className="space-y-4">
       <AcademicPageHeader
-        title="Academic Desk"
-        subtitle="Mark subject attendance, publish study materials & assignments, and monitor low-attendance alerts."
+        title={activeSectionMeta.title}
+        subtitle={activeSectionMeta.subtitle}
         actions={
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1">
-            {[
-              ...(!isHoi
-                ? [
-                    {
-                      key: 'attendance' as const,
-                      label: 'Mark Attendance',
-                      icon: ClipboardCheck,
-                      to: '/faculty/academic/attendance',
-                    },
-                    {
-                      key: 'materials' as const,
-                      label: 'Materials & Assignments',
-                      icon: FolderOpen,
-                      to: '/faculty/academic/materials',
-                    },
-                    {
-                      key: 'report' as const,
-                      label: 'Attendance Report',
-                      icon: ClipboardList,
-                      to: '/faculty/academic/report',
-                    },
-                  ]
-                : []),
-              {
-                key: 'approvals' as const,
-                label: 'Extra Lecture Approvals',
-                icon: ShieldCheck,
-                to: '/faculty/academic/approvals',
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => navigate(item.to)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-orange-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {item.label}
-                </button>
-              );
-            })}
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              Scope
+            </span>
+            <span className="font-semibold text-slate-900">{scopeLabel}</span>
+            {user?.role && (
+              <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200/80">
+                {user.role}
+              </span>
+            )}
           </div>
         }
       />
